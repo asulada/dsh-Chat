@@ -84,7 +84,7 @@
 | **HarmonyOS** | **Flutter-OH 版已真机验证**（API 26）：配对、聊天、会话、分享、TTS、选图、通知与点击回跳均通过。正式 release HAP 需 AGC 正式签名 |
 | 旧 ArkTS 版 | 在 `harmony/`，已冻结维护、后续退役 |
 
-当前版本：`app/pubspec.yaml` 为 `1.0.37+38`，tag `v1.0.37`。
+当前版本：`app/pubspec.yaml` 为 `2.0.0+39` —— 本仓版本线自 2.0.0 起独立编号，跟着上游功能走但不跟升他们的号（见 [`docs/project/RELEASE.md`](docs/project/RELEASE.md) §0.1）。下面的下载链接仍指向上游线的 `v1.0.37` 产物；本仓自己的包要等第一个 `v2.0.0` tag 打出来。
 
 未验证的功能不会被写成“已完成”。真机截图是唯一验收证据。
 

@@ -87,7 +87,7 @@ Right: settings, with connection state, device permissions, appearance and notif
 | **HarmonyOS** | **Flutter-OH build verified on HarmonyOS hardware / API 26**: pairing, chat, sessions, sharing, TTS, picker and notifications (including tap-to-return) passed. Release distribution needs an AGC certificate/profile |
 | Old ArkTS build | In `harmony/`, frozen and being retired |
 
-Current version: `app/pubspec.yaml` is `1.0.37+38`, tag `v1.0.37`.
+Current version: `app/pubspec.yaml` is `2.0.0+39` — this fork numbers its own line from 2.0.0 and does not follow upstream tag numbers (see [`docs/project/RELEASE.md`](docs/project/RELEASE.md) §0.1). The download links below still point at the upstream-line `v1.0.37` artifacts; the fork's own build arrives with the first `v2.0.0` tag.
 
 ## Download and install
 

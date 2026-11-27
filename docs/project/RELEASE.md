@@ -22,6 +22,29 @@
 - `app/ohos/entry/src/main/ets/` —— 鸿蒙宿主工程 + 三个自研 MethodChannel 插件；
 - `app/android/`、`app/ios/` —— 各自的平台壳。
 
+### 0.1 版本线：本仓从 2.0.0 起独立编号
+
+本仓是 `asulada/host-Chat`（上游 `westanke/host-Chat` 的 fork）。两条发布线的
+**applicationId 相同**，同一台手机上装谁就覆盖谁，所以版本号必须能区分：
+
+| 项 | 本仓 | 上游 |
+|---|---|---|
+| 版本线 | **2.x 起**（`app/pubspec.yaml` 的 `version: 2.0.0+39`） | 1.0.x |
+| tag | `v2.0.0` | `v1.0.x` |
+| Release 落在哪 | 本仓的 GitHub Release（`release.yml` 的 `release` job） | Gitee 主站 + AtomGit 备站 |
+| 应用内更新检查查哪 | 本仓（`app/lib/bridge/release_check.dart` 的 `_repo = 'asulada/host-Chat'`） | — |
+
+三条纪律：
+
+1. **同步上游功能不跟升他们的版本号。** 把上游 commit 的代码合进来即可，本仓的
+   语义化版本只反映本仓自己的发布节奏。
+2. **不要用 `-ohos` / `-fork` 之类后缀做区分。** `isNewerVersion` 按三段整数比较，
+   `v2.0.0-ohos.1` 的第三段 `0-ohos` 解析成 0 —— 自己会被算成 2.0.0，与公版并列，
+   升级判定直接失效（等价于「永远没更新」）。要区分就抬主版本。
+3. **tag 必须等于 `pubspec` 的 versionName。** `release.yml` 的 android job 会核对
+   `tag#v == versionName`，不等就 `::error::` 退出 —— 这条是故意的：发错号的包
+   比不发更糟（用户装了「2.0.0」，里面却是 1.0.37 的代码）。
+
 ---
 
 ## 1. 工具链（出包前必须先 source）
