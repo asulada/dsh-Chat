@@ -47,6 +47,44 @@
 
 ---
 
+### 0.2 一条命令发版：`scripts/bump-release.sh`
+
+```sh
+bash scripts/bump-release.sh            # patch +1（默认）：改版本号 → 提交 → 打 tag → 推
+bash scripts/bump-release.sh minor      # 次版本 +1
+bash scripts/bump-release.sh major      # 主版本 +1
+bash scripts/bump-release.sh --dry-run  # 只算、只打印，不动任何文件
+```
+
+推上去之后 CI 自己接手：**分支那趟跑门禁**（`ci.yml`，它不认 tag），**tag 那趟打 APK 并存成
+Release**（`release.yml`）。所以两个 run 是分开的，任一趟红都要修完重来。
+
+不需要别的参数。版本号也不用你填：
+
+| 环节 | 行为 |
+|---|---|
+| 版本基准 | `max(app/pubspec.yaml 的 X.Y.Z, 最近一个 v* tag 的 X.Y.Z)` |
+| 首个 tag | `vX.Y.Z` 还不存在 → 直接发 `X.Y.Z`。本仓第一条版本线因此是 `v2.0.0`，不是 `v2.0.1` |
+| 抬位 | 只有 tag 已存在才抬：patch `2.0.0→2.0.1`、minor `2.0.1→2.1.0`、major `2.1.0→3.0.0` |
+| 构建号 | `+N`（Android 的 versionCode）每次发版 +1；首次发这条版本线时保留 pubspec 现值 |
+| 一起改 | `app/pubspec.yaml` 的 `version:`、`app/ohos/AppScope/app.json5` 的 `versionCode`/`versionName`、git tag |
+
+写完会自查 `pubspec` 里确实是 `X.Y.Z+N` —— tag 与 versionName 不等的话 `release.yml` 会
+`::error::` 红掉，没必要等 CI 才发现。若目标版本号本来就已是当前值、只是 tag 还没打
+（比如手工把 `pubspec` 改成了 2.0.0），脚本**不会造空提交**，直接在 HEAD 上打 tag。
+
+**三道拒绝**（都是「停下来」而不是「绕过去」）：
+
+1. 工作区有 tracked 改动 → 拒绝（只有上面两个版本文件算「脚本自己会改」，其余一律要求干净；
+   确需放行用 `ALLOW_DIRTY=1`，它会打印被放行的清单，那些改动**不会**进这次提交）；
+2. tag 已存在 → 拒绝（重发同一版：`git tag -d vX` + `git push origin :refs/tags/vX`）；
+3. 当前分支不是 `main` → 拒绝（`BRANCH=<名字>` 覆盖）。
+
+**为什么不直接用 `scripts/release.sh`**：那份是上游的两阶段发版（本机 Flutter-OH 打
+APK/HAP，再发 Gitee 主站 + AtomGit 备站，`sync-gitee-release.sh` / `push-all.sh` 的坐标
+全是 `westanke/*`）。本仓是 fork：没有那两个远端，也没有那套本机工具链。
+打包交给 GitHub Actions，脚本只需要把版本号抬对、tag 打对。
+
 ## 1. 工具链（出包前必须先 source）
 
 ```sh
