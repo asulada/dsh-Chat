@@ -88,8 +88,8 @@ hdc install app/build/ohos/hap/entry-default-unsigned.hap
 
 ## 3. 发版：四阶段
 
-v1.0.17 以来实测定稿，照做不出错。阶段 A/B 由 `scripts/release.sh` 承担，
-阶段 C/D 需要 GitHub Actions + API。
+v1.0.17 以来实测定稿，照做不出错。阶段 A/B 由 `scripts/release.sh` 承担，阶段 C（iOS IPA）与
+阶段 D（GitHub Release）由 GitHub Actions 承担。
 
 ### 阶段 A · 本机构包 + 回填文档（不推送）
 
@@ -188,18 +188,29 @@ bash scripts/release.sh --publish
 4. ⚠️ 该脚本会**删 Gitee release 旧附件**再传 —— APK / SHA256SUMS 会被删，
    要用 `POST /repos/westanke/dsh-Chat/releases/<id>/attach_files -F file=@…` 重传。
 
-### 阶段 D · GitHub Release + CI 绿检查
+### 阶段 D · GitHub Release（CI 自动）
 
-GitHub Release 对象**不随 mirror**，必须用 API 补建：
+**Release 对象不随 mirror 同步**（mirror 只搬 git 对象，不搬 Release）。但 tag 一旦在
+GitHub 上出现（你直接推的，或 `mirror-sync.yml` 搬过来的都算），`release.yml` 里的
+`release` job 会自动建 Release 并挂附件，不再需要手工 `curl`：
 
-```sh
-curl -X POST https://api.github.com/repos/westanke/dsh-Chat/releases \
-  -H "Authorization: Bearer <github token>" -d '{"tag_name":"v<ver>", …}'
-```
+| 环节 | 行为 |
+|---|---|
+| 触发条件 | `github.ref_type == 'tag'` **且** `needs.android.result == 'success'`；`workflow_dispatch` 不建 Release（产物只留 Actions 页） |
+| 收集产物 | `actions/download-artifact@v4` 把 `android-apk` / `ios-ipa` / `harmony-hap` 摊平进 `dist/`；一个安装包都没有就 `::error::` 拒绝建空 Release |
+| 正文 | 有 `docs/releases/<tag>.md` 就用它（`--notes-file`），否则 `--generate-notes` 让 GitHub 按提交/PR 生成 |
+| 签名标记 | secrets 里没有 `KEYSTORE_BASE64` 时 APK 是 debug 签名，Release 自动标 **pre-release**（日志里同时有 `::warning::`） |
+| 幂等 | Release 已存在时只 `gh release upload --clobber` 覆盖同名附件，不重建也不改正文 |
+| 回读 | 最后一步 `gh release view --json isPrerelease,assets` 打印每个附件的字节数——打印出来才算发完 |
 
-附件：APK / SHA256SUMS /（可选）HAP 从 `artifacts/` 上传，IPA 从 Gitee Release
-下载后上传（`uploads.github.com`）。最后查 Actions 全绿（`ci.yml` 三道闸门 +
-`release.yml` 的 Android / iOS job；HAP job 若启用也要绿）。
+iOS job 允许失败：它要拉 iOS 引擎工件（约 226 MB），偶发超时；失败时 Release 里只有 APK。
+HAP 仍是可选 job（`vars.BUILD_HAP=true` + 自建 runner）。
+
+最后查 Actions 全绿：`ci.yml` 三道闸门 + `release.yml` 的 `android` / `ios` / `release`。
+
+> 上游（`westanke/host-Chat`）是 Gitee 主站 + AtomGit 备站，Release 建在那两站，GitHub 只做镜像；
+> 阶段 B 的 `scripts/release.sh --publish` 与 `sync-gitee-release.sh` 里的坐标都属于那套拓扑。
+> **本仓克隆只连了 GitHub 一个远端**，走上面的自动 Release 即可。
 
 ---
 

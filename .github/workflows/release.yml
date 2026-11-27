@@ -3,8 +3,12 @@ name: Release
 # 发版构建（ci.yml 只做门禁不构建；产物从这里出）。
 # 触发：
 #   - 打 tag（约定 v<versionName>，如 v1.0.14；versionCode 在 pubspec.yaml 里 +1）
-#   - 或手动 workflow_dispatch（试跑/重跑）
-# 产物为 workflow artifact（私有仓库登录 GitHub 后在 Actions 页下载）：
+#   - 或手动 workflow_dispatch（试跑/重跑；手动跑不建 Release，只出 artifact）
+# 产物的两个落点：
+#   - **workflow artifact**（Actions 页，默认保留 90 天）：android-apk / ios-ipa /
+#     harmony-hap 三个包，手动 dispatch 也只有这一份；
+#   - **GitHub Release 附件**（tag 触发时由末尾 `release` job 建）：同一批文件挂到
+#     tag 对应的 Release 上，下游只认这一处下载。
 #   - android：arm64-v8a APK（build.gradle.kts 已砍 32 位与 x86_64）
 #   - ios：未签名 IPA（macos-15 arm64 runner；--no-codesign，侧载工具签名后安装）
 #   - harmony：可选 job，只有配置了 self-hosted runner + vars.BUILD_HAP=true 才跑
@@ -22,6 +26,11 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+
+# 同一 tag 重跑时，新一次接管旧的一次（改完产物要重发 Release，不重发就别重跑）。
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   android:
@@ -188,3 +197,75 @@ jobs:
           name: harmony-hap
           path: dshchat-*-harmony-unsigned.hap
           if-no-files-found: error
+
+  # ── 建 GitHub Release 并挂附件（只有 tag 触发才做）──────────────────────
+  # 单独一个 job 的理由：Release 是「一次发版」，不该由三个构建 job 各自上传
+  # （三个 job 抢同一个 tag 时，第二个会 422 already_exists，附件还会互相覆盖）。
+  # 这里一次性下载本次 run 的全部 artifact，合成一条 Release。
+  release:
+    name: GitHub Release
+    needs: [android, ios]
+    # 条件三层：
+    #   - 必须 tag 触发（手动 dispatch 没有 tag，产物只留在 Actions 页）；
+    #   - Android 必须成功（APK 是主产物，没有它就不算发版）；
+    #   - iOS 允许失败（macOS runner 拉引擎工件偶发超时），失败时只发 APK。
+    if: ${{ !cancelled() && github.ref_type == 'tag' && needs.android.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      # 建 Release / 传附件要 contents: write。本仓其余 workflow 只读；
+      # 写权限只在这一个 job 上开，且被上面的 tag 条件挡住。
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          # 三个 artifact（android-apk / ios-ipa / harmony-hap）的目录层级不同，
+          # merge 后统一摊平成 dist/*.apk / *.ipa / *.hap。
+          merge-multiple: true
+
+      - name: 检查产物
+        run: |
+          set -euo pipefail
+          ls -l dist
+          find dist -maxdepth 1 -type f \( -name '*.apk' -o -name '*.ipa' -o -name '*.hap' \) | grep -q . \
+            || { echo "::error::没有任何安装包产物，拒绝建空 Release"; exit 1; }
+
+      - name: 建 Release 或补传附件
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          # 没有签名 keystore 时 APK 是 debug 签名，标成 pre-release，别让人当正式版装。
+          SIGNED: ${{ secrets.KEYSTORE_BASE64 != '' && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+
+          # 正文优先级：手写的 docs/releases/<tag>.md > GitHub 自动生成的变更列表。
+          flags=()
+          if [ -f "docs/releases/${TAG}.md" ]; then
+            flags+=(--notes-file "docs/releases/${TAG}.md")
+          else
+            flags+=(--generate-notes)
+          fi
+          if [ "$SIGNED" != "true" ]; then
+            flags+=(--prerelease)
+            echo "::warning::未配置签名 keystore，本次 Release 标为 pre-release（debug 签名包）"
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # 重跑：Release 已存在，覆盖同名附件（--clobber），不重建、不改正文。
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --title "$TAG" "${flags[@]}"
+          fi
+
+      - name: 回读附件（发出去了才算发完）
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          gh release view "$TAG" --json isPrerelease,assets \
+            --jq '"prerelease=\(.isPrerelease)", (.assets[] | "\(.name)  \(.size) bytes")'
