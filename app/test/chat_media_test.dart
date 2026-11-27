@@ -1,0 +1,206 @@
+/// 助手回复里的媒体块（桥 `media-blocks-v1`，2026-11-27）：
+/// content 解析、历史装配、两种渲染形态（图片占位 / 文件行）。
+library;
+
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'package:dshchat/bridge/content.dart';
+import 'package:dshchat/bridge/gateway.dart';
+import 'package:dshchat/bridge/history_page.dart';
+import 'package:dshchat/bridge/media.dart';
+import 'package:dshchat/design/tokens.dart';
+import 'package:dshchat/ui/chat_media.dart';
+
+Map<String, dynamic> _mediaBlock(
+  String path, {
+  String mediaType = 'image/png',
+  String? name,
+}) => {
+  'type': 'media',
+  'mediaType': mediaType,
+  'path': path,
+  'name': name ?? baseNameOf(path),
+};
+
+Map<String, dynamic> _assistantEvent(List<dynamic> content, {int seq = 3}) => {
+  'type': 'assistant/message',
+  'seq': seq,
+  'time': 1700000000000,
+  'data': {
+    'message': {'content': content},
+  },
+};
+
+Widget _host(Widget child) => MaterialApp(
+  home: Scaffold(
+    body: SizedBox(width: 360, child: child),
+  ),
+);
+
+void main() {
+  group('ContentParts：媒体块', () {
+    test('从 content 数组里挑出 media 块，其余文本照收', () {
+      final parts = ContentParts.from([
+        {'type': 'text', 'text': '图在这：'},
+        _mediaBlock('D:/ai/x/frame1s.png'),
+        {'type': 'text', 'text': '看完了吗'},
+      ]);
+      expect(parts.text, '图在这：\n看完了吗');
+      expect(parts.media.length, 1);
+      expect(parts.media.first.path, 'D:/ai/x/frame1s.png');
+      expect(parts.media.first.name, 'frame1s.png');
+      expect(parts.media.first.isImage, isTrue);
+      // 媒体块不能被当成正文（否则气泡里会多出一段 [null] 之类）。
+      expect(parts.text.contains('frame1s'), isFalse);
+    });
+
+    test('没有 path 的块直接丢（点不开的东西不上屏）', () {
+      final parts = ContentParts.from([
+        {'type': 'media', 'mediaType': 'image/png', 'path': '', 'name': 'a.png'},
+        _mediaBlock('D:/ok.png'),
+      ]);
+      expect(parts.media.length, 1);
+      expect(parts.media.single.path, 'D:/ok.png');
+    });
+
+    test('缺 mediaType 时按扩展名兜底', () {
+      final ref = ContentMediaRef.from({
+        'type': 'media',
+        'path': 'D:/a/clip.mp4',
+        'name': 'clip.mp4',
+      });
+      expect(ref.mediaType, 'video/mp4');
+      expect(ref.isVideo, isTrue);
+      expect(ref.kindLabel, '视频');
+    });
+
+    test('未知扩展名降级成文件，不报错', () {
+      final ref = ContentMediaRef.from({
+        'type': 'media',
+        'path': 'D:/a/x.bin',
+        'name': 'x.bin',
+      });
+      expect(ref.mediaType, 'application/octet-stream');
+      expect(ref.kindLabel, '文件');
+    });
+
+    test('同一路径只留一条，最多 8 条（与桥上限一致）', () {
+      final content = <dynamic>[
+        for (var i = 0; i < 12; i++) _mediaBlock('D:/a/$i.png'),
+        _mediaBlock('D:/a/3.png'), // 重复
+      ];
+      final refs = mediaRefsOf(content);
+      expect(refs.length, maxMediaPerMessage);
+      expect(refs.map((r) => r.path).toSet().length, refs.length);
+    });
+
+    test('反斜杠路径也能取到文件名（历史数据里可能有）', () {
+      final ref = ContentMediaRef.from({
+        'type': 'media',
+        'mediaType': 'image/png',
+        'path': r'C:\Users\wangke\pic\a.png',
+        'name': '',
+      });
+      expect(ref.name, 'a.png');
+    });
+
+    test('toJson round-trip 字段相等', () {
+      const ref = ContentMediaRef(
+        mediaType: 'video/webm',
+        path: 'D:/a/b.webm',
+        name: 'b.webm',
+      );
+      final back = ContentMediaRef.from(ref.toJson());
+      expect(back, ref);
+    });
+  });
+
+  group('历史装配：只有媒体块的助手消息也要上屏', () {
+    test('assistant/message 只带 media 块 → 一条 text 为空的助手消息', () {
+      final page = HistoryPage.fromEvents([
+        _assistantEvent([_mediaBlock('D:/ai/x/frame1s.png')]),
+      ]);
+      expect(page.items.length, 1);
+      final msg = page.items.single;
+      expect(msg.role, 'assistant');
+      expect(msg.text, '');
+      expect(msg.media.length, 1);
+      expect(msg.media.single.path, 'D:/ai/x/frame1s.png');
+    });
+
+    test('正文 + 媒体块：同一条消息里两个都在', () {
+      final page = HistoryPage.fromEvents([
+        _assistantEvent([
+          {'type': 'text', 'text': '图在下面'},
+          _mediaBlock('D:/ai/x/a.png'),
+        ]),
+      ]);
+      expect(page.items.single.text, '图在下面');
+      expect(page.items.single.media.length, 1);
+    });
+
+    test('什么都没有的 assistant/message 仍然不产生消息（老口径不变）', () {
+      final page = HistoryPage.fromEvents([
+        _assistantEvent([
+          {'type': 'text', 'text': '   '},
+        ]),
+      ]);
+      expect(page.items, isEmpty);
+    });
+  });
+
+  group('渲染', () {
+    testWidgets('视频块出文件行（名称 + 类型），点击弹路径', (tester) async {
+      await tester.pumpWidget(
+        _host(
+          DsMediaList(
+            blocks: const [
+              ContentMediaRef(
+                mediaType: 'video/mp4',
+                path: 'D:/ai/x/clip.mp4',
+                name: 'clip.mp4',
+              ),
+            ],
+            colors: const DsColors(false),
+            fetcher: null,
+          ),
+        ),
+      );
+      expect(find.text('clip.mp4'), findsOneWidget);
+      expect(find.textContaining('视频'), findsOneWidget);
+
+      await tester.tap(find.text('clip.mp4'));
+      await tester.pumpAndSettle();
+      expect(find.text('D:/ai/x/clip.mp4'), findsOneWidget);
+      expect(find.textContaining('暂不内嵌播放'), findsOneWidget);
+    });
+
+    testWidgets('图片块取不到时显示原因，不当成加载中转圈', (tester) async {
+      Future<Uint8List> deny(ContentMediaRef ref) async {
+        // 根外路径：桥的 roots/resolve 回 404，客户端翻成 FILE_404。
+        throw RequestException('FILE_404', '文件不在授权目录内');
+      }
+
+      await tester.pumpWidget(
+        _host(
+          DsMediaList(
+            blocks: const [
+              ContentMediaRef(
+                mediaType: 'image/png',
+                path: 'D:/Programs/FrameGrab/frame1s.png',
+                name: 'frame1s.png',
+              ),
+            ],
+            colors: const DsColors(false),
+            fetcher: deny,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('文件不在授权目录内'), findsOneWidget);
+    });
+  });
+}

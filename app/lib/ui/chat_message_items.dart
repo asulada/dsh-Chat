@@ -12,6 +12,8 @@ import '../design/app_settings.dart';
 import '../design/tokens.dart';
 import 'chat_expand_state.dart';
 import 'chat_image.dart';
+import 'chat_media.dart';
+import 'media_player.dart';
 import 'chat_state.dart';
 import 'chat_thinking.dart';
 import 'md_view.dart';
@@ -44,6 +46,12 @@ class MessageItem extends StatelessWidget {
 
   /// 下载器（chat_page build 时注入，见 imageFetcher）。
   static ImageFetcher? imageFetcher;
+
+  /// 媒体块下载器（桥 media-blocks-v1；chat_page 与 [imageFetcher] 同批注入）。
+  static MediaBytesFetcher? mediaFetcher;
+
+  /// 视频流式播放的材料来源（ChatPage 注入 gateway）。为 null 或平台不支持 → 文件行。
+  static MediaSourceResolver? mediaSourceResolver;
 
   /// 助手消息文本里的 image-handoff 占位（纯文本模型发图回路）。
   DsImageRef? get _handoff => handoffRefOf(message.text);
@@ -324,6 +332,19 @@ class MessageItem extends StatelessWidget {
                   colors: colors,
                 ),
               ),
+              // 助手正文里提到的媒体（桥 media-blocks-v1，2026-11-27）：
+              // 图片出图、视频/音频出文件行；块里只有路径，字节走
+              // roots/resolve → roots/{rootId}/content 两步取。
+              if (message.media.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: DsSpacing.mediaGap),
+                  child: DsMediaList(
+                    blocks: message.media,
+                    colors: colors,
+                    fetcher: mediaFetcher,
+                    sourceResolver: mediaSourceResolver,
+                  ),
+                ),
               DsMessageActions(
                 colors: colors,
                 text: message.text,

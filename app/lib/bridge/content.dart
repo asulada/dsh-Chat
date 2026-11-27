@@ -12,6 +12,9 @@
 ///   `[Image: source: <绝对路径>]` 占位（真机反馈第 8 条桌面识别回路）。
 library;
 
+// 媒体块模型（桥 media-blocks-v1）：content 数组里的 {type:'media', …}。
+import 'media.dart';
+
 /// 历史消息里的图片引用（attachmentId，字节走 REST attachments 接口取）。
 class ContentImageRef {
   const ContentImageRef({required this.attachmentId});
@@ -34,17 +37,22 @@ class ContentParts {
     this.text = '',
     this.reasoning = '',
     this.images = const [],
+    this.media = const [],
   });
   final String text;
   final String reasoning;
 
   /// content 数组里 type=image 的块（历史形状：attachment 引用，无字节）。
   final List<ContentImageRef> images;
+  /// content 数组里 type=media 的块（桥 media-blocks-v1，2026-11-27）。
+  /// 只带路径不带字节：取字节在 UI 层两步走（roots/resolve → roots/{id}/content）。
+  final List<ContentMediaRef> media;
 
   factory ContentParts.from(dynamic content) {
     String text = '';
     String reasoning = '';
     final images = <ContentImageRef>[];
+    final media = <ContentMediaRef>[];
     void take(String type, String? t) {
       if (t == null || t.isEmpty) return;
       if (type == 'reasoning') {
@@ -66,12 +74,24 @@ class ContentParts {
             if (ref.isValid) images.add(ref);
             continue;
           }
+          if (type == 'media') {
+            final ref = ContentMediaRef.from(
+              Map<String, dynamic>.from(block),
+            );
+            if (ref.isValid) media.add(ref);
+            continue;
+          }
           final t = block['text'];
           if (t is String) take(type, t);
         }
       }
     }
-    return ContentParts(text: text, reasoning: reasoning, images: images);
+    return ContentParts(
+      text: text,
+      reasoning: reasoning,
+      images: images,
+      media: media,
+    );
   }
 }
 

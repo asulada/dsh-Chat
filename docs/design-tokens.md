@@ -803,6 +803,31 @@ dsh-Go 的「拍照」（本仓原生通道无相机 Intent）、「生成」「
 | 会话面板 TAB | 胶囊等宽 78、间距 8；两端各留半屏 padding，选中项滚到正中（偏移 = i×(78+8)） | `session_tabs_sheet.dart` |
 | 贴底判定容差 | 24 | `kAtBottomTolerance`：离底 ≤24 算贴底（跟随/圆钮显隐同口径） |
 
+## 4.21 助手回复里的媒体块 · 复用代码块底色（2026-11-27 桥 media-blocks-v1）
+
+背景：桥把助手正文里提到的媒体路径投影成 `{type:'media', mediaType, path, name}` 块（能力位 `media-blocks-v1`），手机端要把「有这么个文件」显示出来。**没有引入任何新色值、也没有新增字号档**：块本体沿用代码块的容器语言（`mdCodeBlockBg` 底 + `codeBlockRadius` 圆角 + `codeBlockPad/PadV` 内边距）——两者在官方版式里都属于「正文之外的一块带底信息区」。
+
+| token | 值 | 用途 |
+|---|---|---|
+| `DsSpacing.mediaGap`（**新增**） | 8 | 媒体块之间的间距，以及块内图标 ↔ 文字的间距（与 `codeBlockBannerPadV` 同为 8） |
+| `DsSpacing.codeBlockRadius` / `codeBlockPad` / `codeBlockPadV` | 8 / 12 / 10 | 复用：媒体块容器圆角与内边距（不当新常量再抄一遍） |
+| `DsColors.mdCodeBlockBg` | — | 复用：媒体块底色（深色 c900 / 浅色 c50） |
+| `DsColors.labelPrimary` / `labelSecondary` / `labelTertiary` / `link` | — | 文件名 / 弹窗里的路径文本 / 类型副行与占位图标 / 失败原因（`link` 色 = 可点重试） |
+| `DsTypography.base` / `DsTypography.caption` | — | 文件名用 body，类型副行与路径用 caption（沿用既有定义，不新增字号档） |
+
+形态：图片 → 圆角裁切 + `Image.memory`（最大宽 260，点按进 `openImageViewer`）；视频 → 平台有播放器就出播放器（Android，见 §4.22），否则出文件行；音频/其它 → 文件行（图标 + 文件名 + 「音频 · 点按看路径」），点按弹路径。
+
+取字节失败（授权根外 404 / 超过 24 MiB / 网络错）一律落到占位行并显示原因，**不转圈、不静默**：根外不是网络抖动，重试一万次也一样。
+
+
+## 4.22 视频块 · Android 内嵌播放器（2026-11-27 用户要求「Android 能播放」）
+
+**新增依赖** `video_player`（Android 侧 ExoPlayer；鸿蒙/桌面没有对应实现，故只按平台开闸）。播放地址就是 content 端点（`GET /api/v1/roots/{rootId}/content?path=`）——桥侧支持 `Range`/206 与 `streamContent().pipe()`，所以是**边下边播**，不把整片读进内存；凭证走 `VideoPlayerController.networkUrl` 的 `httpHeaders` 里的 `Authorization: Bearer`，不进 URL（URL 会落日志）。
+
+**没有引入新色值、也没有新增字号档**：播放器外壳（占位行、进度条、时间文本）全部复用媒体块那一套 —— `mdCodeBlockBg` 底、`codeBlockRadius/Pad/PadV`、`mediaGap` 间距、`labelPrimary`/`labelSecondary`/`labelTertiary`/`link`、`DsTypography.base`/`caption`。唯一「新东西」是压在画面上的播放箭头底盘（`Colors.black` α0.45 + 白色箭头），它盖在视频画面之上、不参与主题配色，所以不进 token。
+
+交互：默认只显示「▶ 视频 · 点按播放」占位（一屏多条视频不会同时起解码器）；点按才 `initialize()`，起播后给 暂停/进度/时间；失败落到占位行并显示原因（根外 404 / 网络错 / 解码不支持）。平台判据只有 `inlineVideoSupported()` 一处（`ui/media_player.dart`），加平台就改那一行。
+
 ## 5. 截图资产（ref/）
 - official-login-page.png 登录页（+86 152 1388 0002 / 验证码输入 / 发送验证码按钮）
 - official-welcome.png 欢迎引导页（开启对话主按钮）

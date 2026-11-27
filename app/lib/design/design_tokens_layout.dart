@@ -42,6 +42,10 @@ class DsSpacing {
   static const codeBlockPadV = 10.0; // 代码上下内边距
   static const codeBlockBannerPadV = 8.0; // banner 上下内边距
 
+  /// 助手正文里的媒体块（桥 `media-blocks-v1`，2026-11-27）：块与块之间、
+  /// 块内图标与文字之间的间距。取 8 与代码块 banner 同档，不新造刻度。
+  static const mediaGap = 8.0;
+
   // 工具调用过程组（折叠一行；官方是 14sp 灰字 + 小图标，行高紧凑）
   static const processRowHeight = 32.0;
   static const processIconSize = 15.0;

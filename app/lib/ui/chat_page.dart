@@ -12,6 +12,8 @@ import '../bridge/projections.dart';
 import '../design/tokens.dart';
 import 'chat_header_status.dart';
 import 'chat_image.dart';
+import 'chat_media.dart';
+import 'media_player.dart';
 import 'chat_list.dart';
 import 'chat_message_items.dart';
 import 'chat_overflow_menu.dart';
@@ -81,6 +83,8 @@ class _ChatPageState extends State<ChatPage>
     final sid0 = st.sessionId;
     if (sid0 != null && sid0.isNotEmpty) {
       MessageItem.imageFetcher = gatewayImageFetcher(st.gateway, sid0);
+      MessageItem.mediaFetcher = gatewayMediaFetcher(st.gateway);
+      MessageItem.mediaSourceResolver = gatewayMediaSource(st.gateway);
     }
     _drawerCtrl = AnimationController(
       vsync: this,
@@ -121,6 +125,8 @@ class _ChatPageState extends State<ChatPage>
     final sid = st.sessionId;
     if (sid != null && sid.isNotEmpty) {
       MessageItem.imageFetcher = gatewayImageFetcher(st.gateway, sid);
+      MessageItem.mediaFetcher = gatewayMediaFetcher(st.gateway);
+      MessageItem.mediaSourceResolver = gatewayMediaSource(st.gateway);
       // 新建会话（问题 2）：send() 预建/首帧建好会话后 sessions 里还没有它，
       // 这里补拉一次；每个 sid 只补一次，服务端清单缺当前会话也不会死循环。
       if (_listRefreshFor != sid && !st.sessions.any((s) => s.id == sid)) {

@@ -6,6 +6,7 @@
 library;
 
 import 'content.dart';
+import 'media.dart';
 import 'tool_call.dart';
 
 /// 内核历史事件（原样透传）。
@@ -120,6 +121,7 @@ class ChatMessage {
     required this.text,
     this.reasoning = '',
     this.images = const [],
+    this.media = const [],
     this.files = const [],
     this.seq = -1,
     this.streaming = false,
@@ -138,6 +140,11 @@ class ChatMessage {
   /// content 里的图片引用（历史形状：attachment 引用，无字节；真机反馈
   /// 2026-11-04 第 1 项：手机端要显示历史图片）。
   final List<ContentImageRef> images;
+
+  /// 助手正文里提到的媒体（桥 `media-blocks-v1`）：`{mediaType,path,name}`，
+  /// 只带服务器绝对路径不带字节。根外路径照样在这里出现（块不是授权），
+  /// 取字节那一步才回 `PATH_OUTSIDE_ROOTS`。
+  final List<ContentMediaRef> media;
 
   /// role == 'files' 时：本组交付文件（文件卡，第四轮反馈 6）。
   final List<DeliverableFile> files;
@@ -379,7 +386,29 @@ class HistoryPage {
           // 一条 assistant/message 可能同时含正文与工具调用（content 数组混排）。
           final parts = ContentParts.from(content);
           final calls = extractToolCalls(content);
-          if (parts.text.isEmpty && parts.reasoning.isEmpty && calls.isEmpty) {
+          if (parts.text.isEmpty &&
+              parts.reasoning.isEmpty &&
+              calls.isEmpty &&
+              parts.media.isEmpty) {
+            break;
+          }
+          if (parts.text.isEmpty &&
+              parts.reasoning.isEmpty &&
+              calls.isEmpty &&
+              parts.media.isNotEmpty) {
+            // 只有媒体块的 assistant 消息（桥 media-blocks-v1）：正文可能是
+            // 空串（路径被投影成块后文字只剩空白），但这条消息必须上屏，
+            // 否则「助手发来一张图」在手机上什么都看不到。
+            flushGroup();
+            items.add(
+              ChatMessage(
+                role: 'assistant',
+                text: '',
+                media: parts.media,
+                seq: event.seq,
+                startedAt: event.time,
+              ),
+            );
             break;
           }
           if (parts.text.isEmpty) {
@@ -426,6 +455,7 @@ class HistoryPage {
               role: 'assistant',
               text: parts.text,
               reasoning: parts.reasoning,
+              media: parts.media,
               seq: event.seq,
               startedAt: event.time,
             ),
