@@ -142,13 +142,29 @@ void main() {
       expect(page.items.single.media.length, 1);
     });
 
-    test('什么都没有的 assistant/message 仍然不产生消息（老口径不变）', () {
+    test('空 content 的 assistant/message 仍然不产生消息（老口径不变）', () {
+      final page = HistoryPage.fromEvents([_assistantEvent(const [])]);
+      expect(page.items, isEmpty);
+    });
+
+    test('正文块是空串时同样不产生消息', () {
       final page = HistoryPage.fromEvents([
-        _assistantEvent([
-          {'type': 'text', 'text': '   '},
+        _assistantEvent(const [
+          {'type': 'text', 'text': ''},
         ]),
       ]);
       expect(page.items, isEmpty);
+    });
+
+    test('只有空白字符的正文：老口径仍产生一条消息（ContentParts 不 trim，本批不改）', () {
+      final page = HistoryPage.fromEvents([
+        _assistantEvent(const [
+          {'type': 'text', 'text': '   '},
+        ]),
+      ]);
+      expect(page.items.length, 1);
+      expect(page.items.single.text, '   ');
+      expect(page.items.single.media, isEmpty);
     });
   });
 
