@@ -7,16 +7,16 @@
 </p>
 
 <p align="center">
-  <img src="assets/promo-16x9.png" alt="dsh-Chat：聊天页、会话抽屉与连接设置（Android / iOS / HarmonyOS）" width="100%">
+  <img src="assets/promo-16x9.png" alt="dsh-Chat：新会话、会话抽屉与设置（Android / iOS / HarmonyOS）" width="100%">
 </p>
 
 <p align="center">
-  <a href="https://gitee.com/westanke/dsh-Chat/releases/tag/v1.0.37"><code>下载 v1.0.37 · APK / HAP</code></a>
+  <a href="https://gitee.com/westanke/dsh-Chat/releases/tag/v1.0.38"><code>下载 v1.0.38 · APK / HAP</code></a>
 </p>
 
 <p align="center">
   <a href="./README.en.md">English</a> ·
-  <img alt="Version" src="https://img.shields.io/badge/version-1.0.37-087f8c">
+  <img alt="Version" src="https://img.shields.io/badge/version-1.0.38-087f8c">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-2da44e">
   <img alt="Platforms" src="https://img.shields.io/badge/platform-Android%20%7C%20iOS%20%7C%20HarmonyOS-586069">
   <img alt="Built with Flutter" src="https://img.shields.io/badge/built%20with-Flutter-02569B">
@@ -38,14 +38,14 @@
 ## 实际效果
 
 <p align="center">
-  <a href="assets/screenshots/chat.jpg"><img src="assets/screenshots/chat.jpg" width="280" alt="聊天页：Markdown、工具调用与改动卡片"></a>
-  <a href="assets/screenshots/sessions.jpg"><img src="assets/screenshots/sessions.jpg" width="280" alt="会话抽屉：搜索、分组、运行中与当前主机"></a>
-  <a href="assets/screenshots/settings.jpg"><img src="assets/screenshots/settings.jpg" width="280" alt="设置页：连接状态、设备权限与外观"></a>
+  <a href="assets/screenshots/chat.png"><img src="assets/screenshots/chat.png" width="270" alt="新会话：工作目录、建议卡片与输入条"></a>
+  <a href="assets/screenshots/sessions.png"><img src="assets/screenshots/sessions.png" width="270" alt="会话抽屉：搜索、分组、运行中/待确认/未读筛选与已归档开关"></a>
+  <a href="assets/screenshots/settings.png"><img src="assets/screenshots/settings.png" width="270" alt="设置页：外观、字号与工作步骤展示"></a>
 </p>
 
-左：聊天页，Markdown、工具调用、过程组与「改动了 N 个文件」卡片都在同一条时间线里。
-中：会话抽屉，搜索、日期分组、运行中/待确认/未读筛选，以及当前桥接主机。
-右：设置页，连接状态、设备权限、外观与通知入口；设备 ID 已隐去。
+左：新会话页，工作目录、四张建议卡片与输入条；顶部胶囊点一下能看这一轮的信息与统计。
+中：会话抽屉，搜索、日期分组、运行中/待确认/未读筛选，以及「显示已归档」开关。
+右：设置页，界面风格、应用内字号缩放与工作步骤展示。三张均为整屏等比缩放，未裁切。
 
 > 截图来自 HarmonyOS 真机（API 26）。Android 与鸿蒙共用同一套 Flutter UI；
 > iOS 已补齐原生桥、尚未做真机视觉验收。
@@ -70,6 +70,9 @@
   **草稿按会话各自保留**，切走再切回来还在（会话归档后自动丢弃）。
 - **等待与重试可见**：模型已收到请求但还没输出时，输入区上方三个跳动的点；上游 504/限流触发
   内核自动重试时，消息流里出现可展开的「已重试模型请求（1/5）· 1s」，展开可见延迟与失败原因。
+- **连接与重连择优**：局域网 / 虚拟网（Tailscale 等）/ Cloudflare 隧道 / IPv6 直连
+  （`http://[<IPv6>]:3090`）都可作候选端点；重连前逐个探活，选最快可用的那个，
+  失败原因内联显示。IPv6 全球单播按公网直连处理。
 - **设备能力**：本地通知（回答完成/失败/待审批/待回答）、TTS 朗读、系统分享、相册选图、
   打开文件、私有目录；Android 支持 App 内下载更新，iOS / 鸿蒙走 App Store / AppGallery。
 - **深色模式、侧边抽屉、失败可见、自动重连**：跟随系统两套色板；抽屉即时搜索 + 日期分组 + 设备账号栏；
@@ -79,23 +82,22 @@
 
 | 平台 | 现在到哪一步 |
 |---|---|
-| **Android** | **已真机验证**：配对、自动重连、流式对话、Markdown、工具行五态与详情、过程组四档、思考预览、提问卡、抽屉、深色模式、分享。v1.0.37 APK 26.6 MB |
+| **Android** | **已真机验证**：配对、自动重连、流式对话、Markdown、工具行五态与详情、过程组四档、思考预览、提问卡、抽屉、深色模式、分享。v1.0.38 APK 26.8 MB |
 | **iOS** | 原生桥已补齐 IANA 时区、私有目录、通知、TTS、分享、选图、打开文件；CI 已构建出未签名 IPA。**未在 iPhone 真机验证**；安装/更新走 App Store |
 | **HarmonyOS** | **Flutter-OH 版已真机验证**（API 26）：配对、聊天、会话、分享、TTS、选图、通知与点击回跳均通过。正式 release HAP 需 AGC 正式签名 |
-| 旧 ArkTS 版 | 在 `harmony/`，已冻结维护、后续退役 |
 
-当前版本：`app/pubspec.yaml` 为 `2.0.0+39` —— 本仓版本线自 2.0.0 起独立编号，跟着上游功能走但不跟升他们的号（见 [`docs/project/RELEASE.md`](docs/project/RELEASE.md) §0.1）。下面的下载链接仍指向上游线的 `v1.0.37` 产物；本仓自己的包要等第一个 `v2.0.0` tag 打出来。
+当前版本：`app/pubspec.yaml` 为 `2.0.0+39` —— 本仓版本线自 2.0.0 起独立编号，跟着上游功能走但不跟升他们的号（见 [`docs/project/RELEASE.md`](docs/project/RELEASE.md) §0.1）。上游线已发到 `v1.0.38`，下面的下载链接指向那个产物；本仓自己的包要等第一个 `v2.0.0` tag 打出来。
 
 未验证的功能不会被写成“已完成”。真机截图是唯一验收证据。
 
 ## 下载安装
 
-最新版 **v1.0.37**（Gitee 主站；GitHub 镜像同步同一 tag）：
+最新版 **v1.0.38**（Gitee 主站；GitHub 镜像同步同一 tag）：
 
 | 产物 | 大小 | SHA-256 |
 |---|---|---|
-| [APK](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.37/dsh-Chat-v1.0.37.apk) | 26,615,566 字节 | `c87a88346d735d243a181da93226821693c666149bd17b8b3e07cbc72313b3f4` |
-| [HAP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.37/dsh-Chat-v1.0.37-harmony.hap) | 34,552,873 字节 | `5d3bd54db03ac129ff615d5acd7e5a6f4328f2b0d980f9c37ba7e772262cdcaf`（项目发布证书签名） |
+| [APK](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.38/dsh-Chat-v1.0.38.apk) | 26,812,418 字节 | `0c7239ad242f4c70bcef9926f808241f5a9e27c05ab1a80bc0d46eb1e01b1f18` |
+| [HAP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.38/dsh-Chat-v1.0.38-harmony.hap) | 34,716,698 字节 | `17002d782648b9416fc0028e1bc57942d5f8af550cf8dc33df4a24be05aa2166`（本地发布证书签名） |
 
 - Android：直接安装 APK；部分机型会弹风险拦截页，勾选确认后继续。
 - HarmonyOS：HAP 需要设备信任的签名。开发机可用 `scripts/sign-hap.sh` 生成 debug 签名包；
@@ -115,6 +117,92 @@
    `adb reverse tcp:3090 tcp:3090` 后填 `http://127.0.0.1:3090`）。
 3. 粘贴桌面端生成的一次性配对码，点「配对并连接」。配对成功后凭证落本地，之后自动重连。
 
+## 远程访问：IPv6 直连（可选）
+
+手机不在家里局域网时，有两条路进 bridge：`dsh-remote-bridge` 自带的 Cloudflare 隧道，
+或**家宽 IPv6 直连**。国内家宽 IPv4 多数已是 CGNAT（没有公网 IPv4），但三大运营商普遍
+下发 IPv6 前缀；直连不经过第三方，延迟更低。
+
+> 下面这套流程在一台中国移动家宽 + 华为 OptiXstar V175（光猫拨号）上实际打通并验证过，
+> 其他省份/型号的菜单见第 2 步的对照表。**只放行 bridge 的 TCP 3090，不要关掉光猫的
+> IPv6 防火墙**——关掉等于把光猫下所有设备的所有端口都暴露到公网。
+
+### 1. 确认链路有 IPv6
+
+- 电脑：`ip -6 addr show scope global` 能看到 `2409:` / `2408:` / `240e:` 开头的地址，
+  `curl -6 -s https://ifconfig.co` 能回显该地址。
+- bridge：监听地址要从默认的 `0.0.0.0` 改成 `::`（Linux 下默认双栈，同时监听 IPv4/IPv6），
+  或填电脑的具体 IPv6 地址——`0.0.0.0` 只监听 IPv4。端口仍是 3090。
+- 光猫：上网（INTERNET）连接必须是 **IPv4/IPv6 双栈**；部分地区默认只下发 IPv4，要用超管改。
+- 手机（蜂窝网、关 Wi-Fi）：访问 `http://[<电脑 IPv6>]:3090`。返回 `401 Unauthorized`
+  说明链路已经通，剩下只需配对；超时就回第 2 步查光猫。只放行 TCP 时 `ping6` 不通属正常。
+
+### 2. 光猫放行：只映射一个端口
+
+用**超级管理员**登录光猫（常见 `http://192.168.1.1`），做两件事：
+
+1. 「IPv6 防火墙」保持**启用**；
+2. 新增一条 **IPv6 虚拟服务器 / 端口映射**：内部主机填电脑的 IPv6 地址，协议 TCP，
+   端口 3090（内外一致），并确认映射挂在 PPPoE 拨号的那条 WAN 上。
+
+光猫的 UPnP 多为 IGD v1，对 IPv6 入站不生效，别指望它自动开端口。
+
+按厂家找菜单（以实际固件为准）：
+
+| 厂家 / 常见型号 | 菜单路径 | 备注 |
+|---|---|---|
+| 华为 HN8145XR / V173 星光 F30 / OptiXstar V175 | 安全 → 防火墙 → IPv6 防火墙；应用 → 高级 NAT 配置 → IPv6 虚拟服务器设置 | 防火墙保持启用，映射里填主机 IPv6 + TCP + 3090 |
+| 中兴 F7607P / G7615 / G7615AV5 | 安全 → 防火墙（IPv6 是独立开关）；应用 → 端口映射 / 虚拟主机 | 部分固件网页没有 IPv6 映射，只能 telnet 用 `ip6tables` 放行（重启还原） |
+| 烽火 HG3142f / HG6145D2 | 安全 → 端口过滤 → 接入控制（WAN-LAN） | 用白名单放行目的端口；部分固件端口范围不准且同时影响 IPv4，必须从外网实测 |
+| 诺基亚贝尔 / 天邑 TEWA / 友华 | 多数没有独立 IPv6 防火墙开关 | 默认拒绝 IPv6 入站，需 telnet `ip6tables` 放行或请装维处理，重启可能还原 |
+
+### 3. 把电脑的 IPv6 固定下来
+
+光猫的 DHCPv6 默认按地址池顺序分配，系统还会轮换 SLAAC 隐私地址，电脑后缀会漂
+（实测出现过 `::2`、`::3`、`::100` 数轮变化），映射目标一变就断线。
+
+- 光猫侧：DHCPv6 静态地址，把电脑网卡 MAC 绑定到固定后缀（如 `::200`）；
+- 主机侧（推荐双保险）：再挂一条静态地址，防止光猫重启后 NetworkManager 不再重新申请地址：
+
+  ```sh
+  nmcli connection modify "有线连接" +ipv6.addresses '<前缀>::200/64'
+  nmcli connection up "有线连接"
+  ```
+
+  前缀取光猫下发的 `/64`；`ip -6 addr` 里该地址应带 `forever`。
+
+> 运营商重拨或局端调整后 `/64` 前缀可能整体变化：改光猫映射目标 + 主机静态地址两处，
+> 后缀 `::200` 不用动。
+
+### 4. 在 App 里连接
+
+连接页填 `http://[<电脑 IPv6>]:3090`（IPv6 必须带方括号），粘贴桌面端的一次性配对码。
+全球单播 IPv6 会被当作直连端点，与局域网 / 虚拟网 / 隧道一起参与重连前的探活择优。
+
+### 光猫账号与口令
+
+- 机壳标签上的 `useradmin` 只有普通权限，改 IPv6 防火墙和端口映射要**超级管理员**。
+- 网上常见的出厂超管（各省 / 各固件不同，仅供参考，不保证可用）：
+
+  | 运营商 | 账号 | 常见出厂口令 |
+  |---|---|---|
+  | 中国移动 | `CMCCAdmin` | `aDm8H%MdA`、`Cmcc10086#` |
+  | 中国电信 | `telecomadmin` | `nE7jA%5m` |
+  | 中国联通 | `CUAdmin` | `CUAdmin` / `cuadmin` |
+
+  烽火等型号的网页超管账号可能是 `rootadmin`（因型号而异）。
+- 运营商 ACS 可能已改掉出厂口令，甚至每次重启都变；机壳标签、装机单才是准的。
+  **拿不到超管口令、或改完不生效，请直接联系当地宽带维护人员（装维）**，说明
+  「需要从外网访问家里的一个 TCP 端口，请在光猫上做 IPv6 端口映射」，比照网上教程
+  改 telnet 安全得多——改错可能断网或恢复出厂设置。
+- 本文不记录任何真实 IP、账号或口令。
+
+### 安全提醒
+
+- 只映射 TCP 3090；bridge 未配对时一律返回 401，配对凭证只落在手机本地。
+- 不要关闭光猫的 IPv6 防火墙，也不要把电脑设成 DMZ。
+- 要求更高时，在前面加一层 HTTPS 反向代理或 VPN（WireGuard / Tailscale），只对外暴露代理端口。
+
 ## 从源码构建
 
 需要 Flutter-OH `3.50.0+ohos-1.3.3`、Android SDK、JDK 17；构建鸿蒙包还需要 HarmonyOS SDK API 26。仓库不附带这些 SDK。
@@ -123,7 +211,7 @@
 cd app
 flutter pub get             # 依赖变更后必跑
 flutter analyze             # 提交前必绿
-flutter test                # 592 例
+flutter test                # 616 例
 
 flutter build apk --release --target-platform android-arm64
 flutter build hap --release --no-codesign   # 鸿蒙 HAP（未签名）
@@ -138,7 +226,7 @@ flutter build hap --release --no-codesign   # 鸿蒙 HAP（未签名）
 
 | 工作流 | 内容 |
 |---|---|
-| [`ci.yml`](.github/workflows/ci.yml) | `docs-check` + `flutter analyze` + `flutter test`（592 例）+ 旧 `harmony/test` 的 `npm test`；用 Flutter-OH SDK |
+| [`ci.yml`](.github/workflows/ci.yml) | `docs-check` + `flutter analyze` + `flutter test`（616 例）；用 Flutter-OH SDK |
 | [`release.yml`](.github/workflows/release.yml) | tag 触发：Ubuntu 出 APK、`macos-15` 出未签名 IPA；HAP 为可选 self-hosted job（需 `BUILD_HAP=true` 与真实鸿蒙 SDK） |
 | [`mirror-sync.yml`](.github/workflows/mirror-sync.yml) | Gitee → GitHub 镜像同步；GitHub 是从站，日常推送目标是 Gitee |
 
@@ -157,7 +245,6 @@ dsh-Chat/
   app/          ← Flutter 工程根（lib/ 下仅 design/、bridge/、ui/ 三个子目录）
   app/ohos/     ← Flutter-OH 鸿蒙宿主工程（bundleName com.dsh.dshchat）
   app/vendor/   ← 本仓打补丁的第三方包（gpt_markdown，见其 README.dsh.md）
-  harmony/      ← 旧 ArkUI 原生鸿蒙版（已冻结维护、后续退役）
   LICENSE       ← AGPL-3.0 全文
 ```
 

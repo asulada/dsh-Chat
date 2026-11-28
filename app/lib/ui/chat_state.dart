@@ -17,6 +17,7 @@ import 'chat_history_actions.dart';
 import 'chat_queue_actions.dart';
 import 'chat_expand_state.dart';
 import 'chat_hitl_actions.dart';
+import 'history_snapshot_cache.dart';
 import 'chat_setup_state.dart';
 import 'mobile_workspace.dart';
 import 'session_groups.dart';
@@ -120,6 +121,13 @@ class ChatState extends ChangeNotifier
 
   @override
   List<DshSession> sessions = [];
+
+  /// 「显示已归档」开关打开后拉到的归档会话（bridge `sessions{archived:true}`
+  /// 只列归档，不混在 [sessions] 里；恢复能力桥暂不提供，只能查看/打开）。
+  List<DshSession> archivedSessions = const [];
+  bool showArchived = false;
+  bool loadingArchived = false;
+
   List<ChatMessage> messages = [];
 
   /// 命令卡（role=='command'，seq=-1）**按会话归属**保存：服务端历史里没有这类
@@ -198,8 +206,47 @@ class ChatState extends ChangeNotifier
   String streamText = '';
   String streamReasoning = '';
   bool streaming = false;
+
+  /// 错误条文案。用 setter 而不是裸字段：任何直接赋值（包括置 null）都要
+  /// 清掉上一次的「重试」动作，避免错误内容换了、按钮还挂着旧回调。
+  String? _lastError;
   @override
-  String? lastError;
+  String? get lastError => _lastError;
+  @override
+  set lastError(String? value) {
+    _lastError = value;
+    lastErrorRetryable = false;
+    lastErrorRetry = null;
+    lastErrorRetryAfterMs = null;
+  }
+
+  /// 最近一次错误是否可重试（bridge error.retryable 透传）。
+  bool lastErrorRetryable = false;
+
+  /// 错误条上的「重试」动作；仅 [lastErrorRetryable] 为 true 时非空。
+  VoidCallback? lastErrorRetry;
+
+  /// 429 的 details.retryAfterMs（UI 提示「约 N 秒后再试」）。
+  int? lastErrorRetryAfterMs;
+
+  /// 统一错误上报：把 RequestException 的 retryable/details/statusCode 带到
+  /// UI，并决定给不给「重试」。429 只给等待提示（立即重试只会再撞限流）。
+  void reportError(String prefix, RequestException e, {VoidCallback? retry}) {
+    if (e.rateLimited) {
+      final seconds = e.retryAfterSeconds;
+      _lastError = seconds == null
+          ? '$prefix：${e.message}（请稍后再试）'
+          : '$prefix：${e.message}（约 $seconds 秒后再试）';
+      lastErrorRetryable = false;
+      lastErrorRetry = null;
+      lastErrorRetryAfterMs = e.retryAfterMs;
+      return;
+    }
+    _lastError = '$prefix：${e.message}';
+    lastErrorRetryable = e.retryable;
+    lastErrorRetry = e.retryable ? retry : null;
+    lastErrorRetryAfterMs = e.retryAfterMs;
+  }
 
   bool get isEmpty => !streaming && !loadingHistory && messages.isEmpty;
 
@@ -207,10 +254,45 @@ class ChatState extends ChangeNotifier
 
   Future<void> loadSessions() async {
     try {
-      sessions = await _gateway.sessions();
+      sessions = await _retryTransient(() => _gateway.sessions());
+      // 归档区只控制「看不看得见」：开关开着就跟着刷新，别让归档动作后的
+      // 旧条目一直留在抽屉里。
+      if (showArchived) {
+        try {
+          archivedSessions =
+              await _retryTransient(() => _gateway.sessions(archived: true));
+        } on RequestException catch (e) {
+          reportError('加载已归档会话失败', e,
+              retry: () => loadArchivedSessions());
+        }
+      }
       notifyListeners();
     } on RequestException catch (e) {
-      lastError = '加载会话失败：${e.message}';
+      reportError('加载会话失败', e, retry: () => loadSessions());
+      notifyListeners();
+    }
+  }
+
+  /// 抽屉「显示已归档」开关：打开时懒加载归档清单（桥只给归档列表，
+  /// 且没有恢复接口——这里不做假的「恢复」按钮）。
+  Future<void> setShowArchived(bool value) async {
+    if (showArchived == value) return;
+    showArchived = value;
+    notifyListeners();
+    if (value) await loadArchivedSessions();
+  }
+
+  Future<void> loadArchivedSessions() async {
+    if (loadingArchived) return;
+    loadingArchived = true;
+    notifyListeners();
+    try {
+      archivedSessions = await _gateway.sessions(archived: true);
+    } on RequestException catch (e) {
+      reportError('加载已归档会话失败', e,
+          retry: () => loadArchivedSessions());
+    } finally {
+      loadingArchived = false;
       notifyListeners();
     }
   }
@@ -245,6 +327,10 @@ class ChatState extends ChangeNotifier
     // 消息当同会话旧页保留。B 的 fresh 首条 seq 若大于 A 的旧消息，A 的
     // 历史就会被整段前置到 B 页（真机：执行中的会话切到别的会话，看到的是
     // 执行中会话的历史）。
+    // 上一屏快照：先上屏再刷新（stale-while-revalidate）。大会话的 history
+    // 往返是打开慢的主因（2026-11-27 真机：从抽屉点大会话要等 1–4 秒），
+    // 而用户刚看过的最后一屏就在手边，没有理由再等一次网络。
+    final snapshot = HistorySnapshotCache.instance.take(s.id);
     messages = [];
     historyRequestId++; // 作废 A 的历史请求；下一次 reload 会拿到新代次
     // 切会话先清空原始事件/投影：防止上一会话的团队/TODO 串台
@@ -262,7 +348,15 @@ class ChatState extends ChangeNotifier
     // newChat() 一直有 _clearStream()，openSession 漏了。
     streaming = false;
     _clearStream();
-    loadingHistory = true;
+    if (snapshot != null) {
+      // 快照里的消息是同一会话的最后一屏；直接铺上，后台 reload 再对齐增量。
+      messages = snapshot.messages;
+      rawEvents = snapshot.rawEvents;
+      historyHasMore = snapshot.hasMore;
+      historyTruncated = snapshot.truncated;
+      projections = snapshot.projections;
+    }
+    loadingHistory = snapshot == null;
     // 先用加载态渲染新会话页（history 网络往返期间不显示旧会话残留，
     // 也不要把空列表误显示成「新对话」）。
     notifyListeners();
@@ -282,7 +376,8 @@ class ChatState extends ChangeNotifier
     }
     unawaited(loadChatQueue(this));
     // 模型 chip 的文案跟着会话走（服务端 models 帧的 current.model）。
-    await refreshModelLabel();
+    // 不 await：它只是 chip 文案，别挡在「已经能读历史」之后。
+    unawaited(refreshModelLabel());
   }
 
   /// REST 拉会话挂起提问并合流进 hitl 表（见 GatewayApi.fetchQuestions）。
@@ -433,7 +528,11 @@ class ChatState extends ChangeNotifier
       _pendingSessionId = null;
       DshLog.w('ui send FAIL ${e.code} ${e.message}');
       streaming = false;
-      lastError = '发送失败：${e.message}';
+      reportError(
+        '发送失败',
+        e,
+        retry: () => send(text, imageParts: imageParts),
+      );
       notifyListeners();
     }
   }
@@ -449,7 +548,11 @@ class ChatState extends ChangeNotifier
         QuestionAnswerItem(id: question.questions.single.id, custom: text),
       ]);
     } on RequestException catch (e) {
-      lastError = '提交回答失败：${e.message}';
+      reportError(
+        '提交回答失败',
+        e,
+        retry: () => _answerSingleQuestion(question, text),
+      );
     }
     notifyListeners();
   }
@@ -467,7 +570,7 @@ class ChatState extends ChangeNotifier
       await _gateway.cancelTurn(id);
       await reloadHistory();
     } on RequestException catch (e) {
-      lastError = '停止失败：${e.message}';
+      reportError('停止失败', e, retry: () => cancelTurn());
       notifyListeners();
     }
   }
@@ -506,7 +609,7 @@ class ChatState extends ChangeNotifier
       }
     } on RequestException catch (e) {
       DshLog.w('ui ensure-session FAIL ${e.code}');
-      lastError = '建立会话失败：${e.message}';
+      reportError('建立会话失败', e, retry: () => ensureSessionOpen());
       notifyListeners();
       return null;
     }
@@ -527,6 +630,27 @@ class ChatState extends ChangeNotifier
   Future<void> regenerateAt(int index) => regenerateChatAt(this, index);
 
   Future<void> retryLast() => retryChatLast(this);
+
+  /// 「从此消息分叉」：调用 `fork{atSeq}`（bridge ws-sessions.ts handleFork），
+  /// 新会话建好后切过去。seq 是消息落库序号；流式临时消息（seq<0）没有
+  /// 可定位的服务端位置，UI 不提供入口，这里也直接拒绝。
+  Future<void> forkAt(int seq) async {
+    final id = sessionId;
+    if (id == null || id.isEmpty || seq < 0) {
+      DshLog.w('ui fork skipped sid=$id atSeq=$seq');
+      return;
+    }
+    lastError = null;
+    try {
+      final forked = await _gateway.forkSession(id, atSeq: seq);
+      DshLog.w('ui fork sid=$id atSeq=$seq -> $forked');
+      await loadSessions();
+      await openSessionById(forked);
+    } on RequestException catch (e) {
+      reportError('分叉失败', e, retry: () => forkAt(seq));
+      notifyListeners();
+    }
+  }
 
   /// 工具调用实时缓冲（桥 fdb85da 工具帧 → preparing/running/结果三态；
   /// committed 后由 reloadHistory 的持久化过程组覆盖，_clearStream 清空）。
@@ -643,5 +767,22 @@ class ChatState extends ChangeNotifier
     _stateSub?.cancel();
     appSettings.removeListener(notifyUi);
     super.dispose();
+  }
+}
+
+/// 对「宿主暂时没回话」类错误重试两次（600/1200 ms 退避）。
+///
+/// 桥侧已把内核 `rpc/timeout` 归一成可重试的 `TIMEOUT`（2026-11-27）：慢盘、
+/// 长回合、上百会话时 `sessions.list` 偶尔会顶到上限，一秒后再问通常就回了。
+/// 只在 TIMEOUT/retryable 上重试，鉴权/参数错误不重试。
+Future<T> _retryTransient<T>(Future<T> Function() run, {int attempts = 2}) async {
+  for (var i = 0; ; i++) {
+    try {
+      return await run();
+    } on RequestException catch (e) {
+      final transient = e.code == 'TIMEOUT' || e.retryable;
+      if (!transient || i >= attempts) rethrow;
+      await Future<void>.delayed(Duration(milliseconds: 600 * (i + 1)));
+    }
   }
 }
