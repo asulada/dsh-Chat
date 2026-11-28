@@ -50,14 +50,24 @@
 ### 0.2 一条命令发版：`scripts/bump-release.sh`
 
 ```sh
-bash scripts/bump-release.sh            # patch +1（默认）：改版本号 → 提交 → 打 tag → 推
+bash scripts/bump-release.sh            # patch +1（默认）：改版本号 → 提交 → 打 tag → **只推 tag**
 bash scripts/bump-release.sh minor      # 次版本 +1
 bash scripts/bump-release.sh major      # 主版本 +1
 bash scripts/bump-release.sh --dry-run  # 只算、只打印，不动任何文件
 ```
 
-推上去之后 CI 自己接手：**分支那趟跑门禁**（`ci.yml`，它不认 tag），**tag 那趟打 APK 并存成
-Release**（`release.yml`）。所以两个 run 是分开的，任一趟红都要修完重来。
+**脚本只推 tag，不推分支。** `main` 是你的，发版时机也是你的。推荐顺序：
+
+1. 你自己 push 分支，等 `ci.yml` 绿（它只认分支 push 与 PR，**不认 tag**）；
+2. 再跑 `scripts/bump-release.sh`：它提交版本号、打 tag，**只把 tag 推上去**；
+3. 脚本末尾会念一句「origin/main 比本地少 N 个提交（含这次版本号提交）」——
+   等你想让 `main` 也看见这次版本号提交时，自己 `git push origin main` 补上。
+
+这样分支上不会出现「推上去但没人验过」的版本号提交；远端唯一可能红的是 tag 那趟。
+
+tag 推上去之后 CI 自己接手：**tag 那趟打 APK 并存成 Release**（`release.yml`）。
+注意 `release.yml` **不跑 `flutter analyze` / `flutter test`** —— 测试只在分支那趟
+（`ci.yml`）跑，所以第 1 步等绿不是形式主义，那是唯一的门禁。
 
 不需要别的参数。版本号也不用你填：
 
