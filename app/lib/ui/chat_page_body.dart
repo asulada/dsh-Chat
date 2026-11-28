@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import '../design/tokens.dart';
 import 'chat_list.dart';
 import 'chat_state.dart';
+import 'composer.dart';
 import 'empty_greeting.dart';
 import 'question_card.dart';
 
