@@ -22,38 +22,46 @@
 - `app/ohos/entry/src/main/ets/` —— 鸿蒙宿主工程 + 三个自研 MethodChannel 插件；
 - `app/android/`、`app/ios/` —— 各自的平台壳。
 
-### 0.1 版本线：本仓从 2.0.0 起独立编号
+### 0.1 版本线：贴上游版本号 + `-asulada.N` 预发布后缀
 
 本仓是 `asulada/host-Chat`（上游 `westanke/host-Chat` 的 fork）。两条发布线的
-**applicationId 相同**，同一台手机上装谁就覆盖谁，所以版本号必须能区分：
+**applicationId 相同**，同一台手机上装谁就覆盖谁，所以版本号必须既区分来源、
+又能判新旧。2026-11-28 起口径改成：
 
 | 项 | 本仓 | 上游 |
 |---|---|---|
-| 版本线 | **2.x 起**（`app/pubspec.yaml` 的 `version: 2.0.0+39`） | 1.0.x |
-| tag | `v2.0.0` | `v1.0.x` |
+| 版本串 | **`<上游版本>-asulada.<N>`**，如 `1.0.38-asulada.1`（`app/pubspec.yaml` 的 `version: 1.0.38-asulada.1+40`） | `1.0.38+39` |
+| tag | `v1.0.38-asulada.1` | `v1.0.38` |
 | Release 落在哪 | 本仓的 GitHub Release（`release.yml` 的 `release` job） | Gitee 主站 + AtomGit 备站 |
 | 应用内更新检查查哪 | 本仓（`app/lib/bridge/release_check.dart` 的 `_repo = 'asulada/host-Chat'`） | — |
 
 三条纪律：
 
-1. **同步上游功能不跟升他们的版本号。** 把上游 commit 的代码合进来即可，本仓的
-   语义化版本只反映本仓自己的发布节奏。
-2. **不要用 `-ohos` / `-fork` 之类后缀做区分。** `isNewerVersion` 按三段整数比较，
-   `v2.0.0-ohos.1` 的第三段 `0-ohos` 解析成 0 —— 自己会被算成 2.0.0，与公版并列，
-   升级判定直接失效（等价于「永远没更新」）。要区分就抬主版本。
-3. **tag 必须等于 `pubspec` 的 versionName。** `release.yml` 的 android job 会核对
-   `tag#v == versionName`，不等就 `::error::` 退出 —— 这条是故意的：发错号的包
-   比不发更糟（用户装了「2.0.0」，里面却是 1.0.37 的代码）。
+1. **基线跟上游走，不自己抬位。** 上游 pubspec 是 1.0.38，本仓就是 `1.0.38-asulada.N`；
+   上游到 2.17.5，本仓自动变 `2.17.5-asulada.N`。上游合进来的功能与版本号是同一条线，
+   不存在「本仓自己涨 major」这回事（`bump-release.sh` 的 major/minor/patch 参数已下线）。
+2. **后缀是合法的 semver 预发布，不是装饰。** `release_check.dart` 的
+   `compareVersions` 按 semver §11 比：`asulada.2 > asulada.1`、同基座内 `asulada.10 > asulada.9`、
+   而 `1.0.38-asulada.X < 1.0.38`（同基座的正式版更新）。**iOS / 鸿蒙的版本串不带后缀**
+   ——`CFBundleShortVersionString` 与鸿蒙 `versionName` 只吃纯数字基座，后缀只出现在
+   tag、pubspec、Android versionName 与产物文件名里。
+3. **tag 必须等于 `pubspec` 的 versionName。** `release.yml` 的 android / ios job 都会核对
+   `tag#v == version 去掉 +BUILD`，不等就 `::error::` 退出 —— 这条是故意的：发错号的包
+   比不发更糟（用户装了「1.0.38-asulada.2」，里面却是上一版的代码）。
+
+⚠️ 已知副作用：早先装过 `2.0.0` 那条独立版本线的机器，语义上 `2.0.0 > 1.0.38-asulada.N`，
+应用内**不会**弹升级提示。versionCode 仍单调递增（`+39` → `+40`），覆盖安装没问题；
+想接回这条线手工装一次即可，之后上游版本一旦越过 2.0.0 就自动不再有落差。
 
 ---
 
 ### 0.2 一条命令发版：`scripts/bump-release.sh`
 
 ```sh
-bash scripts/bump-release.sh            # patch +1（默认）：改版本号 → 提交 → 打 tag → **只推 tag**
-bash scripts/bump-release.sh minor      # 次版本 +1
-bash scripts/bump-release.sh major      # 主版本 +1
-bash scripts/bump-release.sh --dry-run  # 只算、只打印，不动任何文件
+bash scripts/bump-release.sh                # 基线取上游、N+1 → 改版本号 → 提交 → 打 tag → **只推 tag**
+bash scripts/bump-release.sh --dry-run      # 只算、只打印，不动任何文件
+bash scripts/bump-release.sh --base 2.17.5  # 本地没 fetch 上游（或想临时换基线）时手动指定
+SUFFIX=xxx bash scripts/bump-release.sh     # 换后缀（默认 asulada）
 ```
 
 **脚本只推 tag，不推分支。** `main` 是你的，发版时机也是你的。推荐顺序：
@@ -73,15 +81,15 @@ tag 推上去之后 CI 自己接手：**tag 那趟打 APK 并存成 Release**（
 
 | 环节 | 行为 |
 |---|---|
-| 版本基准 | `max(app/pubspec.yaml 的 X.Y.Z, 最近一个 v* tag 的 X.Y.Z)` |
-| 首个 tag | `vX.Y.Z` 还不存在 → 直接发 `X.Y.Z`。本仓第一条版本线因此是 `v2.0.0`，不是 `v2.0.1` |
-| 抬位 | 只有 tag 已存在才抬：patch `2.0.0→2.0.1`、minor `2.0.1→2.1.0`、major `2.1.0→3.0.0` |
-| 构建号 | `+N`（Android 的 versionCode）每次发版 +1；首次发这条版本线时保留 pubspec 现值 |
-| 一起改 | `app/pubspec.yaml` 的 `version:`、`app/ohos/AppScope/app.json5` 的 `versionCode`/`versionName`、git tag |
+| 基线 | 上游 `westanke/main` 的 `app/pubspec.yaml` 的 `X.Y.Z`；读不到就停下并提示 `git fetch westanke`（或用 `--base` / `UPSTREAM_BASE=` 指定） |
+| 后缀计数 N | **同一基线上 +1，换基线归 1**。取值 = max(pubspec 现有 N, 已有 `v<基线>-asulada.*` tag 的 N) + 1 |
+| 构建号 | `+N`（Android 的 versionCode）每次发版 +1，**只增不减**（Android 靠它判能否覆盖安装） |
+| 一起改 | `app/pubspec.yaml` 的 `version: X.Y.Z-asulada.N+BUILD`；`app/ohos/AppScope/app.json5` 的 `versionCode`(=BUILD) 与 `versionName`(**纯数字 `X.Y.Z`**)；git tag `vX.Y.Z-asulada.N` |
 
-写完会自查 `pubspec` 里确实是 `X.Y.Z+N` —— tag 与 versionName 不等的话 `release.yml` 会
-`::error::` 红掉，没必要等 CI 才发现。若目标版本号本来就已是当前值、只是 tag 还没打
-（比如手工把 `pubspec` 改成了 2.0.0），脚本**不会造空提交**，直接在 HEAD 上打 tag。
+写完会自查 `pubspec` 里确实是 `X.Y.Z-asulada.N+BUILD`、`app.json5` 的 versionName 确实是
+纯数字基座 —— tag 与 versionName 不等的话 `release.yml` 会 `::error::` 红掉，没必要等 CI
+才发现。若目标版本号本来就已是当前值、只是 tag 还没打（比如手工把 `pubspec` 改成了
+`1.0.38-asulada.2+41`），脚本**不会造空提交**，直接在 HEAD 上打 tag。
 
 **三道拒绝**（都是「停下来」而不是「绕过去」）：
 

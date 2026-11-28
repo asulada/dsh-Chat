@@ -21,8 +21,11 @@ import '../design/tokens.dart';
 const updateSkippedKey = 'update.skippedVersion';
 
 /// 本机版本三段的纯函数（`1.0.27+28` → [1,0,27]；脏值按段补 0）。
+///
+/// 只留作展示/调试用——**判新旧一律走 [isNewerThan]**，它连预发布段一起比
+/// （本仓 tag 是 `<上游版本>-asulada.<N>`，三段整数分不出 asulada.2 与 asulada.3）。
 List<int> versionPartsOf(String version) {
-  final core = version.split('+').first.split('.');
+  final core = version.split('+').first.split('-').first.split('.');
   return [
     for (var i = 0; i < 3; i++)
       i < core.length ? int.tryParse(core[i]) ?? 0 : 0,
@@ -36,7 +39,7 @@ bool shouldPromptUpdate({
   String? skippedTag,
 }) {
   if (localVersion.isEmpty || skippedTag == latest.tag) return false;
-  return isNewerVersion(latest.versionParts, versionPartsOf(localVersion));
+  return isNewerThan(latest.tag, localVersion);
 }
 
 /// 启动后调用（须在 Navigator 就绪后，一般由 `addPostFrameCallback` 触发）。

@@ -40,25 +40,13 @@ class _UpdateCheckRowState extends State<_UpdateCheckRow> {
 
   Future<void> _silentCheck() async {
     if (!mounted || _checking) return;
-    final cur = _currentVersionParts;
-    if (cur == null) return; // 版本没读到，不比较也不打扰
+    final cur = _version;
+    if (cur == null || cur.isEmpty) return; // 版本没读到，不比较也不打扰
     final rel = await _fetchQuiet();
     if (!mounted || rel == null) return;
-    if (isNewerVersion(rel.versionParts, cur)) {
+    if (isNewerThan(rel.tag, cur)) {
       setState(() => _result = '发现新版本 ${rel.tag}');
     }
-  }
-
-  /// 本机语义化版本三段；版本未读到（读取失败/还没回来）返回 null，
-  /// 更新检查跳过比较（不拿 0.0.0 误报「发现新版本」）。
-  List<int>? get _currentVersionParts {
-    final v = _version;
-    if (v == null) return null;
-    final parts = v.split('+').first.split('.');
-    return [
-      for (var i = 0; i < 3; i++)
-        i < parts.length ? int.tryParse(parts[i]) ?? 0 : 0,
-    ];
   }
 
   /// 拉最新发布信息；失败回 null（静默检查不打扰）。
@@ -80,10 +68,10 @@ class _UpdateCheckRowState extends State<_UpdateCheckRow> {
     try {
       final rel = await fetchLatestRelease();
       if (!mounted) return;
-      final cur = _currentVersionParts;
-      if (cur == null) {
+      final cur = _version;
+      if (cur == null || cur.isEmpty) {
         setState(() => _result = '本机版本读取失败，无法比较');
-      } else if (isNewerVersion(rel.versionParts, cur)) {
+      } else if (isNewerThan(rel.tag, cur)) {
         setState(() {
           _latest = rel;
           _result = '发现新版本 ${rel.tag}，点此下载';

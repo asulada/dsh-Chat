@@ -17,9 +17,12 @@
 /// 国内直连 GitHub 不稳定，所以先探 Gitee（本仓在 Gitee 上没有镜像，会 404
 /// 或超时，自然落到 GitHub）。
 ///
-/// 对比口径：tag_name（`v2.0.0`）去掉 `v` 前缀后按语义化三段比较。
-/// **不要给 tag 加 `-ohos` / `-fork` 之类后缀**：`2.0.0-ohos.1` 的第三段
-/// `0-ohos` 解析成 0，自己反倒被算成 2.0.0，升级判定直接失效。
+/// 对比口径：tag_name（`v1.0.38-asulada.2`）与本机版本按**完整 semver** 比，
+/// 预发布段照 semver §11 排序（`1.0.38-asulada.1` < `1.0.38-asulada.2` <
+/// `1.0.38`）。2026-11-28 之前的实现只比三段整数、并因此禁止后缀——那样
+/// `2.0.0-ohos.1` 的第三段会被解析成 0，自己反倒被算成 2.0.0，升级判定失效。
+/// 现在 tag 约定为 `<上游版本>-asulada.<N>`（见 docs/project/RELEASE.md §0.1），
+/// 后缀是版本语义的一部分，必须按 semver 比。
 /// 下载交给原生 DownloadManager（platform.dart 的 downloadApk，零权限）。
 library;
 
@@ -56,15 +59,9 @@ class ReleaseInfo {
   final String? sha256; // SHA256SUMS.txt 或发布正文里给了才有
   final String? notes; // 发布正文（Markdown 纯文本用）
 
-  /// 语义化版本三段（tag 去 v 前缀；解析失败回 0.0.0）。
-  List<int> get versionParts {
-    final t = tag.startsWith('v') ? tag.substring(1) : tag;
-    final parts = t.split('.');
-    return [
-      for (var i = 0; i < 3; i++)
-        i < parts.length ? int.tryParse(parts[i]) ?? 0 : 0,
-    ];
-  }
+  /// 语义化版本三段（tag 去 v 前缀、去 `-预发布` 与 `+构建号`；解析失败回 0）。
+  /// 只给展示与老逻辑用——**判新旧的唯一口径是 [isNewerThan]**。
+  List<int> get versionParts => corePartsOf(tag);
 }
 
 /// 拉最新发布：Gitee 列表 → GitHub 列表 → GitHub `latest`；都拿不到抛异常。
@@ -153,10 +150,75 @@ ReleaseInfo? _releaseFromJson(Object? body) {
   return null;
 }
 
-/// a 是否比 b 新（语义化三段逐位比较）。
-bool isNewerVersion(List<int> a, List<int> b) {
+/// 归一：去掉 `v` 前缀与 `+构建号`，只留 `X.Y.Z[-预发布]`。
+String normalizeVersion(String raw) {
+  var s = raw.trim();
+  if (s.startsWith('v') || s.startsWith('V')) s = s.substring(1);
+  final plus = s.indexOf('+');
+  if (plus >= 0) s = s.substring(0, plus);
+  return s;
+}
+
+/// 三段整数（`1.0.38-asulada.1` → `[1,0,38]`；缺位补 0）。
+List<int> corePartsOf(String raw) {
+  final core = _splitVersion(raw).$1;
+  return [for (var i = 0; i < 3; i++) i < core.length ? core[i] : 0];
+}
+
+/// 完整 semver 比较（照 semver §11）：[a] 新于 [b] 返回 1、相同 0、旧于 -1。
+///
+/// - 先比 `X.Y.Z` 三段整数；
+/// - 主版本相同后，**带预发布段的小于不带预发布段的**
+///   （`1.0.38-asulada.9` < `1.0.38`）；
+/// - 两段预发布逐段比：纯数字段按数值、数字段小于字母段、其余按 ASCII 字典序；
+///   前缀全同则段数少的更小（`asulada.1` < `asulada.1.1`）。
+int compareVersions(String a, String b) {
+  final (coreA, preA) = _splitVersion(a);
+  final (coreB, preB) = _splitVersion(b);
   for (var i = 0; i < 3; i++) {
-    if (a[i] != b[i]) return a[i] > b[i];
+    final x = i < coreA.length ? coreA[i] : 0;
+    final y = i < coreB.length ? coreB[i] : 0;
+    if (x != y) return x > y ? 1 : -1;
   }
-  return false;
+  if (preA.isEmpty && preB.isEmpty) return 0;
+  if (preA.isEmpty) return 1; // 正式版 > 预发布
+  if (preB.isEmpty) return -1;
+  final n = preA.length < preB.length ? preA.length : preB.length;
+  for (var i = 0; i < n; i++) {
+    final c = _comparePre(preA[i], preB[i]);
+    if (c != 0) return c;
+  }
+  if (preA.length == preB.length) return 0;
+  return preA.length > preB.length ? 1 : -1;
+}
+
+/// [candidate] 是否比本机 [current] 新。两参数都吃 tag 形态
+/// （`v1.0.38-asulada.2`）与本机版本形态（`1.0.38-asulada.2+40`）。
+bool isNewerThan(String candidate, String current) =>
+    compareVersions(candidate, current) > 0;
+
+/// `X.Y.Z[-预发布]` → (三段整数, 预发布段数组)。
+(List<int>, List<String>) _splitVersion(String raw) {
+  final s = normalizeVersion(raw);
+  final dash = s.indexOf('-');
+  final coreStr = dash >= 0 ? s.substring(0, dash) : s;
+  final preStr = dash >= 0 ? s.substring(dash + 1) : '';
+  final core = <int>[
+    for (final p in coreStr.split('.')) int.tryParse(p.trim()) ?? 0,
+  ];
+  final pre = <String>[
+    for (final p in preStr.split('.'))
+      if (p.isNotEmpty) p,
+  ];
+  return (core, pre);
+}
+
+/// 单个预发布段的比较：数字按数值、数字 < 字母、字母按 ASCII。
+int _comparePre(String x, String y) {
+  final ix = int.tryParse(x);
+  final iy = int.tryParse(y);
+  if (ix != null && iy != null) return ix == iy ? 0 : (ix > iy ? 1 : -1);
+  if (ix != null) return -1;
+  if (iy != null) return 1;
+  return x.compareTo(y) > 0 ? 1 : (x.compareTo(y) < 0 ? -1 : 0);
 }

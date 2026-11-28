@@ -9,22 +9,31 @@
 # AtomGit 备站（坐标全是 `westanke/*`）。本仓是 fork：没有 Gitee/AtomGit 远端，
 # 也没有那套本机工具链。打包交给 GitHub Actions，这里只负责把版本号抬对、tag 打对。
 #
-# ## 版本号怎么算
+# ## 版本号怎么算（2026-11-28 改：贴上游 + semver 预发布后缀）
 #
-# 基准 = max(`app/pubspec.yaml` 的 `X.Y.Z`, 最近一个 `v*` tag 的 `X.Y.Z`)。
+# 版本号 = `<上游版本>-<后缀>.<N>`，例如 `1.0.38-asulada.3`。
 #
-#   - `vX.Y.Z` 这个 tag **还不存在** → 直接发 `X.Y.Z`
-#     （本仓第一次发这条版本线时会这样：pubspec 已是 2.0.0、还没有 v2.0.0，
-#      于是第一个 tag 就是 `v2.0.0`，不是 `v2.0.1`。）
-#   - tag 已存在 → 按级别抬位：patch 2.0.0→2.0.1、minor 2.0.1→2.1.0、major 2.1.0→3.0.0
+#   - **上游版本**（`X.Y.Z`）取上游 `westanke/host-Chat` 的最新 pubspec
+#     （读本地已 fetch 的 `westanke/main`；没这个 ref 就让用户 `git fetch westanke`，
+#      或用 `--base X.Y.Z` / `UPSTREAM_BASE=` 显式给）。
+#     本仓跟着上游的版本线走：上游到 2.17.5，这边就是 `2.17.5-asulada.N`。
+#   - **后缀**默认 `asulada`（`SUFFIX=` 可换），**N 在同一基线上 +1、换基线归 1**：
+#     1.0.38-asulada.1 → .2 → … ；上游抬到 1.0.39 后重新从 `.1` 开始。
+#   - N 的来源取 max(pubspec 现有 N, 已有 `v<基线>-<后缀>.*` tag 的 N) + 1，
+#     所以本地删了 tag 或改了 pubspec 也不会撞号。
 #
-# 构建号（`+N`，Android 的 versionCode）**每次发版都 +1**；首次发这条版本线时
-# 保留 pubspec 里现有的值（否则 2.0.0 会顶着 1.0.x 的 versionCode 发出去）。
+# semver 合法性（这条是硬要求，`release_check.dart` 按 semver §11 比较）：
+# `<基线>-asulada.N` 是合法的 pre-release，`1.0.38-asulada.2 > 1.0.38-asulada.1`，
+# 且 `< 1.0.38`（同基座的正式版更"新"）。
+#
+# 构建号（`+N`，Android 的 versionCode）**每次发版 +1**，永不回退——Android 只认
+# 它判"能不能覆盖安装"。
 #
 # 一起改三处，保证「tag == versionName」：
-#   1. `app/pubspec.yaml` 的 `version: X.Y.Z+N`（`release.yml` 的核对依据）
-#   2. `app/ohos/AppScope/app.json5` 的 `versionCode` / `versionName`（HAP 的「关于」页）
-#   3. git tag `vX.Y.Z`
+#   1. `app/pubspec.yaml` 的 `version: X.Y.Z-asulada.N+BUILD`（`release.yml` 的核对依据）
+#   2. `app/ohos/AppScope/app.json5` 的 `versionCode`（= BUILD）与 `versionName`
+#      （**只写纯数字基座 `X.Y.Z`**：鸿蒙与 iOS 的版本串都不许带后缀）
+#   3. git tag `vX.Y.Z-asulada.N`
 #
 # ## 三个安全闸（`--dry-run` 只看不写，不算闸）
 #
@@ -33,10 +42,11 @@
 #   - 当前分支不是 `main` → 拒绝（`BRANCH=<名字>` 覆盖）
 #
 # 用法：
-#   bash scripts/bump-release.sh            # patch +1，提交 + 打 tag + 只推 tag（默认）
-#   bash scripts/bump-release.sh minor      # 次版本 +1
-#   bash scripts/bump-release.sh major      # 主版本 +1
-#   bash scripts/bump-release.sh --dry-run  # 只算、只打印，不动任何文件、不推
+#   bash scripts/bump-release.sh              # 基线取上游、N +1，提交 + 打 tag + 只推 tag
+#   bash scripts/bump-release.sh --dry-run    # 只算、只打印，不动任何文件、不推
+#   bash scripts/bump-release.sh --base 2.17.5  # 上游没 fetch 时手动指定基线
+#   SUFFIX=xxx bash scripts/bump-release.sh  # 换后缀（默认 asulada）
+# 注：抬位参数（major/minor/patch）2026-11-28 已下线——基线由上游定，不由本仓决定。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -44,78 +54,87 @@ PUB="app/pubspec.yaml"
 JSON5="app/ohos/AppScope/app.json5"
 BRANCH="${BRANCH:-main}"
 
-LEVEL="patch"
+SUFFIX="${SUFFIX:-asulada}"                     # 后缀前缀；变的是后面的 N
+UPSTREAM_REF="${UPSTREAM_REF:-westanke/main}"   # 上游 pubspec 从哪个 ref 读
+BASE_ARG="${UPSTREAM_BASE:-}"                   # --base / UPSTREAM_BASE 显式指定基线
 DRY_RUN=0
 
 say() { printf '\033[36m%s\033[0m\n' "$*"; }
 die() { printf '\033[31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
 warn() { printf '\033[33m! %s\033[0m\n' "$*" >&2; }
 
-for arg in "$@"; do
-  case "$arg" in
-    major|minor|patch) LEVEL="$arg" ;;
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --base)
+      shift
+      [ $# -gt 0 ] || die "--base 后面要跟基线版本，如 --base 2.17.5"
+      BASE_ARG="$1"
+      ;;
+    --base=*) BASE_ARG="${1#--base=}" ;;
     --dry-run) DRY_RUN=1 ;;
-    -h|--help) sed -n '2,42p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) die "不认识的参数：$arg（只接 major|minor|patch、--dry-run）" ;;
+    -h|--help) awk 'NR > 1 && /^set -euo/ { exit } NR > 1 { sub(/^# ?/, ""); print }' "$0"; exit 0 ;;
+    major|minor|patch)
+      die "抬位参数 $1 已下线：基线跟上游走，要指定基线用 --base X.Y.Z"
+      ;;
+    *) die "不认识的参数：$1（只接 --base X.Y.Z、--dry-run）" ;;
   esac
+  shift
 done
 
 [ -f "$PUB" ] || die "找不到 $PUB（请在仓根跑，或让脚本自己在仓根）"
 
-# ── 1. 现状 ────────────────────────────────────────────────────────────
-CUR="$(grep -E '^version: ' "$PUB" | head -n1 | sed -E 's/^version: *//' | tr -d '\r')"
-[ -n "$CUR" ] || die "$PUB 里没有 version: 行"
-CUR_VER="${CUR%%+*}"
-CUR_BUILD="${CUR##*+}"
-[ "$CUR_BUILD" = "$CUR_VER" ] && CUR_BUILD=0   # 没有 +N 时 ${CUR##*+} 会等于原串
-case "$CUR_VER" in
+# ── 1. 基线（上游版本）、现状、后缀计数 ───────────────────────────────
+BASE="$BASE_ARG"
+if [ -z "$BASE" ]; then
+  UP_LINE="$(git show "$UPSTREAM_REF:app/pubspec.yaml" 2>/dev/null \
+    | grep -E '^version: ' | head -n1 | sed -E 's/^version: *//' | tr -d '\r' || true)"
+  [ -n "$UP_LINE" ] || die "读不到上游版本（$UPSTREAM_REF:app/pubspec.yaml）。先 git fetch westanke，或用 --base X.Y.Z 指定。"
+  BASE="${UP_LINE%%+*}"
+  BASE="${BASE%%-*}"
+  SRC="$UPSTREAM_REF:app/pubspec.yaml"
+else
+  SRC="显式指定（--base / UPSTREAM_BASE）"
+fi
+case "$BASE" in
   [0-9]*.[0-9]*.[0-9]*) ;;
-  *) die "pubspec 里的版本不是 X.Y.Z：$CUR_VER" ;;
+  *) die "基线不是 X.Y.Z：$BASE" ;;
 esac
 
+CUR="$(grep -E '^version: ' "$PUB" | head -n1 | sed -E 's/^version: *//' | tr -d '\r')"
+[ -n "$CUR" ] || die "$PUB 里没有 version: 行"
+CUR_VER="${CUR%%+*}"   # 形如 1.0.38-asulada.3
+CUR_BUILD="${CUR##*+}"
+case "$CUR_BUILD" in ''|*[!0-9]*) CUR_BUILD=0 ;; esac   # 没有 +N 时归 0
+
 LAST_TAG="$(git tag --list 'v[0-9]*' --sort=-v:refname | head -n1 || true)"
-LAST_VER="${LAST_TAG#v}"
-[ -z "$LAST_TAG" ] && LAST_VER="0.0.0"
 
-# 取两个 X.Y.Z 里大的那个。不用 `sort -V`：macOS 自带 sort 没 -V（BSD），
-# Git Bash 有也是 GNU 才有 —— 这类「本机能跑、别人机器报错」的脚本最坑人。
-max_ver() {
-  awk -v a="$1" -v b="$2" 'BEGIN{
-    split(a, A, "."); split(b, B, ".");
-    for (i = 1; i <= 3; i++) {
-      if (A[i] + 0 != B[i] + 0) { print (A[i] + 0 > B[i] + 0 ? a : b); exit }
-    }
-    print a
-  }'
-}
+# N 只跟「同一条基线 + 同一个后缀」有关：上游抬了基线，这边自然从 .1 重新数。
+MAXN=0
+for t in $(git tag --list "v${BASE}-${SUFFIX}.*"); do
+  n="${t##*.}"
+  case "$n" in ''|*[!0-9]*) continue ;; esac
+  if [ "$n" -gt "$MAXN" ]; then MAXN="$n"; fi
+done
+case "$CUR_VER" in   # pubspec 的 N 可能已领先（tag 还没建、或 tag 被删过）
+  "${BASE}-${SUFFIX}."*)
+    n="${CUR_VER##*.}"
+    case "$n" in
+      ''|*[!0-9]*) ;;
+      *) if [ "$n" -gt "$MAXN" ]; then MAXN="$n"; fi ;;
+    esac
+    ;;
+esac
 
-BASE="$(max_ver "$CUR_VER" "$LAST_VER")"
+NEW_N=$((MAXN + 1))
+NEW_BUILD=$((CUR_BUILD + 1))   # versionCode 只增不减：Android 靠它判能不能覆盖安装
+NEW_VER="${BASE}-${SUFFIX}.${NEW_N}"
+NEW_TAG="v${NEW_VER}"
+NEW_LINE="version: ${NEW_VER}+${NEW_BUILD}"
 
-bump() { # $1=X.Y.Z $2=级别
-  local M m p
-  IFS=. read -r M m p <<<"$1"
-  case "$2" in
-    major) echo "$((M + 1)).0.0" ;;
-    minor) echo "$M.$((m + 1)).0" ;;
-    patch) echo "$M.$m.$((p + 1))" ;;
-  esac
-}
-
-if git rev-parse -q --verify "refs/tags/v$BASE" >/dev/null; then
-  NEW_VER="$(bump "$BASE" "$LEVEL")"
-  NEW_BUILD=$((CUR_BUILD + 1))
-  REASON="v$BASE 已存在，$LEVEL +1"
-else
-  NEW_VER="$BASE"
-  NEW_BUILD="$CUR_BUILD"
-  REASON="v$BASE 还没出现过，首个 tag 就用它"
-fi
-NEW_TAG="v$NEW_VER"
-NEW_LINE="version: $NEW_VER+$NEW_BUILD"
-
-say "当前：pubspec $CUR（$CUR_VER+$CUR_BUILD）｜最近 tag：${LAST_TAG:-无}"
-say "基准：$BASE（$REASON）"
-say "目标：$NEW_LINE ｜ tag $NEW_TAG ｜ 分支 $BRANCH"
+say "基线：$BASE（来源 $SRC）"
+say "当前：pubspec $CUR ｜ 最近 tag：${LAST_TAG:-无}"
+say "后缀计数：${BASE}-${SUFFIX}.${MAXN} → .${NEW_N}"
+say "目标：$NEW_LINE ｜ tag $NEW_TAG ｜ 构建号 $CUR_BUILD → $NEW_BUILD ｜ 分支 $BRANCH"
 
 if [ "$DRY_RUN" = 1 ]; then
   say "DRY_RUN=1：到此为止，没有改动任何文件、没有推送。"
@@ -157,21 +176,25 @@ say "写入 $PUB：$NEW_LINE"
 
 if [ -f "$JSON5" ]; then
   replace_line "$JSON5" '"versionCode"' "    \"versionCode\": $NEW_BUILD,"
-  replace_line "$JSON5" '"versionName"' "    \"versionName\": \"$NEW_VER\","
-  say "写入 $JSON5：versionCode $NEW_BUILD / versionName $NEW_VER"
+  # versionName 只写纯数字基座：鸿蒙/iOS 的版本串不许带预发布后缀
+  replace_line "$JSON5" '"versionName"' "    \"versionName\": \"$BASE\","
+  say "写入 $JSON5：versionCode $NEW_BUILD / versionName $BASE（纯数字，不带后缀）"
 else
   warn "没有 $JSON5，跳过鸿蒙侧版本号"
 fi
 
-# 自查：tag 将来要与 versionName 严格相等（release.yml 会核对，不等就红）
+# 自查：tag 将来要与 pubspec 的 versionName 严格相等（release.yml 会核对，不等就红）
 grep -q "version: $NEW_VER+$NEW_BUILD" "$PUB" || die "写回后 pubspec 不是 $NEW_VER+$NEW_BUILD"
+if [ -f "$JSON5" ]; then
+  grep -q "\"versionName\": \"$BASE\"" "$JSON5" || die "写回后 $JSON5 的 versionName 不是 $BASE"
+fi
 
 # ── 4. 提交 + 打 tag ────────────────────────────────────────────────────
 git add "$PUB"
-[ -f "$JSON5" ] && git add "$JSON5"
+if [ -f "$JSON5" ]; then git add "$JSON5"; fi
 
 # 没有变化就别造空提交。两种「没变化」走不同的路：
-#   a) 版本号本来就已经是目标值、只是 tag 还没打（比如手工把 pubspec 改成了 2.0.0）
+#   a) 版本号本来就已经是目标值、只是 tag 还没打（比如手工把 pubspec 改成了 1.0.38-asulada.2）
 #      → 直接在 HEAD 上补 tag；
 #   b) 连 tag 都是这一版了 → 拒绝，并说清怎么出下一版。
 if git diff --cached --quiet; then

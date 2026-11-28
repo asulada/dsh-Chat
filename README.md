@@ -86,7 +86,7 @@
 | **iOS** | 原生桥已补齐 IANA 时区、私有目录、通知、TTS、分享、选图、打开文件；CI 已构建出未签名 IPA。**未在 iPhone 真机验证**；安装/更新走 App Store |
 | **HarmonyOS** | **Flutter-OH 版已真机验证**（API 26）：配对、聊天、会话、分享、TTS、选图、通知与点击回跳均通过。正式 release HAP 需 AGC 正式签名 |
 
-当前版本：`app/pubspec.yaml` 为 `2.0.0+39` —— 本仓版本线自 2.0.0 起独立编号，跟着上游功能走但不跟升他们的号（见 [`docs/project/RELEASE.md`](docs/project/RELEASE.md) §0.1）。上游线已发到 `v1.0.38`，下面的下载链接指向那个产物；本仓自己的包要等第一个 `v2.0.0` tag 打出来。
+当前版本：`app/pubspec.yaml` 为 `2.0.0+39`，**下一次发版起改成 `1.0.38-asulada.1+40` 这种形态** —— 版本号 = 上游版本 + `-asulada.N` 预发布后缀，既贴上游的线、又能区分是谁打的包（见 [`docs/project/RELEASE.md`](docs/project/RELEASE.md) §0.1）。上游线已发到 `v1.0.38`，下面的下载链接指向那个产物；本仓自己的包要等第一个 `v1.0.38-asulada.1` tag 打出来。
 
 未验证的功能不会被写成“已完成”。真机截图是唯一验收证据。
 

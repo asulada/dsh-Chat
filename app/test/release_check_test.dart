@@ -4,7 +4,7 @@
 // - 列表全无 APK 时退回 releases/latest
 // - 附件匹配两套历史命名（host-Chat-v*.apk / dshchat-*_N-android.apk）
 // - Gitee 失败回退 GitHub；两站都失败抛异常
-// - 版本比较 isNewerVersion 边界；后缀版 tag 的解析陷阱
+// - 版本比较 compareVersions 边界；预发布段（`-asulada.N`）照 semver §11 排序
 import 'dart:convert';
 
 import 'package:dshchat/bridge/release_check.dart';
@@ -128,22 +128,40 @@ void main() {
     expect(() => fetchLatestRelease(client: client), throwsException);
   });
 
-  test('isNewerVersion 逐位比较：相等/更高/更低/补零', () {
-    expect(isNewerVersion([1, 0, 14], [1, 0, 14]), isFalse);
-    expect(isNewerVersion([1, 0, 15], [1, 0, 14]), isTrue);
-    expect(isNewerVersion([1, 0, 14], [1, 0, 15]), isFalse);
-    expect(isNewerVersion([1, 1, 0], [1, 0, 99]), isTrue);
-    expect(isNewerVersion([2, 0, 0], [1, 9, 9]), isTrue);
-    expect(isNewerVersion([2, 0, 0], [2, 0, 0]), isFalse);
+  test('compareVersions：三段整数逐位比（相等/更高/更低/补零）', () {
+    expect(compareVersions('1.0.14', '1.0.14'), 0);
+    expect(compareVersions('1.0.15', '1.0.14'), 1);
+    expect(compareVersions('1.0.14', '1.0.15'), -1);
+    expect(compareVersions('1.1.0', '1.0.99'), 1);
+    expect(compareVersions('2.0.0', '1.9.9'), 1);
+    expect(compareVersions('1.0', '1.0.0'), 0);
   });
 
-  test('后缀版 tag 会被解析成与前一段并列（所以别用 -ohos 后缀）', () {
-    const rel = ReleaseInfo(
-      tag: 'v2.0.0-ohos.1',
-      apkUrl: '',
-      apkName: '',
-    );
-    expect(rel.versionParts, [2, 0, 0]);
-    expect(isNewerVersion(rel.versionParts, [2, 0, 0]), isFalse);
+  test('compareVersions：预发布段照 semver §11 排序', () {
+    // 同基线上：asulada.2 > asulada.1，asulada.10 > asulada.9（数字段按数值）
+    expect(compareVersions('1.0.38-asulada.2', '1.0.38-asulada.1'), 1);
+    expect(compareVersions('1.0.38-asulada.10', '1.0.38-asulada.9'), 1);
+    // 预发布 < 同基座的正式版
+    expect(compareVersions('1.0.38-asulada.9', '1.0.38'), -1);
+    expect(compareVersions('1.0.38', '1.0.38-asulada.9'), 1);
+    // 基座大就大，跟后缀无关（上游抬版本后本仓的 asulada.1 也跟着更大）
+    expect(compareVersions('1.0.39-asulada.1', '1.0.38'), 1);
+    // 前缀全同、段数少的更小
+    expect(compareVersions('1.0.38-asulada.1.1', '1.0.38-asulada.1'), 1);
+  });
+
+  test('isNewerThan：tag 形态与本机 versionName+versionCode 形态都吃', () {
+    expect(isNewerThan('v1.0.38-asulada.2', '1.0.38-asulada.1+40'), isTrue);
+    expect(isNewerThan('v1.0.38-asulada.1', '1.0.38-asulada.2+41'), isFalse);
+    expect(isNewerThan('v1.0.38-asulada.1', '1.0.38-asulada.1+40'), isFalse);
+    // 老装机是 2.0.0 独立版本线、远端回到 1.0.x 上游线：不提示降级
+    expect(isNewerThan('v1.0.38-asulada.3', '2.0.0+39'), isFalse);
+    // 上游抬线后，本仓的 asulada.1 比旧基座新
+    expect(isNewerThan('v1.0.39-asulada.1', '1.0.38-asulada.7+46'), isTrue);
+  });
+
+  test('带后缀的 tag，versionParts 只取三段基座（展示用）', () {
+    const rel = ReleaseInfo(tag: 'v1.0.38-asulada.2', apkUrl: '', apkName: '');
+    expect(rel.versionParts, [1, 0, 38]);
   });
 }

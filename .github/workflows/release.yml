@@ -2,7 +2,9 @@ name: Release
 
 # 发版构建（ci.yml 只做门禁不构建；产物从这里出）。
 # 触发：
-#   - 打 tag（约定 v<versionName>，如 v1.0.14；versionCode 在 pubspec.yaml 里 +1）
+#   - 打 tag（约定 v<versionName>，如 v1.0.38-asulada.1；versionCode 在 pubspec.yaml 里 +1）
+#     版本号形态见 scripts/bump-release.sh 头注释：`<上游版本>-asulada.<N>`，
+#     是合法的 semver pre-release；iOS/HAP 的版本串不带后缀（见下面 ios job）。
 #   - 或手动 workflow_dispatch（试跑/重跑；手动跑不建 Release，只出 artifact）
 # 产物的两个落点：
 #   - **workflow artifact**（Actions 页，默认保留 90 天）：android-apk / ios-ipa /
@@ -52,6 +54,8 @@ jobs:
         run: |
           VER=$(grep -oP '^version: \K.*' app/pubspec.yaml)
           echo "pubspec version=$VER"
+          # 版本号形如 1.0.38-asulada.1+40：cut -d+ -f1 留下 `1.0.38-asulada.1`，
+          # 正是 tag 去掉 v 之后的形态，所以带预发布后缀也不需要特殊处理。
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             TAG="${GITHUB_REF_NAME#v}"
             if [ "${TAG}" != "$(echo "$VER" | cut -d+ -f1)" ]; then
@@ -129,6 +133,10 @@ jobs:
             fi
           fi
           echo "IPA_VERSION=$VER" >> "$GITHUB_ENV"
+          # iOS 的 CFBundleShortVersionString 只吃数字点分（1.0.38），
+          # 预发布后缀只能出现在 tag / 产物文件名里，所以构建时显式给基座与构建号。
+          echo "IPA_BASE=$(echo "${VER%%+*}" | sed -E 's/-.*$//')" >> "$GITHUB_ENV"
+          echo "IPA_BUILD=$(echo "${VER##*+}" | sed -E 's/[^0-9].*$//')" >> "$GITHUB_ENV"
 
       - run: flutter pub get
         working-directory: app
@@ -137,7 +145,10 @@ jobs:
       # 首次会从 storage.googleapis.com 拉 ios/ios-release 引擎（约 226MB），
       # 并跑 pod install；GitHub runner 需要 CocoaPods（macos-15 镜像自带）。
       - name: 构建 iOS（未签名）
-        run: flutter build ios --release --no-codesign
+        run: |
+          echo "iOS 版本串：$IPA_BASE（$IPA_BUILD），tag 带的后缀不进 IPA Info.plist"
+          flutter build ios --release --no-codesign \
+            --build-name="$IPA_BASE" --build-number="$IPA_BUILD"
         working-directory: app
 
       - name: 打包未签名 IPA
@@ -174,6 +185,8 @@ jobs:
       - name: 版本号核对
         run: |
           VER=$(grep -oP '^version: \K.*' app/pubspec.yaml)
+          # 产物文件名带预发布后缀（与 tag 一致）；HAP 内部的 versionName 读
+          # app/ohos/AppScope/app.json5，那份早就写成纯数字基座，不受影响。
           echo "HAP_VERSION=$VER" >> "$GITHUB_ENV"
 
       - name: 构建 HAP（release, unsigned）
