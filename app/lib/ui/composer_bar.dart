@@ -64,8 +64,8 @@ class _PermissionSheet extends StatelessWidget {
 ///
 /// 几何交给 [_ComposerRows] 补间（对照 dsh-go `Composer`）：收起态是
 /// `(+) 文字 … (环)(↑)` 的一行胶囊，展开后文字独占第一行，`+`、模型 chip、
-/// 图片 chip、上下文环、发送键落到第二行。纯展示 + 回调上行，状态都在
-/// ComposerState；开合只看内容（`controller.text` / `pendingImageNames`），
+/// 上下文环、发送键落到第二行。纯展示 + 回调上行，状态都在
+/// ComposerState；开合只看内容（`controller.text` / `hasImages`），
 /// 不看焦点——用户要求「无输入默认收缩单行」。
 class _ComposerBar extends StatefulWidget {
   const _ComposerBar({
@@ -78,8 +78,7 @@ class _ComposerBar extends StatefulWidget {
     required this.permissionLabel,
     required this.permissionActive,
     required this.onPickPermission,
-    required this.pendingImageNames,
-    required this.onRemoveImage,
+    required this.hasImages,
     required this.canPickImage,
     required this.onPickImage,
     required this.onInsertContent,
@@ -104,9 +103,10 @@ class _ComposerBar extends StatefulWidget {
   final bool permissionActive;
   final VoidCallback onPickPermission;
 
-  /// 待发送图片名（空=无图片 chip；多图按顺序横排）。
-  final List<String> pendingImageNames;
-  final ValueChanged<int> onRemoveImage;
+  /// 是否有待发送图片。图片 chip 本身在输入条上方的 [_PendingImageStrip]
+  /// （2026-11-28 挪出：挤在第二行时只露出一张图的右端），这里只留「有没有」
+  /// 给展开动画判断——有图也算有内容，要展开成双行。
+  final bool hasImages;
 
   /// 加图/文件夹按钮的可用性（未连接时置灰）。按钮**常驻**，不再随发送键
   /// 三态隐藏——运行中空输入时也要能加图、能 @（2026-11-21 工单 5）。
@@ -150,8 +150,7 @@ class _ComposerBarState extends State<_ComposerBar>
 
   /// 展开态：有文字或有待发图片。空输入一律单行收起。
   bool get _expanded =>
-      widget.controller.text.trim().isNotEmpty ||
-      widget.pendingImageNames.isNotEmpty;
+      widget.controller.text.trim().isNotEmpty || widget.hasImages;
 
   @override
   void initState() {
@@ -260,14 +259,15 @@ class _ComposerBarState extends State<_ComposerBar>
     );
   }
 
-  /// 展开后的第二行：模型 chip / 待发图片 / 「展开编辑」。
+  /// 展开后的第二行：模型 chip + 「展开编辑」。
   ///
   /// 收起态由 [_ComposerRows] 整行隐藏；`Spacer` 保证没有左侧内容时右侧键
-  /// 仍贴边。图片区用 `Expanded + 横向滚动`，多图/长文件名不会撑破输入条。
+  /// 仍贴边。待发图片不在这行——2026-11-28 挪到输入条上方的
+  /// [_PendingImageStrip]，这一行不再有被挤到看不出内容的 flex 子项。
   Widget _footer(DsColors c, bool overflows) {
     return Row(
       children: [
-        // 模型 chip：固定上限宽度，绝不参与 flex 分配——否则多图和窄屏时
+        // 模型 chip：固定上限宽度，绝不参与 flex 分配——否则窄屏时
         // 会挤走右侧按钮（工单 2 回归）。
         if (widget.onPickModel != null)
           ConstrainedBox(
@@ -281,52 +281,7 @@ class _ComposerBarState extends State<_ComposerBar>
               onTap: widget.onPickModel!,
             ),
           ),
-        // 待发送图片（真机反馈 2026-11-17 / 11-21 多图）：从左往右排，
-        // 超出可横滑，单个 chip 单行省略。
-        if (widget.pendingImageNames.isEmpty)
-          const Spacer()
-        else
-          Expanded(
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                reverse: true,
-                child: Row(
-                  children: [
-                    for (var i = 0; i < widget.pendingImageNames.length; i++)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(
-                            maxWidth: DsSpacing.composerImageChipMaxWidth,
-                          ),
-                          child: Chip(
-                            avatar: Icon(
-                              Icons.image_outlined,
-                              size: DsSpacing.chipIconSize,
-                              color: c.chipSelectedFg,
-                            ),
-                            label: Text(
-                              widget.pendingImageNames[i],
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: DsTypography.caption.copyWith(
-                                color: c.chipSelectedFg,
-                              ),
-                            ),
-                            onDeleted: () => widget.onRemoveImage(i),
-                            backgroundColor: c.chipSelectedBg,
-                            side: BorderSide.none,
-                            visualDensity: VisualDensity.compact,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+        const Spacer(),
         // 输入超过可见行数：给一个明确出口，长文可以进全屏编辑。
         if (overflows)
           Padding(

@@ -118,7 +118,8 @@ App 实测墨迹高（density 3.0）：H1 71px、H2 61px、H3 57px、正文 45px
 - 用户气泡：右对齐，bg #edf3fe，radius 约 16dp（视觉），文字 #0f0f0f→1000；宽度 = 可见内容区 × **0.864**（`userBubbleMaxFraction`，官方 279dp ÷ 内容区 323dp，360dp 屏 ≈ 279dp；宽屏/平板分栏随可见宽度自适应，不再固定 280dp）。
 - 底部输入条（终版实测）：白浮层圆角容器（左右外边距 12dp、圆角 26dp、顶部 10dp、底部 0）+ 纯白底 + 柔和投影；占位文字 16sp（墨高 44px vs 官方 43px）、相对 chip 行再内缩 5dp（首墨 x83 vs 官方 82）；chip 高 29dp、chip 行左缘 x100px vs 官方 101px；选中 chip 淡蓝底 #edf3fe + 前景 #426efe；右侧加号/语音圆按钮 24dp、间距 17dp；容器下方「回答由 AI 生成，仅供参考」caption + c400。
 - 底部提示「回答由 AI 生成，仅供参考」11-12sp tertiary 居中。
-- HITL 挂起卡面板（提问/审批，无官方基准，App 自定）：整面板最大高度 = 屏高 × **0.5**（`hitlPanelMaxFraction`），超高部分面板内上下滚动（2026-11-15 用户反馈：题目/选项过多时提交按钮被推出屏幕不可见）。
+- HITL 提问/审批卡（无官方基准，App 自定）：**排在正文流末尾**、与消息同列（`ChatList.trailing`），不设限高、不自带滚动条，题目再多也只把正文撑长，跟消息一起滚。
+  - 2026-11-28 口径变更：以前它是一个钉在消息列表上方、限高「正文槽实高 × 0.5」（`hitlPanelMaxFraction`）、内部上下滚动的独立面板。旧口径下键盘弹起时正文槽被顶栏+输入条+键盘挤矮而屏高不变 → 面板顶破正文槽、把消息列表压到 0 高、还溢到输入条上方（用户反馈「待选项卡片占整屏、只能选择、滑不动上下文」）。现改为排进正文流、`hitlPanelMaxFraction` 一并下线；提问卡也不再套底色圆角卡片（用户要求「不要单独起一个卡片，直接放到正文里」），审批卡保留警示底色。
 - 空态（`ref/official-chat-home.png` vs `ref/app-empty-final.png`）：品牌标记墨 116x88px（我们 115x87）、居中 cx538.5（我们 530.5，差 2.7dp）、纯色 #426efe；标记底到问候语顶 **22dp**（`brandMarkGap`；鸿蒙已落 `DsSpacing.brandMarkWidth=40 / brandMarkHeight=30 / brandMarkGap=22`，用自绘 SVG 鲸形）；问候语 **18sp** 墨宽 524px（我们 522px）。
 - 消息底部操作条：复制/喜欢/不喜欢/朗读/分享/重新生成 图标 40dp 间隔 20dp，颜色 tertiary。
 
@@ -207,7 +208,7 @@ App 实测墨迹高（density 3.0）：H1 71px、H2 61px、H3 57px、正文 45px
 | 顶栏「会话统计」入口 | `ChatHeader.kt` ⋯ 菜单 → `ChatStatsSheet.kt` | 静音图标改为可点；Sheet 用 `DsColors.bgLayer1/labelPrimary/labelSecondary`、`DsTypography.h4/small/smallStrong`，`showModalBottomSheet`；统计由 `chatStatsOf(messages)` 本地计算，零请求 |
 | 双击复制整条消息 | `ChatMessageItems.kt` `combinedClickable onDoubleClick` | `GestureDetector(onDoubleTap)` 包气泡/正文，**刻意不挂 onLongPress**（否则选词手柄不出），`Clipboard.setData` + SnackBar |
 | 发送键三态 | `ChatComposer.kt` `ComposerSendPolicy.resolve` | `enum _SendKeyState { send, stop, disabled }`：有正文→`Icons.arrow_upward`、运行中且空→`Icons.stop` 发 `session-cancel`、其余→`+`/`graphic_eq` 占位；复用 `DsSpacing.composerButtonSize` / `_RoundIconButton` |
-| 待发送图片 chip 宽度上限 | `DsSpacing.composerImageChipMaxWidth` | 128.0 | 真机反馈 2026-11-17：长文件名把 chip 撑成无界宽，挤掉右侧加图钮与发送键（`RenderFlex overflowed`）。取值推导：360dp − 2×`screenPad`(22) − 2×`composerPadH`(10) = 296dp 可用；同排还有权限 chip≈80 + 加图/文件夹两钮 48 + `composerButtonGap`(17) + `composerButtonSize`(24) ≈ 169dp，余 127dp → 封顶 128dp。配套 `Expanded`(右对齐) + label `maxLines:1`/`ellipsis` 双保险 |
+| 待发送图片 chip 宽度上限 | `DsSpacing.composerImageChipMaxWidth` | 128.0 | 真机反馈 2026-11-17：长文件名把 chip 撑成无界宽，挤掉右侧加图钮与发送键（`RenderFlex overflowed`）。取值推导：360dp − 2×`screenPad`(22) − 2×`composerPadH`(10) = 296dp 可用；同排还有权限 chip≈80 + 加图/文件夹两钮 48 + `composerButtonGap`(17) + `composerButtonSize`(24) ≈ 169dp，余 127dp → 封顶 128dp。配套 label `maxLines:1`/`ellipsis` 双保险；2026-11-28 起 chip 单独占输入条上方一行（`composer_images.dart`，正向排布可横滑），不再跟模型 chip 抢同一行的 flex 空间——旧实现里那行只剩约 91dp，多图时只剩最后一张的删除键可见 |
 | 「重新生成 / 失败重试」 | `ChatRetry.kt`（重发最后一条有正文用户消息） | 协议无 regenerate 帧、未接 fork → 采用「重新提问」语义；`lastUserTextBefore()` 纯函数跳过空正文，`regenerateAt(int)` / `retryLast()` |
 | 停止运行 | `ChatHeader.kt` → WS `session-cancel` | `GatewayClient.cancelTurn(sessionId)` → `request('session-cancel', {'sessionId'})`；应答 `session-cancelled` 会回显 requestId（不在排除表）可 await |
 | 朗读 / 分享 | companion 无对应能力（全仓 grep 核实） | 官方 App 像素图标保留视觉，但明确 SnackBar「暂不支持」，不留 `() {}` 空实现 |
@@ -588,9 +589,16 @@ turnChangesOf(messages, turn)
 ## 4.18 输入条：多图 · @ 引用 · 任务条（2026-11-21 工单 1–5）
 
 **多图（工单 2）**：待发送图片从单个字段改成列表，最多 6 张；chip 横排、右对齐、
-超出可横滑，单个 chip 仍受 `composerImageChipMaxWidth` 封顶（沿用 11-17 的防溢出
-修法）；每张单独删。发送时逐张校验 8 MiB（companion `MAX_SOURCE_IMAGE_BYTES` 口径），
-一帧里多张 `PromptPart.image`，文本可空。
+**多图（工单 2）**：待发送图片从单个字段改成列表，最多 6 张；每张单独删；单个 chip 仍受
+`composerImageChipMaxWidth` 封顶（沿用 11-17 的防溢出修法）；每张单独校验 8 MiB（companion
+`MAX_SOURCE_IMAGE_BYTES` 口径），一帧里多张 `PromptPart.image`，文本可空。
+
+**2026-11-28 位置重排（真机反馈「多个图片也只能看到一个图片的右边一小节删除」）**：
+旧实现把 chip 放在输入条展开后的第二行，和模型 chip 平分那一行的 flex 空间——405dp 屏上
+第二行给 footer 只有约 231dp，模型 chip 吃掉 140dp，留给图片约 91dp，加上横向滚动
+`reverse: true` 把内容钉在右端，屏幕上就只剩最后一张的删除键。现改为**输入条上方独立一行**
+（`ui/composer_images.dart` 的 `_PendingImageStrip`）：占满整行、从左往右正向排布、
+超出可左右拖动，输入条本体回到「一行收起 / 双行展开」的两行结构，图片多也不会挤掉行内按钮。
 
 **「+」与文件夹常驻（工单 5）**：两个圆钮不再跟发送键三态联动（旧实现
 `showAddImage: sendKey != stop` 会让运行中空输入时整排消失），改为常驻、
@@ -740,8 +748,8 @@ dsh-Go 的「拍照」（本仓原生通道无相机 Intent）、「生成」「
 `Composer.linesFor`）重做本仓输入条，**内容驱动**而不是焦点驱动：
 
 - **两态**：空输入（无文字、无待发图）单行——`+` / 文字 / 上下文环 + 发送键；有文字或
-  待发图 → 280ms `easeInOutCubic` 展开第二行，文字跨整行，第二行放模型 chip / 图片 chip /
-  「展开编辑」，尾部仍是环 + 发送键；清空文字并删光图后自动收回。圆角随之 28 → 20
+  待发图 → 280ms `easeInOutCubic` 展开第二行，文字跨整行，第二行放模型 chip /
+  「展开编辑」，尾部仍是环 + 发送键；清空文字并删光图后自动收回（待发图片自 2026-11-28 起不在这两行里，独占输入条上方一行，见 §4.18）。圆角随之 28 → 20
   （`composerRadius` / `composerRadiusOpen`，见 §4.20）。
 - **几何**：`composer_rows.dart` 的 `_ComposerRows` 是自定义 RenderObject（children 顺序
   `[text, leading, footer, trailing]`），单行文字宽 = 总宽 −（leading + 8）− 8 − trailing，

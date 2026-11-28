@@ -29,6 +29,7 @@ part 'composer_panels.dart';
 part 'composer_palette.dart';
 part 'composer_at_sessions.dart';
 part 'composer_bar.dart';
+part 'composer_images.dart';
 part 'composer_rows.dart';
 part 'composer_editor.dart';
 part 'composer_permission.dart';

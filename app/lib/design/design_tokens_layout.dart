@@ -25,11 +25,11 @@ class DsSpacing {
   /// 不再固定 280dp——issue #1 会话气泡宽度反馈）。
   static const userBubbleMaxFraction = 0.82;
 
-  /// HITL 挂起卡面板（提问/审批）最大高度占屏比；超出面板内滚动。
-  /// （无官方基准，App 自定；2026-11-15 用户反馈提交按钮被推出屏幕。）
-  static const hitlPanelMaxFraction = 0.5;
-  /// 顶栏条高度（不含状态栏安全区）。dsh-go `chat_header.dart:89`
-  /// `barHeight = 56.0`——2026-11-22 按用户要求逐项对齐源码尺寸，原本 44。
+  // 2026-11-28 移除 hitlPanelMaxFraction：HITL 提问/审批卡不再是一个钉在列表
+  // 上方、按比例限高内滚的独立面板，改成排进正文流末尾（ChatList.trailing）的
+  // 一张卡，跟消息一起滚、高度由内容决定。按比例限高在键盘弹起时必然撑破正文槽
+  // （屏高不变、正文槽被挤矮），用户反馈「待选项卡片占整屏、滑不动上下文」。
+  /// 顶栏条高度（不含状态栏安全区）。host-go `chat_header.dart:89`
   static const topBarHeight = 56.0;
   static const thinkHMargin = 12.0; // 思考流内 h* margin
 

@@ -93,6 +93,17 @@ extension _ComposerBuild on ComposerState {
               ),
             ),
           ),
+          // 待发送图片条：独立一行放在输入条上方（2026-11-28 从输入条第二行
+          // 挪出，原因见 composer_images.dart 头注释）。
+          if (_pendingImages.isNotEmpty)
+            _PendingImageStrip(
+              images: _pendingImages,
+              colors: c,
+              onRemove: (i) => _refresh(() {
+                _pendingImages.removeAt(i);
+                _syncImageDraft();
+              }),
+            ),
           _ComposerBar(
             colors: c,
             controller: _controller,
@@ -103,11 +114,7 @@ extension _ComposerBuild on ComposerState {
             permissionLabel: _permissionLabel,
             permissionActive: (widget.currentPermission ?? '').isNotEmpty,
             onPickPermission: _pickPermission,
-            pendingImageNames: [for (final i in _pendingImages) i.name],
-            onRemoveImage: (i) => _refresh(() {
-              _pendingImages.removeAt(i);
-              _syncImageDraft();
-            }),
+            hasImages: _pendingImages.isNotEmpty,
             canPickImage: widget.enabled,
             onPickImage: _openPlusPanel,
             onInsertContent: () {

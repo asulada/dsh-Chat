@@ -61,6 +61,7 @@ class ChatList extends StatefulWidget {
     required this.state,
     required this.colors,
     this.onToggleTurn,
+    this.trailing,
   });
 
   final ChatState state;
@@ -68,6 +69,13 @@ class ChatList extends StatefulWidget {
 
   /// 轮尾行点按：整轮过程组一起开合。
   final void Function(TurnRange turn)? onToggleTurn;
+
+  /// 排在正文流末尾的附加内容（HITL 提问/审批卡）。
+  ///
+  /// 2026-11-28 起 HITL 卡不再钉在列表上方单独占屏，而是作为一个 sliver 跟着
+  /// 大家一起滚——用户滑上去看上下文时它自然滚出视野，键盘弹起也不会把它挤成
+  /// 整屏。放在尾部留白之前，滚到底时卡片仍停在渐隐带之上。
+  final Widget? trailing;
 
   @override
   State<ChatList> createState() => _ChatListState();
@@ -378,6 +386,10 @@ class _ChatListState extends State<ChatList> {
                     // 输入条上沿被吃掉一截（dsh-go 的
                     // `SliverToBoxAdapter(SizedBox(height: bottomPad))`；
                     // 与 anchor 用同一个数，两处几何就自洽）。
+                    // 正文流末尾的附加内容（HITL 提问/审批卡）：跟消息一起滚，
+                    // 不钉在列表上方占屏（2026-11-28）。
+                    if (widget.trailing != null)
+                      SliverToBoxAdapter(child: widget.trailing),
                     SliverToBoxAdapter(child: SizedBox(height: bottomPad)),
                   ],
                 ),

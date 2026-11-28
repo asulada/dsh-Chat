@@ -12,7 +12,16 @@ import '../design/tokens.dart';
 import 'hitl_state.dart';
 import 'window_class.dart';
 
-/// 挂起提问/审批卡列表（放在消息列表上方；无挂起项时不占空间）。
+/// 卡片列的 key：宽度测试要量它（`readableColumnWidth` 之后的那一层）。
+const hitlColumnKey = ValueKey<String>('hitl-column');
+
+/// 挂起提问/审批卡（排在正文流末尾；无挂起项时不占空间）。
+///
+/// 2026-11-28 起不再是一个挂在消息列表上方的独立面板：卡片直接排进正文流
+///（`ChatList.trailing`），跟消息一起滚，高度由内容决定。老实现把它钉在列表
+/// 上方、限高「正文槽实高 × 0.5」，键盘弹起时正文槽被挤矮而卡片仍占半屏，
+/// 消息列表被压到 0 高，用户滑不动上下文；同时它自带一块底色圆角卡片，
+/// 视觉上像另一个页面（用户要求「不要单独起一个卡片，直接放到正文里」）。
 class HitlPanel extends StatelessWidget {
   const HitlPanel({
     super.key,
@@ -41,43 +50,41 @@ class HitlPanel extends StatelessWidget {
     final questions = state.sessionQuestions(sessionId);
     final approvals = state.sessionApprovals(sessionId);
     if (questions.isEmpty && approvals.isEmpty) return const SizedBox.shrink();
-    // 限高 + 整面板滚动：题目/选项过多时提交按钮会被撑出屏幕外
-    // （2026-11-15 用户反馈），故面板最大占屏高一半，超出可上下滑动。
-    final maxH =
-        MediaQuery.sizeOf(context).height * DsSpacing.hitlPanelMaxFraction;
     // 宽窗把卡片收在会话页可读列上（§4.16）：手机是屏宽，卡片铺满正文列；
-    // 平板按 0.9 缩放，一张审批卡不会被拉成 1181dp 的横幅。
-    // 宽度取实际拿到的布局宽度——抽屉打开时页面缩窄，卡片跟着收。
+    // 平板按 0.9 缩放，一张审批卡不会被拉成 1181dp 的横幅。宽度取实际拿到的
+    // 布局宽度——抽屉打开时页面缩窄，卡片跟着收。
+    //
+    // 不再限高、不再内滚：卡片排在 CustomScrollView 的一个 sliver 里，跟消息
+    // 一起滚，题目再多也只是把正文撑长（2026-11-28 口径）。
     return LayoutBuilder(
       builder: (context, constraints) {
-        final maxW = readableColumnWidth(constraints.maxWidth);
-        return ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: maxH),
-          // heightFactor: 1 —— 按内容的高度收缩，不吃满 maxH（否则半屏空白
-          // 留在列表顶上），横向才居中限宽。
-          child: Center(
-            heightFactor: 1,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: maxW),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    for (final a in approvals)
-                      _ApprovalCard(
-                        approval: a,
-                        colors: colors,
-                        onDecide: onDecide,
-                      ),
-                    for (final q in questions)
-                      _QuestionCard(
-                        question: q,
-                        colors: colors,
-                        onAnswer: onAnswer,
-                      ),
-                  ],
-                ),
-              ),
+        final maxW = constraints.maxWidth.isFinite
+            ? readableColumnWidth(constraints.maxWidth)
+            : null;
+        return Center(
+          // heightFactor: 1 —— 按内容高度收缩，不吃满可用高度（否则列表顶上
+          // 留一块空白），横向才居中限宽。
+          heightFactor: 1,
+          child: SizedBox(
+            key: hitlColumnKey,
+            width: maxW,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final a in approvals)
+                  _ApprovalCard(
+                    approval: a,
+                    colors: colors,
+                    onDecide: onDecide,
+                  ),
+                for (final q in questions)
+                  _QuestionCard(
+                    question: q,
+                    colors: colors,
+                    onAnswer: onAnswer,
+                  ),
+              ],
             ),
           ),
         );
@@ -301,17 +308,14 @@ class _QuestionCardState extends State<_QuestionCard> {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(
+    // 平铺在正文里（2026-11-28 用户要求「不要单独起一个卡片，直接放到正文里」）：
+    // 不再套一块底色圆角卡片，只留正文页边距——左缘与上面那条消息对齐。
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
         DsSpacing.screenPad,
         DsSpacing.blockGap,
         DsSpacing.contentPadRight,
         0,
-      ),
-      padding: const EdgeInsets.all(DsSpacing.codeBlockPad),
-      decoration: BoxDecoration(
-        color: c.chipSelectedBg,
-        borderRadius: BorderRadius.circular(DsSpacing.codeBlockRadius),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

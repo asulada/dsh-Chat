@@ -21,7 +21,8 @@ const _approval = PendingApproval(
 );
 
 /// 量卡片所在那一列的实际宽度：HitlPanel 自己铺满整行，限宽套在里面的
-/// SingleChildScrollView 上，所以量它。
+/// `SizedBox(key: hitlColumnKey)` 上（2026-11-28 起不再有内层滚动视图），
+/// 所以量它。
 Future<double> _approvalCardWidth(WidgetTester tester, Size window) async {
   tester.view.physicalSize = window;
   tester.view.devicePixelRatio = 1;
@@ -44,7 +45,7 @@ Future<double> _approvalCardWidth(WidgetTester tester, Size window) async {
     ),
   );
   await tester.pump();
-  return tester.getSize(find.byType(SingleChildScrollView)).width;
+  return tester.getSize(find.byKey(hitlColumnKey)).width;
 }
 
 void main() {

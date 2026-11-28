@@ -13,7 +13,6 @@ import 'chat_header_status.dart';
 import 'chat_image.dart';
 import 'chat_media.dart';
 import 'media_player.dart';
-import 'chat_list.dart';
 import 'chat_message_items.dart';
 import 'chat_overflow_menu.dart';
 import 'chat_side_rails.dart';
@@ -24,13 +23,12 @@ import 'queue_dock.dart';
 import 'chat_top_bar.dart';
 import 'projection_sheets.dart';
 import 'composer.dart';
+import 'chat_page_body.dart';
 import 'chat_page_composer.dart';
 import 'chat_setup.dart';
-import 'question_card.dart';
 import 'session_tabs_sheet.dart';
 import 'sessions_drawer.dart';
 import 'activity_strip.dart';
-import 'empty_greeting.dart';
 import 'todo_dock.dart';
 import 'window_class.dart';
 
@@ -361,43 +359,7 @@ class _ChatPageState extends State<ChatPage>
               : () => showTeamSheet(context, st, c),
           trailing: ChatOverflowMenu(colors: c, state: st),
         ),
-        body: Column(
-          children: [
-            // HITL 问答/审批卡（DSH 向用户提问；无挂起项时不占空间）。
-            HitlPanel(
-              state: st.hitlState,
-              sessionId: st.sessionId,
-              colors: c,
-              onAnswer: st.answerQuestion,
-              onDecide: st.decideApproval,
-            ),
-            Expanded(
-              child: st.loadingHistory && st.messages.isEmpty
-                  ? const Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          CircularProgressIndicator(strokeWidth: 2),
-                          SizedBox(height: 12),
-                          Text('正在加载会话…'),
-                        ],
-                      ),
-                    )
-                  : st.isEmpty
-                      ? EmptyGreeting(
-                          colors: c,
-                          state: st,
-                          onPickSuggestion: (text) =>
-                              _composerKey.currentState?.fillDraft(text),
-                        )
-                      : ChatList(
-                          state: st,
-                          colors: c,
-                          onToggleTurn: (turn) => toggleTurn(st, turn),
-                        ),
-            ),
-          ],
-        ),
+        body: buildChatBody(state: st, colors: c, composerKey: _composerKey),
         composer: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
