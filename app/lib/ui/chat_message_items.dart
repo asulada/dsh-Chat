@@ -9,6 +9,7 @@ import '../bridge/gateway.dart';
 import '../bridge/models.dart';
 import '../design/app_settings.dart';
 import '../design/tokens.dart';
+import 'ai_origin_mark.dart';
 import 'chat_expand_state.dart';
 import 'chat_image.dart';
 import 'chat_state.dart';
@@ -311,6 +312,11 @@ class MessageItem extends StatelessWidget {
                     fetcher: imageFetcher!,
                   ),
                 ),
+              // AI 显式标识：角标放在正文右上角（鸿蒙 50104 §12.17）。
+              AiOriginMarkRow(
+                colors: colors,
+                visible: message.text.trim().isNotEmpty,
+              ),
               DsMarkdownView(
                 text: message.text,
                 colors: colors,
@@ -362,6 +368,11 @@ class StreamingItem extends StatelessWidget {
             streaming: true,
             answerStarted: state.streamText.isNotEmpty,
           ),
+        // 流式回复同样带 AI 显式标识（内容一边生成一边可读）。
+        AiOriginMarkRow(
+          colors: colors,
+          visible: state.streamText.trim().isNotEmpty,
+        ),
         DsMarkdownView(
           text: state.streamText,
           colors: colors,

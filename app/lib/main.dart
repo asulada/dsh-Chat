@@ -27,6 +27,7 @@ import 'design/tokens.dart';
 import 'ui/chat_page.dart';
 import 'ui/chat_state.dart';
 import 'ui/connect_page.dart';
+import 'ui/consent_gate.dart';
 import 'ui/notify_prefs.dart';
 import 'ui/notify_watcher.dart';
 import 'ui/update_prompt.dart';
@@ -83,7 +84,9 @@ class DshChatApp extends StatelessWidget {
             child: child!,
           );
         },
-        home: Builder(
+        // 首次启动的隐私政策/用户协议门禁：同意前不构建 _AppRoot，
+        // 因而不会触发自动连接与更新检查（鸿蒙 50104 §7.5 的同意前不得联网）。
+        home: ConsentGate(
           builder: (context) {
             final dark = Theme.of(context).brightness == Brightness.dark;
             return _AppRoot(colors: DsColors(dark));

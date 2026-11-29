@@ -27,6 +27,8 @@ import '../bridge/platform.dart';
 import '../bridge/release_check.dart';
 import '../design/app_settings.dart';
 import '../design/tokens.dart';
+import 'legal_docs.dart';
+import 'legal_page.dart';
 import 'window_class.dart';
 import 'notify_prefs.dart';
 
@@ -105,6 +107,7 @@ class SettingsPage extends StatelessWidget {
                     _NotifySection(colors: c),
                     _SendSection(colors: c),
                     _DiagnosticsSection(colors: c),
+                    _LegalSection(colors: c),
                     _AboutSection(colors: c),
                     _DisconnectSection(colors: c, onDisconnect: onDisconnect),
                   ],

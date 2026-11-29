@@ -407,3 +407,54 @@ class _AboutSectionState extends State<_AboutSection> {
 /// 检查新版本（真机反馈 2026-11-04 第 9 项）：拉 Gitee → 失败落 GitHub 的
 /// 最新 Release，与 `_appVersion` 比语义化版本；有新版用系统下载器下载 APK
 /// （通知栏提示，用户点通知进安装流程）。
+
+/// 帮助与合规：隐私政策 / 用户协议 / 投诉与举报。
+///
+/// 上架要求：应用内必须能到达隐私政策与举报入口（鸿蒙 50104 §7.5、§12.17）。
+/// 举报走公开仓库 Issue（legal_docs.dart 的 kIssuesUrl），应用不运营服务器，
+/// 因此页内同时说明「无法直接删除第三方服务端内容」。
+class _LegalSection extends StatelessWidget {
+  const _LegalSection({required this.colors});
+
+  final DsColors colors;
+
+  void _open(BuildContext context, LegalDocKind kind) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => LegalPage(kind: kind, colors: colors),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = colors;
+    return _Section(
+      colors: c,
+      title: '帮助与合规',
+      children: [
+        _LinkRow(
+          colors: c,
+          icon: Icons.privacy_tip_outlined,
+          title: '隐私政策',
+          subtitle: '不收集个人信息；数据只在你与自备服务端之间流动',
+          onTap: () => _open(context, LegalDocKind.privacy),
+        ),
+        _LinkRow(
+          colors: c,
+          icon: Icons.description_outlined,
+          title: '用户协议',
+          subtitle: '使用规范、AI 生成内容的标识与责任划分',
+          onTap: () => _open(context, LegalDocKind.agreement),
+        ),
+        _LinkRow(
+          colors: c,
+          icon: Icons.flag_outlined,
+          title: '投诉与举报',
+          subtitle: '提交违法违规内容线索，$kReportSlaDays 个工作日内答复',
+          onTap: () => _open(context, LegalDocKind.report),
+        ),
+      ],
+    );
+  }
+}

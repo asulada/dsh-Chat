@@ -258,6 +258,14 @@ class DsSpacing {
   /// 抽屉内文字行高（官方会话条目墨高 33px，行高约 24dp）。
   static const drawerLineHeight = 24.0;
 
+  // ---- AI 显式标识角标（docs/design-tokens.md §4.23）----
+  /// 角标左右内边距：字号 9 的「AI」两侧各 4，视觉上像上标。
+  static const aiMarkPadH = 4.0;
+  /// 角标上下内边距：压到 1，避免撑高正文首行。
+  static const aiMarkPadV = 1.0;
+  /// 角标圆角：与 inlineCodeRadius 同档，小尺寸下不显生硬。
+  static const aiMarkRadius = 4.0;
+
   /// 内容命中条目的标题与片段之间的间距（docs/design-tokens.md §4.14）。
   /// 比条目上下内边距小一档：片段是标题的注脚，不该把行撑成两段等重内容。
   static const drawerItemSubtitleGap = 2.0;
