@@ -169,9 +169,38 @@ class _ActivityStripState extends State<ActivityStrip> {
     final elapsed = a?.elapsedLabel(DateTime.now().millisecondsSinceEpoch);
     final detail = a?.detail;
     final hasDetail = detail != null && detail.trim().isNotEmpty;
+    // 只有定时任务 / 后台任务、没有活动文案时，不画整条底色——一条空胶囊
+    // 横在输入框上方只会显得多余。把入口收成右对齐的一小簇，高度随内容。
+    if (a == null) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(
+          DsSpacing.screenPad,
+          DsSpacing.dockStackGap,
+          DsSpacing.screenPad,
+          0,
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            if (showSchedule)
+              _ScheduleClock(colors: c, onTap: widget.onOpenSchedule),
+            if (jobs > 0) ...[
+              if (showSchedule)
+                const SizedBox(width: DsSpacing.activityStripIconGap),
+              ChatJobsPill(
+                colors: c,
+                running: jobs,
+                onTap: widget.onOpenJobs,
+              ),
+            ],
+          ],
+        ),
+      );
+    }
     // 右端有任务胶囊 / 定时任务时统一收矮，保证两者能同居一行。
     final compact = jobs > 0 || showSchedule;
     return Container(
+      key: const ValueKey('activityStripSurface'),
       margin: const EdgeInsets.fromLTRB(
         DsSpacing.screenPad,
         DsSpacing.dockStackGap,
@@ -190,43 +219,40 @@ class _ActivityStripState extends State<ActivityStrip> {
       ),
       child: Row(
         children: [
-          if (a != null) ...[
-            Icon(_icon(a.kind), size: DsSpacing.menuIconSize, color: c.brand),
-            const SizedBox(width: DsSpacing.activityStripIconGap),
-            Flexible(
-              child: Text.rich(
-                TextSpan(
-                  children: [
+          Icon(_icon(a.kind), size: DsSpacing.menuIconSize, color: c.brand),
+          const SizedBox(width: DsSpacing.activityStripIconGap),
+          Flexible(
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: a.label,
+                    style: DsTypography.smallStrong.copyWith(
+                      color: c.labelPrimary,
+                    ),
+                  ),
+                  if (hasDetail)
                     TextSpan(
-                      text: a.label,
-                      style: DsTypography.smallStrong.copyWith(
-                        color: c.labelPrimary,
+                      text: '  $detail',
+                      style: DsTypography.codeBlockLabel.copyWith(
+                        color: c.labelTertiary,
                       ),
                     ),
-                    if (hasDetail)
-                      TextSpan(
-                        text: '  $detail',
-                        style: DsTypography.codeBlockLabel.copyWith(
-                          color: c.labelTertiary,
-                        ),
-                      ),
-                  ],
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                ],
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          if (elapsed != null) ...[
+            const SizedBox(width: DsSpacing.activityStripIconGap),
+            Text(
+              elapsed,
+              style: DsTypography.codeBlockLabel.copyWith(
+                color: c.labelTertiary,
               ),
             ),
-            if (elapsed != null) ...[
-              const SizedBox(width: DsSpacing.activityStripIconGap),
-              Text(
-                elapsed,
-                style: DsTypography.codeBlockLabel.copyWith(
-                  color: c.labelTertiary,
-                ),
-              ),
-            ],
-          ] else
-            const Spacer(),
+          ],
           if (showSchedule) ...[
             const SizedBox(width: DsSpacing.activityStripIconGap),
             _ScheduleClock(
