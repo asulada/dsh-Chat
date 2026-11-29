@@ -9,8 +9,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../bridge/gateway.dart';
-import '../bridge/platform.dart';
 import '../design/tokens.dart';
+import 'file_open.dart';
 import 'turn_changes.dart';
 
 class ArtifactCard extends StatefulWidget {
@@ -19,11 +19,15 @@ class ArtifactCard extends StatefulWidget {
     required this.files,
     required this.colors,
     this.gateway,
+    this.rootId,
   });
 
   final List<ArtifactFile> files;
   final DsColors colors;
   final GatewayClient? gateway;
+
+  /// 当前会话工作区的授权根；拿不到就 null（桥落首个授权根）。
+  final String? rootId;
 
   @override
   State<ArtifactCard> createState() => _ArtifactCardState();
@@ -72,6 +76,7 @@ class _ArtifactCardState extends State<ArtifactCard> {
               file: file,
               colors: colors,
               gateway: widget.gateway,
+              rootId: widget.rootId,
             ),
           if (hidden > 0)
             InkWell(
@@ -107,13 +112,133 @@ class _ArtifactRow extends StatelessWidget {
     required this.file,
     required this.colors,
     required this.gateway,
+    required this.rootId,
   });
 
   final ArtifactFile file;
   final DsColors colors;
   final GatewayClient? gateway;
+  final String? rootId;
 
-  Future<void> _menu(BuildContext context) async {
+  void _open(BuildContext context) {
+    final client = gateway;
+    if (client == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('未连接，无法打开文件')),
+      );
+      return;
+    }
+    openWorkspaceFile(
+      context,
+      gateway: client,
+      path: file.path,
+      name: file.name,
+      colors: colors,
+    );
+  }
+
+  void _share(BuildContext context) {
+    final client = gateway;
+    if (client == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('未连接，无法分享文件')),
+      );
+      return;
+    }
+    shareWorkspaceFile(
+      context,
+      gateway: client,
+      path: file.path,
+      name: file.name,
+    );
+  }
+
+  /// 同目录下的新路径（`file.path` 原样保留目录部分）。
+  String _siblingPath(String name) {
+    final slash = file.path.lastIndexOf('/');
+    return slash < 0 ? name : '${file.path.substring(0, slash + 1)}$name';
+  }
+
+  Future<void> _rename(BuildContext context) async {
+    final client = gateway;
+    if (client == null) {
+      _toast(context, '未连接，无法重命名');
+      return;
+    }
+    var input = file.name;
+    final entered = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('重命名'),
+        content: TextFormField(
+          initialValue: file.name,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: '文件名'),
+          onChanged: (v) => input = v,
+          onFieldSubmitted: (v) => Navigator.pop(ctx, v),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, input),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    if (!context.mounted) return;
+    final name = (entered ?? '').trim();
+    if (name.isEmpty || name == file.name) return;
+    try {
+      await client.renameFile(
+        rootId: rootId,
+        from: file.path,
+        to: _siblingPath(name),
+      );
+    } on RequestException catch (e) {
+      if (context.mounted) _toast(context, '重命名失败：${e.message}');
+      return;
+    }
+    if (context.mounted) _toast(context, '已重命名');
+  }
+
+  Future<void> _delete(BuildContext context) async {
+    final client = gateway;
+    if (client == null) {
+      _toast(context, '未连接，无法移到回收站');
+      return;
+    }
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('移到回收站？'),
+        content: Text('「${file.name}」将移入回收站，可在回收站恢复。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('移到回收站'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !context.mounted) return;
+    try {
+      await client.moveFileToTrash(rootId: rootId, path: file.path);
+    } on RequestException catch (e) {
+      if (context.mounted) _toast(context, '移到回收站失败：${e.message}');
+      return;
+    }
+    if (context.mounted) _toast(context, '已移入回收站');
+  }
+
+  Future<void> _showMenu(BuildContext context) async {
     final action = await showModalBottomSheet<String>(
       context: context,
       builder: (context) => SafeArea(
@@ -121,30 +246,52 @@ class _ArtifactRow extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             ListTile(
+              leading: const Icon(Icons.open_in_new),
+              title: const Text('打开 / 预览'),
+              onTap: () => Navigator.pop(context, 'open'),
+            ),
+            ListTile(
               leading: const Icon(Icons.link),
               title: const Text('复制路径'),
               onTap: () => Navigator.pop(context, 'copy'),
             ),
             ListTile(
               leading: const Icon(Icons.ios_share),
-              title: const Text('分享'),
+              title: const Text('分享文件'),
               onTap: () => Navigator.pop(context, 'share'),
             ),
+            if (gateway?.hasFrame('file-rename') == true)
+              ListTile(
+                leading: const Icon(Icons.edit_outlined),
+                title: const Text('重命名'),
+                onTap: () => Navigator.pop(context, 'rename'),
+              ),
+            if (gateway?.hasFrame('file-delete') == true)
+              ListTile(
+                leading: const Icon(Icons.delete_outline),
+                title: const Text('移到回收站'),
+                onTap: () => Navigator.pop(context, 'delete'),
+              ),
           ],
         ),
       ),
     );
     if (!context.mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
     switch (action) {
+      case 'open':
+        _open(context);
       case 'copy':
         await Clipboard.setData(ClipboardData(text: file.path));
-        messenger.showSnackBar(const SnackBar(content: Text('已复制路径')));
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('已复制路径')),
+        );
       case 'share':
-        final ok = await DshPlatform.share(file.path);
-        if (!ok) {
-          messenger.showSnackBar(const SnackBar(content: Text('分享暂不可用')));
-        }
+        _share(context);
+      case 'rename':
+        await _rename(context);
+      case 'delete':
+        await _delete(context);
       default:
         return;
     }
@@ -153,7 +300,7 @@ class _ArtifactRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return InkWell(
-      onTap: () => _menu(context),
+      onTap: () => _open(context),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
         child: Row(
@@ -181,12 +328,28 @@ class _ArtifactRow extends StatelessWidget {
                 ],
               ),
             ),
-            Icon(Icons.more_horiz, size: 18, color: colors.labelTertiary),
+            InkWell(
+              onTap: () => _showMenu(context),
+              borderRadius: BorderRadius.circular(16),
+              child: Padding(
+                padding: const EdgeInsets.all(6),
+                child: Icon(
+                  Icons.more_horiz,
+                  size: 18,
+                  color: colors.labelTertiary,
+                ),
+              ),
+            ),
           ],
         ),
       ),
     );
   }
+}
+
+/// 文件操作结果统一走 SnackBar（失败也走这里，文案带桥的 message）。
+void _toast(BuildContext context, String text) {
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 }
 
 /// 40×40 缩略图：图片走网关取字节，其余用类型图标。

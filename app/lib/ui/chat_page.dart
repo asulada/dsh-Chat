@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../bridge/goal.dart';
+import '../bridge/jobs.dart';
 import '../bridge/projections.dart';
 import '../design/tokens.dart';
 import 'chat_header_status.dart';
@@ -19,9 +20,11 @@ import 'chat_side_rails.dart';
 import 'chat_shell.dart';
 import 'chat_state.dart';
 import 'goal_dock.dart';
+import 'jobs_sheet.dart';
 import 'queue_dock.dart';
 import 'chat_top_bar.dart';
 import 'projection_sheets.dart';
+import 'schedule_sheet.dart';
 import 'composer.dart';
 import 'chat_page_body.dart';
 import 'chat_page_composer.dart';
@@ -70,10 +73,15 @@ class _ChatPageState extends State<ChatPage>
   ChatState get st => widget.state;
   DsColors get c => widget.colors;
 
+  /// 后台任务控制器：跟当前会话绑定，负责基线拉取与推送归并。
+  late final JobsController _jobs;
+
   @override
   void initState() {
     super.initState();
     st.addListener(_onChange);
+    _jobs = JobsController(gateway: st.gateway, sessionId: st.sessionId)
+      ..addListener(_onJobsChange);
     st.loadSessions();
     // 历史图片下载器（真机反馈 2026-11-04 第 1 项）：attachment / image-handoff
     // 都走 REST，token 从 gateway 拿；sessionId 在 _onChange 里随会话刷新。
@@ -108,6 +116,9 @@ class _ChatPageState extends State<ChatPage>
   @override
   void dispose() {
     st.removeListener(_onChange);
+    _jobs
+      ..removeListener(_onJobsChange)
+      ..dispose();
     _drawerCtrl.dispose();
     _panelCtrl.dispose();
     super.dispose();
@@ -116,7 +127,19 @@ class _ChatPageState extends State<ChatPage>
   /// 已经为哪个新会话补拉过一次清单（防止服务端清单不含当前会话时无限重拉）。
   String? _listRefreshFor;
 
+  void _onJobsChange() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _openJobs() async {
+    await _jobs.refresh();
+    if (!mounted) return;
+    await showJobsSheet(context, _jobs, c);
+  }
+
   void _onChange() {
+    // 后台任务按会话隔离：换会话就换基线，旧会话的推送不再归并。
+    if (_jobs.sessionId != st.sessionId) _jobs.bind(st.sessionId);
     // 图片下载器要跟当前会话走：attachments 接口必填 sessionId query
     // （内核按会话事件校验引用），换会话就换下载器。
     final sid = st.sessionId;
@@ -153,6 +176,14 @@ class _ChatPageState extends State<ChatPage>
   /// 屏内右滑的累计位移（逻辑像素）。
   double _swipeDx = 0;
 
+  /// 抽屉本体上的左滑累计位移：滑出方向相反即可收起。
+  double _drawerSwipeDx = 0;
+
+  /// 右侧面板上的原始指针位移：PageView 会吃掉横向手势，这里用 Listener
+  /// 兜一层，向右滑回即可收起。
+  double _panelPointerDx = 0;
+  double? _panelPointerStartX;
+
   void _onSwipeStart(DragStartDetails _) => _swipeDx = 0;
 
   void _onSwipeUpdate(DragUpdateDetails d) => _swipeDx += d.delta.dx;
@@ -167,6 +198,8 @@ class _ChatPageState extends State<ChatPage>
     switch (intent) {
       case SwipeIntent.openDrawer:
         _openDrawer();
+      case SwipeIntent.closeDrawer:
+        _closeDrawer();
       case SwipeIntent.closePanel:
         _closePanels();
       case SwipeIntent.openPanel:
@@ -229,16 +262,27 @@ class _ChatPageState extends State<ChatPage>
         child: _buildChatScaffold(context),
       ),
     );
-    final drawer = sideRail(
-      shift: _drawerShift,
-      alignment: Alignment.centerLeft,
-      width: cls.sidebarWidth,
-      child: SessionsDrawer(
-        state: st,
-        colors: c,
-        onOpenSettings: widget.onOpenSettings,
-        onClose: _closeDrawer,
+    final drawer = GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onHorizontalDragStart: (_) => _drawerSwipeDx = 0,
+      onHorizontalDragUpdate: (d) => _drawerSwipeDx += d.delta.dx,
+      onHorizontalDragEnd: (d) {
+        // 抽屉从左滑出，向左滑回即收起；纵向列表滚动不受影响。
+        if (_drawerSwipeDx < -60 || (d.primaryVelocity ?? 0) < -300) {
+          _closeDrawer();
+        }
+      },
+      child: sideRail(
+        shift: _drawerShift,
+        alignment: Alignment.centerLeft,
         width: cls.sidebarWidth,
+        child: SessionsDrawer(
+          state: st,
+          colors: c,
+          onOpenSettings: widget.onOpenSettings,
+          onClose: _closeDrawer,
+          width: cls.sidebarWidth,
+        ),
       ),
     );
     // 右侧「会话面板」：把原来散在「更多」菜单里的几个面板收成一个可左右滑
@@ -314,7 +358,32 @@ class _ChatPageState extends State<ChatPage>
           scrim,
           drawer,
           // 右侧面板必须钉在右缘：Stack 的非定位子级默认从左上开始排。
-          Positioned(top: 0, bottom: 0, right: 0, child: panels),
+          // PageView 会赢得横向手势竞技场，用原始指针再兜一层「右滑收起」。
+          Positioned(
+            top: 0,
+            bottom: 0,
+            right: 0,
+            child: Listener(
+              onPointerDown: (e) {
+                _panelPointerStartX = e.position.dx;
+                _panelPointerDx = 0;
+              },
+              onPointerMove: (e) {
+                final start = _panelPointerStartX;
+                if (start != null) _panelPointerDx = e.position.dx - start;
+              },
+              onPointerUp: (_) {
+                if (_panelPointerDx > 100) _closePanels();
+                _panelPointerStartX = null;
+                _panelPointerDx = 0;
+              },
+              onPointerCancel: (_) {
+                _panelPointerStartX = null;
+                _panelPointerDx = 0;
+              },
+              child: panels,
+            ),
+          ),
         ],
       ),
     );
@@ -350,7 +419,6 @@ class _ChatPageState extends State<ChatPage>
           colors: c,
           title: st.sessionTitle,
           status: _headerStatus,
-          state: st,
           onMenu: _openDrawer,
           onNewChat: () => st.newChat(),
           // 成员圆钮（dsh-go chat_header 同位置）：复用「更多」菜单里的团队面板。
@@ -382,17 +450,24 @@ class _ChatPageState extends State<ChatPage>
               ),
             // 当前活动条（dsh-go ActivityStrip 移植）：这一轮在跑时显示
             // 「思考中 / 正在调用工具 + 细节 + 实时秒表」，不跑就不占位。
-            if (activity != null)
-              ActivityStrip(activity: activity, colors: c),
+            if (activity != null ||
+                _jobs.runningCount > 0 ||
+                scheduleEntryVisible(st))
+              ActivityStrip(
+                activity: activity,
+                colors: c,
+                jobsRunning: _jobs.runningCount,
+                onOpenJobs: () => unawaited(_openJobs()),
+                showSchedule: scheduleEntryVisible(st),
+                onOpenSchedule: () => showScheduleSheet(context, st, c),
+              ),
             // 输入条上方的任务条（dsh-go TodoDock 移植）：没有清单时不占位。
             if (todoDock != null)
               TodoDockBar(
                 summary: todoDock,
                 todos: todoItems(st.projections),
                 colors: c,
-                topGap: activity != null
-                    ? DsSpacing.activityStripGap
-                    : DsSpacing.blockGap,
+                topGap: DsSpacing.dockStackGap,
               ),
             _buildComposer(
               context: context,

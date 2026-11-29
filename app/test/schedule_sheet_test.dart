@@ -8,9 +8,9 @@ library;
 import 'package:dshchat/bridge/gateway.dart';
 import 'package:dshchat/bridge/gateway_schedule.dart';
 import 'package:dshchat/design/tokens.dart';
-import 'package:dshchat/ui/chat_header_status.dart';
 import 'package:dshchat/ui/chat_state.dart';
-import 'package:dshchat/ui/chat_top_bar.dart';
+import 'package:dshchat/ui/activity_strip.dart';
+import 'package:dshchat/ui/schedule_sheet.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -91,14 +91,13 @@ Future<void> _pumpTopBar(WidgetTester tester, ChatState state) async {
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
-        body: ChatTopBar(
-          colors: const DsColors(false),
-          title: '会话标题',
-          status: const ChatHeaderStatus(ChatStatusTone.ok, '就绪'),
-          state: state,
-          onMenu: () {},
-          onNewChat: () {},
-          trailing: const SizedBox.shrink(),
+        body: Builder(
+          builder: (context) => ActivityStrip(
+            colors: const DsColors(false),
+            showSchedule: scheduleEntryVisible(state),
+            onOpenSchedule: () => showScheduleSheet(context, state,
+                const DsColors(false)),
+          ),
         ),
       ),
     ),
@@ -117,7 +116,7 @@ void main() {
 
     await _pumpTopBar(tester, state);
 
-    expect(find.byIcon(Icons.schedule), findsNothing);
+    expect(find.byIcon(Icons.schedule_outlined), findsNothing);
   });
 
   testWidgets('有任务时列表渲染标题/规则/状态/最近结果', (tester) async {
@@ -128,9 +127,9 @@ void main() {
     final state = ChatState(gateway)..sessionId = 's1';
 
     await _pumpTopBar(tester, state);
-    expect(find.byIcon(Icons.schedule), findsOneWidget);
+    expect(find.byIcon(Icons.schedule_outlined), findsOneWidget);
 
-    await tester.tap(find.byIcon(Icons.schedule));
+    await tester.tap(find.byIcon(Icons.schedule_outlined));
     await tester.pumpAndSettle();
 
     expect(find.text('每日站会'), findsOneWidget);
@@ -150,7 +149,7 @@ void main() {
     final state = ChatState(gateway)..sessionId = 's1';
 
     await _pumpTopBar(tester, state);
-    await tester.tap(find.byIcon(Icons.schedule));
+    await tester.tap(find.byIcon(Icons.schedule_outlined));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey('schedule-toggle-task-1')));
@@ -206,7 +205,7 @@ void main() {
     final state = ChatState(gateway)..sessionId = 's1';
 
     await _pumpTopBar(tester, state);
-    await tester.tap(find.byIcon(Icons.schedule));
+    await tester.tap(find.byIcon(Icons.schedule_outlined));
     await tester.pumpAndSettle();
     await tester.tap(find.text('立即运行'));
     await tester.pumpAndSettle();
@@ -222,7 +221,7 @@ void main() {
     final state = ChatState(gateway)..sessionId = 's1';
 
     await _pumpTopBar(tester, state);
-    await tester.tap(find.byIcon(Icons.schedule));
+    await tester.tap(find.byIcon(Icons.schedule_outlined));
     await tester.pumpAndSettle();
     await tester.tap(find.text('详情'));
     await tester.pumpAndSettle();
@@ -241,7 +240,7 @@ void main() {
     final state = ChatState(gateway)..sessionId = 's1';
 
     await _pumpTopBar(tester, state);
-    await tester.tap(find.byIcon(Icons.schedule));
+    await tester.tap(find.byIcon(Icons.schedule_outlined));
     await tester.pumpAndSettle();
     await tester.tap(find.text('删除'));
     await tester.pumpAndSettle();

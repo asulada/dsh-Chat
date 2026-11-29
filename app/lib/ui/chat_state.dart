@@ -6,8 +6,10 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../bridge/device.dart';
 import '../bridge/dlog.dart';
 import '../bridge/gateway.dart';
+import '../bridge/mobile_frames.dart';
 import '../bridge/models.dart';
 import '../bridge/queue.dart';
 import '../design/app_settings.dart';
@@ -19,13 +21,16 @@ import 'chat_expand_state.dart';
 import 'chat_hitl_actions.dart';
 import 'history_snapshot_cache.dart';
 import 'chat_setup_state.dart';
+import 'composer_drafts.dart';
 import 'mobile_workspace.dart';
+import 'quote_preview.dart';
 import 'session_groups.dart';
 import 'streaming_tools.dart';
 
 export 'hitl_state.dart';
 
 part 'chat_state_events.dart';
+part 'chat_state_ws.dart';
 
 /// 纯函数：取 [0..end] 区间里最后一条有正文的用户消息文本
 /// （对照 companion ChatRetry.kt：排除只有图片 / 空正文的用户消息）。
@@ -41,10 +46,22 @@ String? lastUserTextBefore(List<ChatMessage> messages, int end) {
   return last;
 }
 
-class ChatState extends ChangeNotifier
-    with GroupExpandState, ChatSetupState {
+/// 批量归档的结果：桥只有单条归档，抽屉多选是逐条调用后汇总。
+///
+/// 部分失败不中止整批（先尽可能归档），把成功/失败数交给 UI 如实报告。
+class BatchArchiveResult {
+  const BatchArchiveResult({required this.archived, required this.failed});
+
+  final int archived;
+  final int failed;
+
+  bool get ok => failed == 0;
+  int get total => archived + failed;
+}
+
+class ChatState extends ChangeNotifier with GroupExpandState, ChatSetupState {
   ChatState(this._gateway) {
-    _sub = _gateway.events.listen((event) => _onGatewayEvent(this, event));
+    _sub = _gateway.events.listen(_handleGatewayEvent);
     _stateSub = _gateway.state.listen(_onGatewayState);
     // HITL 卡片要自己驱动重建：hitl 表变更（含 replay/REST 合流）直达 UI，
     // 不依赖 reloadHistory「碰巧」触发（2026-11-16 真机：replay 晚于 reloadHistory 时提问卡永不出现）。
@@ -128,6 +145,16 @@ class ChatState extends ChangeNotifier
   bool showArchived = false;
   bool loadingArchived = false;
 
+  /// 置顶会话 id（内核 workspace 清单的顶层 `pinnedSessionIds`，顺序即
+  /// 内核置顶顺序：最近置顶在前）。抽屉顶部「置顶」分组按此排序。
+  Set<String> pinnedSessionIds = <String>{};
+
+  /// 未读会话 id（**只存本页内存，不落盘**）。
+  ///
+  /// 判定：非当前会话收到回合正常结束/失败事件时标未读（打开会话即清）。
+  /// 不做历史回放标记——否则一启动整屏都会是未读，正是要避免的假象。
+  final Set<String> unreadSessionIds = <String>{};
+
   List<ChatMessage> messages = [];
 
   /// 命令卡（role=='command'，seq=-1）**按会话归属**保存：服务端历史里没有这类
@@ -149,6 +176,22 @@ class ChatState extends ChangeNotifier
   /// 目录 sheet 的写入入口（含通知；别直接赋值）。
   void setPendingLocation(SessionLocation? loc) {
     pendingLocation = loc;
+    notifyListeners();
+  }
+
+  /// 引用追问：输入条上方挂着的引用；发送时由装配层拼进正文。
+  QuoteTarget? quote;
+
+  /// 挂一条引用（消息操作条回调）。
+  void quoteFrom(QuoteTarget target) {
+    quote = target;
+    notifyListeners();
+  }
+
+  /// 取消引用。
+  void clearQuote() {
+    if (quote == null) return;
+    quote = null;
     notifyListeners();
   }
 
@@ -180,6 +223,25 @@ class ChatState extends ChangeNotifier
   /// 整个字段缺席，且只在 history 首屏带、翻页不带（API.md:165,766）。
   /// 面板必须容忍缺席，不能把「读不到」渲染成「功能不存在」。
   Map<String, dynamic>? projections;
+
+  /// 当前会话的**权威** todos 投影（WS `tasks` 帧，能力位 `mobile-tasks-v1`）。
+  /// null = 没拉到 / 老桥不支持 → 页面继续用 `todoItems(projections)` 的本地推导。
+  /// 拉取成功时已合并进 [projections]（见 `projectionsWithTodos`），
+  /// 因此现有页面（chat_page / todo_dock 读 projections）无需改动即可看到权威值。
+  SessionTasks? sessionTasks;
+
+  /// 每个会话的最近一次 `chat.session.snapshot`（cursor 切点）。
+  final Map<String, SessionSnapshot> sessionSnapshots = {};
+
+  /// 每个会话**第一次**见到的快照（resync 比较的基线）。
+  final Map<String, SessionSnapshot> sessionSnapshotBaselines = {};
+
+  /// 最近一次紧凑历史预取（`compact:true`；能力位 `history-compact-v1`）。
+  /// 只作缓存，不参与首屏渲染——首屏默认行为保持非紧凑。
+  HistoryPage? compactHistoryPrefetch;
+
+  /// tasks 帧按会话节流（history 重拉在流式期间很密集，避免每帧都打一次 tasks）。
+  final Map<String, DateTime> _tasksRefreshedAt = {};
 
   // ---- HITL 问答 / 审批（真机反馈补充：DSH 向用户提问）----
   // 状态与动作在 hitl_state.dart（宪法 §7 拆分）；这里组合并转发事件。
@@ -259,11 +321,11 @@ class ChatState extends ChangeNotifier
       // 旧条目一直留在抽屉里。
       if (showArchived) {
         try {
-          archivedSessions =
-              await _retryTransient(() => _gateway.sessions(archived: true));
+          archivedSessions = await _retryTransient(
+            () => _gateway.sessions(archived: true),
+          );
         } on RequestException catch (e) {
-          reportError('加载已归档会话失败', e,
-              retry: () => loadArchivedSessions());
+          reportError('加载已归档会话失败', e, retry: () => loadArchivedSessions());
         }
       }
       notifyListeners();
@@ -289,12 +351,98 @@ class ChatState extends ChangeNotifier
     try {
       archivedSessions = await _gateway.sessions(archived: true);
     } on RequestException catch (e) {
-      reportError('加载已归档会话失败', e,
-          retry: () => loadArchivedSessions());
+      reportError('加载已归档会话失败', e, retry: () => loadArchivedSessions());
     } finally {
       loadingArchived = false;
       notifyListeners();
     }
+  }
+
+  /// 该会话是否置顶（抽屉长按菜单据此显示「置顶/取消置顶」）。
+  bool isSessionPinned(String sessionId) =>
+      pinnedSessionIds.contains(sessionId);
+
+  /// 该会话是否被本地标记未读（行尾圆点 / unread 筛选据此判断）。
+  bool isSessionUnread(String sessionId) =>
+      unreadSessionIds.contains(sessionId);
+
+  /// 标记未读：已读/重复标记都直接返回，避免无意义重建。
+  void markSessionUnread(String sessionId) {
+    if (sessionId.isEmpty || !unreadSessionIds.add(sessionId)) return;
+    notifyListeners();
+  }
+
+  /// 清除未读（打开会话、用户回来看到内容时调用）。
+  void clearSessionUnread(String sessionId) {
+    if (unreadSessionIds.remove(sessionId)) notifyListeners();
+  }
+
+  /// 从 workspace 清单拉一次置顶集合（内核真值）。
+  ///
+  /// 失败只记日志不冒泡：抽屉初始化/归档后顺手刷新，拉不到不该打断主流程，
+  /// 本地已有的置顶集合继续用（下次成功再对齐）。
+  Future<void> refreshPinnedSessions() async {
+    try {
+      final listing = await _gateway.workspaceListing();
+      final pins = listing.pinnedSessionIds;
+      // 桥 2.19 起 workspaces 帧恒带 pinnedSessionIds；旧桥字段缺席。
+      // 字段缺席 != 用户清空了置顶：保留本地那份，别用空集合把它擦掉。
+      if (pins != null) {
+        pinnedSessionIds = pins.toSet();
+        notifyListeners();
+      }
+    } on RequestException catch (e) {
+      DshLog.w('ui pinned sessions refresh failed ${e.code}');
+    }
+  }
+
+  /// 置顶 / 取消置顶（内核 workspace/pinSession|unpinSession）。
+  ///
+  /// 成功后用应答里的置顶集合即时更新，再拉一次 workspace 清单对齐其他端
+  /// 的并发修改；失败抛 [RequestException]，由调用方（长按菜单）弹 SnackBar
+  /// 说明原因，不静默。
+  Future<void> setSessionPinned(String sessionId, bool pinned) async {
+    final ids = await _gateway.pinWorkspaceSession(sessionId, pinned: pinned);
+    pinnedSessionIds = ids;
+    notifyListeners();
+    await refreshPinnedSessions();
+  }
+
+  /// 批量归档（抽屉多选）。逐条调桥的单条归档，部分失败继续跑完并计数。
+  ///
+  /// 当前会话被归档时切到新对话；成功后刷新会话清单与置顶集合
+  /// （内核归档会顺手摘掉置顶）。失败项只记日志，由返回值让 UI 报数。
+  Future<BatchArchiveResult> archiveSessions(Iterable<String> ids) async {
+    final targets = <String>{
+      for (final id in ids)
+        if (id.isNotEmpty) id,
+    };
+    if (targets.isEmpty) {
+      return const BatchArchiveResult(archived: 0, failed: 0);
+    }
+    var archived = 0;
+    var failed = 0;
+    var archivedCurrent = false;
+    for (final id in targets) {
+      try {
+        await _gateway.archiveSession(id);
+        // 会话没了，它那份输入草稿也一并清掉（草稿只在内存里，留着占位），
+        // 未读记账同 id 也失效（归档区不会再给已归档的已读会话点圆点）。
+        composerDrafts.clearDraft(id);
+        unreadSessionIds.remove(id);
+        archived++;
+        if (sessionId == id) archivedCurrent = true;
+      } on RequestException catch (e) {
+        failed++;
+        DshLog.w('ui batch archive failed sid=$id ${e.code}');
+      }
+    }
+    if (archivedCurrent) await newChat();
+    if (archived > 0) {
+      await loadSessions();
+      await refreshPinnedSessions();
+    }
+    return BatchArchiveResult(archived: archived, failed: failed);
   }
 
   /// 按 id 打开会话（通知点击用）：先查已加载列表，没命中就重拉一次；
@@ -309,7 +457,13 @@ class ChatState extends ChangeNotifier
       if (s.id == id) return openSession(s);
     }
     await openSession(
-      DshSession(id: id, rootId: '', updatedAt: 0, running: false, blank: false),
+      DshSession(
+        id: id,
+        rootId: '',
+        updatedAt: 0,
+        running: false,
+        blank: false,
+      ),
     );
   }
 
@@ -317,6 +471,8 @@ class ChatState extends ChangeNotifier
     // 命令卡只活在执行它的那一次会话里：进会话即清，切走也不带走
     // （真机 2026-11-23：命令结果卡跨会话串台，只有重进会话才消失）。
     commandCards.remove(s.id);
+    // 打开即视为已读（本地未读记账；随后的 notifyListeners 会刷新抽屉圆点）。
+    unreadSessionIds.remove(s.id);
     sessionId = s.id;
     // 旧会话的发送回执/事件还在路上：切走后一律不认。
     // 不这么做时，A 在执行的 delta/committed 仍会因为 _pendingSessionId
@@ -337,6 +493,8 @@ class ChatState extends ChangeNotifier
     // （reloadHistory 里 projections 缺席时会保留上一份）。
     rawEvents = [];
     projections = null;
+    sessionTasks = null;
+    compactHistoryPrefetch = null;
     historyHasMore = false;
     loadingOlder = historyPageJustLoaded = historyTruncated = false;
     queue = const [];
@@ -400,6 +558,8 @@ class ChatState extends ChangeNotifier
     queue = const [];
     rawEvents = [];
     projections = null;
+    sessionTasks = null;
+    compactHistoryPrefetch = null;
     historyHasMore = false;
     loadingOlder = false;
     historyPageJustLoaded = false;
@@ -414,7 +574,8 @@ class ChatState extends ChangeNotifier
     notifyListeners();
   }
 
-  Future<void> reloadHistory() => reloadChatHistory(this); // 实现见 chat_history_actions.dart
+  Future<void> reloadHistory() =>
+      reloadChatHistory(this); // 实现见 chat_history_actions.dart
 
   Future<void> loadOlder() => loadOlderMessages(this);
 
@@ -444,8 +605,9 @@ class ChatState extends ChangeNotifier
     collapseOnNewInput();
     // 繁忙发送模式（对照 companion ComposerSendPolicy）：运行中再发消息时，
     // queue = 排队等当前回合结束，steer = 立即打断。设置页偏好在这里落地。
-    final mode =
-        appSettings.busySendMode == BusySendMode.steer ? 'steer' : 'queue';
+    final mode = appSettings.busySendMode == BusySendMode.steer
+        ? 'steer'
+        : 'queue';
     // steer 会打断当前回合：清掉流式缓冲；queue 保留当前流式显示继续跑。
     // 注意：queue 时首回合 committed 会短暂置 streaming=false，随后次回合
     // delta 再置回 true（本版本不做多回合队列跟踪，属已知简化）。
@@ -494,18 +656,57 @@ class ChatState extends ChangeNotifier
       // 发送期间用户可能已经切到别的会话：请求仍落在发送时那个会话，
       // 但回执不能把当前视图抢回去，也不能把 follow 流重订到旧会话。
       viewSessionId = sessionId;
-      final sid = await _gateway.sendText(
-        sessionId: sessionId,
-        text: trimmed,
+      final contentParts = imageParts == null || imageParts.isEmpty
+          ? null
+          : imageParts;
+      final parts = [
+        if (trimmed.isNotEmpty) PromptPart.text(trimmed),
+        ...?contentParts,
+      ];
+      // 通道选择（真机反馈 2026-11-28：相册原图 base64 后 2.5–9 MB，恒超桥默认
+      // 1 MiB maxFrameBytes → 本地预检直接拦死）。判据用整帧字节数而不是图片
+      // 字节数；超了**一开始**就走 REST 大消息通道，不是 WS 失败再回退（先发
+      // 大帧必然换来一次 close(1009)，白付一个往返还多编码一遍）。
+      final frameBytes = messageFrameBytes(
+        parts,
         mode: mode,
-        contentParts: imageParts == null || imageParts.isEmpty
-            ? null
-            : imageParts,
+        clientTimeZone: DshDevice.ianaZone,
+        sessionId: sessionId,
       );
+      final String? sid;
+      if (frameBytes > _gateway.frameLimitBytes) {
+        if (frameBytes > restMessageLimitBytes) {
+          throw RequestException(
+            'PAYLOAD_TOO_LARGE',
+            gatewayRestMessageLimitHint(frameBytes),
+          );
+        }
+        final restSid = sessionId ?? await ensureSessionOpen();
+        if (restSid == null || restSid.isEmpty) {
+          throw RequestException('NO_SESSION', '大消息需要先有会话，请重试');
+        }
+        DshLog.w('ui send via REST sid=$restSid frame=$frameBytes');
+        await gatewaySendMessage(
+          _gateway,
+          sessionId: restSid,
+          parts: parts,
+          mode: mode,
+        );
+        sid = restSid;
+      } else {
+        sid = await _gateway.sendText(
+          sessionId: sessionId,
+          text: trimmed,
+          mode: mode,
+          contentParts: contentParts,
+        );
+      }
       DshLog.w('ui send done sid=$sid');
       if (sessionId != viewSessionId) {
-        DshLog.w('ui send reply ignored (view switched '
-            '${viewSessionId ?? "new"} -> ${sessionId ?? "new"})');
+        DshLog.w(
+          'ui send reply ignored (view switched '
+          '${viewSessionId ?? "new"} -> ${sessionId ?? "new"})',
+        );
         _pendingSessionId = null;
         return;
       }
@@ -520,19 +721,17 @@ class ChatState extends ChangeNotifier
     } on RequestException catch (e) {
       // 用户已切走：失败不能把错误条/流式态写到新会话上。
       if (sessionId != viewSessionId) {
-        DshLog.w('ui send FAIL ignored (view switched '
-            '${viewSessionId ?? "new"} -> ${sessionId ?? "new"})');
+        DshLog.w(
+          'ui send FAIL ignored (view switched '
+          '${viewSessionId ?? "new"} -> ${sessionId ?? "new"})',
+        );
         _pendingSessionId = null;
         return;
       }
       _pendingSessionId = null;
       DshLog.w('ui send FAIL ${e.code} ${e.message}');
       streaming = false;
-      reportError(
-        '发送失败',
-        e,
-        retry: () => send(text, imageParts: imageParts),
-      );
+      reportError('发送失败', e, retry: () => send(text, imageParts: imageParts));
       notifyListeners();
     }
   }
@@ -604,7 +803,9 @@ class ChatState extends ChangeNotifier
           _mobileWorkspaceId = wsId;
         } else {
           // 老桥没有工作区概念：建到默认位置（未分组），不阻挠命令派发。
-          sid = await _gateway.createSessionAt(agentPreset: setup.agentPresetId);
+          sid = await _gateway.createSessionAt(
+            agentPreset: setup.agentPresetId,
+          );
         }
       }
     } on RequestException catch (e) {
@@ -760,6 +961,26 @@ class ChatState extends ChangeNotifier
       (sessionId != null && sessionId!.isNotEmpty) &&
       (sid == sessionId || sid == _pendingSessionId);
 
+  /// 事件入口：先做未读记账，再交给 chat_state_events 的事件状态机。
+  ///
+  /// 未读必须**早于**状态机里的「是否当前会话」早退判断：别的会话跑完一轮
+  /// 而用户正在看这页时，抽屉要给那条会话点未读；当前会话则保持已读。
+  /// 只看 turn.end / turn.failed 两类真实收尾，不看历史回放（否则启动即全未读）。
+  void _handleGatewayEvent(GatewayEvent event) {
+    if (event is TurnEndedEvent) {
+      const abortKinds = {'aborted', 'interrupted', 'error'};
+      if (!_isCurrent(event.sessionId) &&
+          !abortKinds.contains(event.reasonKind)) {
+        markSessionUnread(event.sessionId);
+      }
+    } else if (event is TurnFailedEvent) {
+      if (!_isCurrent(event.sessionId)) {
+        markSessionUnread(event.sessionId);
+      }
+    }
+    _onGatewayEvent(this, event);
+  }
+
   @override
   void dispose() {
     _toolRefreshTimer?.cancel();
@@ -775,7 +996,10 @@ class ChatState extends ChangeNotifier
 /// 桥侧已把内核 `rpc/timeout` 归一成可重试的 `TIMEOUT`（2026-11-27）：慢盘、
 /// 长回合、上百会话时 `sessions.list` 偶尔会顶到上限，一秒后再问通常就回了。
 /// 只在 TIMEOUT/retryable 上重试，鉴权/参数错误不重试。
-Future<T> _retryTransient<T>(Future<T> Function() run, {int attempts = 2}) async {
+Future<T> _retryTransient<T>(
+  Future<T> Function() run, {
+  int attempts = 2,
+}) async {
   for (var i = 0; ; i++) {
     try {
       return await run();

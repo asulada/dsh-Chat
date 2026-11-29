@@ -7,6 +7,7 @@
 /// 透出来，让上层决定「值得重拉」的类型（tool/call 等）。
 library;
 
+import 'mobile_frames.dart';
 import 'models.dart';
 import 'questions.dart';
 import 'queue.dart';
@@ -15,7 +16,9 @@ import 'queue.dart';
 enum GatewayState { idle, connecting, ready, closed, authFailed }
 
 /// 网关推送事件（客户端 UI 消费）。
-sealed class GatewayEvent {}
+sealed class GatewayEvent {
+  const GatewayEvent();
+}
 
 class DeltaEvent extends GatewayEvent {
   DeltaEvent(this.delta);
@@ -161,11 +164,70 @@ class ToolResultEvent extends GatewayEvent {
 
 /// 队列快照推送（`queue-item-updated`，bridge 22a5223 / IKX2AE）：
 /// 整份快照（不是增量），只推已订阅会话。
+/// `chat.session.snapshot`（能力位 `session-snapshot-v1`）：订阅基线/断档切点。
+/// 事件只带 `{sessionId, cursor?, hasMore?, recordCount?}`，没有事件正文；
+/// ChatState 按 sessionId 记 cursor，用于 resync 后判断「基线是否未前进」。
+class SessionSnapshotEvent extends GatewayEvent {
+  const SessionSnapshotEvent(this.snapshot);
+  final SessionSnapshot snapshot;
+}
+
 class QueueUpdatedEvent extends GatewayEvent {
   QueueUpdatedEvent(this.sessionId, this.queue);
 
   final String sessionId;
   final List<QueueEntry> queue;
+}
+
+/// 后台任务推送（`chat.job.updated` / `chat.job.finished`，bridge
+/// `src/host/ws-jobs.ts`）：同一个 event 帧，data =
+/// `{sessionId, jobId, status, progress?, finishedAt?}`，非终态走 updated、
+/// 终态（completed/killed/failed）走 finished，两者形状一致。
+///
+/// 刻意**不并入 [GatewayEvent]**：任务推送是会话作用域的旁路流
+/// （[GatewayClient.jobPushes]），不进聊天时间线的事件穷尽分派——否则每加一类
+/// 运维帧都要改 UI 的 switch，且 ChatState 对它毫无兴趣。桥只推已订阅且已授权
+/// 的会话，**没有回放**：重连后必须重拉 job-list 才有基线（见 jobs.dart）。
+class JobPush {
+  const JobPush({
+    required this.sessionId,
+    required this.jobId,
+    required this.status,
+    this.progress,
+    this.finishedAt,
+  });
+
+  factory JobPush.fromJson(Map<String, dynamic> json) => JobPush(
+    sessionId: (json['sessionId'] ?? '') as String,
+    jobId: (json['jobId'] ?? '') as String,
+    status: (json['status'] ?? '') as String,
+    progress: json['progress'] is String ? json['progress'] as String : null,
+    finishedAt: json['finishedAt'] is int ? json['finishedAt'] as int : null,
+  );
+
+  final String sessionId;
+  final String jobId;
+
+  /// 线值原样透传：running / stopping / completed / killed / failed。
+  final String status;
+
+  /// 运行进度行；终态帧不带（桥在终态清空）。
+  final String? progress;
+
+  /// 结束时刻（epoch ms）；通常只有终态帧带。
+  final int? finishedAt;
+
+  /// 终态判据按 status 推导（桥的终态集合由协议定死）。
+  bool get terminal =>
+      status == 'completed' || status == 'killed' || status == 'failed';
+
+  Map<String, dynamic> toJson() => {
+    'sessionId': sessionId,
+    'jobId': jobId,
+    'status': status,
+    if (progress != null) 'progress': progress,
+    if (finishedAt != null) 'finishedAt': finishedAt,
+  };
 }
 
 /// WS 请求 / REST 通道共用的错误（code 是稳定的错误名，如 HTTP_404/TIMEOUT）。

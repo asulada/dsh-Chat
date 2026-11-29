@@ -2,7 +2,8 @@
 /// （2026-11-22 用户要求：集合到一个窗口里多个 TAB，支持左右滑动查看）。
 ///
 /// 每个 TAB 直接复用既有面板的身体类，不复制逻辑：
-/// 会话信息 / 会话统计 / 运行轨迹 / 智能团队 / 任务（代码工作视图按设置出现）。
+/// 会话信息 / 会话统计 / 运行轨迹（代码工作视图按设置出现）。团队与待办
+/// 已有顶栏成员图标与底部待办条入口，这里不再重复放 TAB。
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -54,18 +55,6 @@ List<SessionTab> sessionTabsOf({Future<void> Function()? onShare}) {
       builder: (context, state, colors) =>
           TrajectoryBody(state: state, colors: colors),
     ),
-    SessionTab(
-      label: '团队',
-      icon: Icons.groups_outlined,
-      builder: (context, state, colors) =>
-          TeamSheet(state: state, colors: colors),
-    ),
-    SessionTab(
-      label: '任务',
-      icon: Icons.checklist_outlined,
-      builder: (context, state, colors) =>
-          TodoSheet(state: state, colors: colors),
-    ),
     if (appSettings.codeWorkView)
       SessionTab(
         label: '代码',
@@ -91,11 +80,15 @@ Future<void> showSessionTabsSheet(
     constraints: modalSheetConstraints(context),
     backgroundColor: colors.bgLayer1,
     isScrollControlled: true,
-    builder: (_) => SessionTabsSheet(
-      state: state,
-      colors: colors,
-      tabs: tabs,
-      initial: start,
+    builder: (_) => _SwipeDismissOnRight(
+      onDismiss: () => Navigator.of(context).pop(),
+      child: SessionTabsSheet(
+        state: state,
+        colors: colors,
+        tabs: tabs,
+        initial: start,
+        onClose: () => Navigator.of(context).pop(),
+      ),
     ),
   );
 }
@@ -132,6 +125,9 @@ class _SessionTabsSheetState extends State<SessionTabsSheet> {
     initialPage: widget.initial,
   );
   late int _index = widget.initial;
+
+  /// 把手上的横向累计位移：侧栏从右滑出，向右滑回即收起。
+  double _handleDx = 0;
   final GlobalKey<_TabBarState> _tabKey = GlobalKey<_TabBarState>();
 
   @override
@@ -219,6 +215,14 @@ class _SessionTabsSheetState extends State<SessionTabsSheet> {
     onTap: widget.onClose,
     onVerticalDragEnd: (d) {
       if ((d.primaryVelocity ?? 0) > 200) widget.onClose?.call();
+    },
+    onHorizontalDragStart: (_) => _handleDx = 0,
+    onHorizontalDragUpdate: (d) => _handleDx += d.delta.dx,
+    onHorizontalDragEnd: (d) {
+      // 侧栏从右滑出，向右滑回即收起（面板头部的把手区域）。
+      if (_handleDx > 60 || (d.primaryVelocity ?? 0) > 300) {
+        widget.onClose?.call();
+      }
     },
     child: Padding(
       padding: const EdgeInsets.only(top: 8, bottom: 6),
@@ -377,6 +381,39 @@ class _TabBarState extends State<_TabBar> {
           );
         },
       ),
+    );
+  }
+}
+
+
+/// 底部弹层的右滑关闭兜底：PageView 会吃掉横向手势，这里用原始指针
+/// 判断「向右滑超过 100px」后直接 pop。
+class _SwipeDismissOnRight extends StatefulWidget {
+  const _SwipeDismissOnRight({required this.child, required this.onDismiss});
+
+  final Widget child;
+  final VoidCallback onDismiss;
+
+  @override
+  State<_SwipeDismissOnRight> createState() => _SwipeDismissOnRightState();
+}
+
+class _SwipeDismissOnRightState extends State<_SwipeDismissOnRight> {
+  double? _startX;
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      onPointerDown: (e) => _startX = e.position.dx,
+      onPointerUp: (e) {
+        final start = _startX;
+        _startX = null;
+        if (start != null && e.position.dx - start > 100) {
+          widget.onDismiss();
+        }
+      },
+      onPointerCancel: (_) => _startX = null,
+      child: widget.child,
     );
   }
 }
