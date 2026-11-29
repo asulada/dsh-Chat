@@ -421,6 +421,9 @@ class _ChatPageState extends State<ChatPage>
           onOpenTeam: st.sessionId == null
               ? null
               : () => showTeamSheet(context, st, c),
+          teamCount:
+              agentTeamProjectionOf(st.projections)?.subagents.length ?? 0,
+          teamWorking: _teamWorking,
           trailing: ChatOverflowMenu(colors: c, state: st),
         ),
         body: Column(
@@ -527,6 +530,17 @@ class _ChatPageState extends State<ChatPage>
         showSchedule: scheduleEntryVisible(st),
         onOpenSchedule: () => showScheduleSheet(context, st, c),
       );
+
+  /// 智能团队里有没有人正在跑：provisioning 或对应会话 running。
+  bool get _teamWorking {
+    final team = agentTeamProjectionOf(st.projections);
+    if (team == null) return false;
+    for (final m in team.members) {
+      if (m.phase == 'provisioning') return true;
+      if (st.sessions.any((s) => s.id == m.id && s.running)) return true;
+    }
+    return false;
+  }
 
   /// 顶栏状态：连接态 + 生成态 + 等待审批/回答（dsh-go 的顶栏状态机）。
   ChatHeaderStatus get _headerStatus => chatHeaderStatus(

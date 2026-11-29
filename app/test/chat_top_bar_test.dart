@@ -17,6 +17,9 @@ Future<void> _pumpTopBar(
   String title = '会话标题',
   ChatHeaderStatus? status,
   _Taps? taps,
+  int teamCount = 0,
+  bool teamWorking = false,
+  bool showTeam = false,
 }) async {
   final t = taps ?? _Taps();
 
@@ -29,6 +32,9 @@ Future<void> _pumpTopBar(
           status: status ?? const ChatHeaderStatus(ChatStatusTone.ok, '就绪'),
           onMenu: () => t.menu++,
           onNewChat: () => t.newChat++,
+          onOpenTeam: showTeam ? () {} : null,
+          teamCount: teamCount,
+          teamWorking: teamWorking,
           trailing: const SizedBox.shrink(),
         ),
       ),
@@ -122,5 +128,35 @@ void main() {
     await tester.tap(find.byIcon(Icons.edit_outlined));
     await tester.pump();
     expect(taps.newChat, 1);
+  });
+
+  testWidgets('智能团队成员数显示在人头上，颜色变浅绿', (tester) async {
+    await _pumpTopBar(tester, showTeam: true, teamCount: 3);
+    const c = DsColors(false);
+    expect(find.text('3'), findsOneWidget);
+    final icon = tester.widget<Icon>(
+      find.byIcon(Icons.groups_outlined),
+    );
+    expect(icon.color, c.chatStatusOk);
+  });
+
+  testWidgets('没有成员时不显示数字，图标保持常规色', (tester) async {
+    await _pumpTopBar(tester, showTeam: true);
+    const c = DsColors(false);
+    expect(find.text('0'), findsNothing);
+    final icon = tester.widget<Icon>(
+      find.byIcon(Icons.groups_outlined),
+    );
+    expect(icon.color, c.labelSecondary);
+  });
+
+  testWidgets('有成员在工作时图标呼吸', (tester) async {
+    await _pumpTopBar(
+      tester,
+      showTeam: true,
+      teamCount: 3,
+      teamWorking: true,
+    );
+    expect(find.byKey(const ValueKey('teamActionPulse')), findsOneWidget);
   });
 }

@@ -753,6 +753,11 @@ dsh-Go 的「拍照」（本仓原生通道无相机 Intent）、「生成」「
   顶栏不再重复；连接状态改成标题胶囊前的一枚 `chatStatusDot` 色点：绿常亮=已连接，
   绿呼吸=生成中（工作中），黄常亮=连接中/重连，红常亮=断开/鉴权失败，蓝常亮=等审批/回答，
   灰常亮=未连接。
+- **智能团队圆钮（2026-11-29）**：36dp 圆形，成员数 >0 时浅绿底
+  `chatStatusOk` 16%（`statusTintAlpha`）+ 同色 `groups_outlined`，并在图标人头上方用
+  `DsTypography.citation`（9px，w700）显示成员数，>99 显示 `99+`；有成员正在工作
+  （phase=provisioning 或对应会话 running）时图标 900ms 呼吸（透明度 0.35↔1），
+  读屏追加「工作中」。
 - **后台任务面板**：行高与定时任务面板一致（`scheduleRow` 口径），运行中状态点用
   `chatStatusBusy`，失败用 `chatStatusError`；输出等宽字体 `DsTypography.mono`，长文本在
   sheet 内滚动，truncated 时顶部给「更早输出已省略」提示。

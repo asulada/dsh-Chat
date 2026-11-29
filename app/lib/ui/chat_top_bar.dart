@@ -27,6 +27,8 @@ class ChatTopBar extends StatelessWidget {
     required this.onMenu,
     required this.onNewChat,
     this.onOpenTeam,
+    this.teamCount = 0,
+    this.teamWorking = false,
     required this.trailing,
   });
 
@@ -39,6 +41,12 @@ class ChatTopBar extends StatelessWidget {
   /// 「成员」圆钮（dsh-go chat_header 的三圆钮之一）：打开智能团队面板。
   /// 传 null 时不渲染（老调用点/离屏测试不受影响）。
   final VoidCallback? onOpenTeam;
+
+  /// 智能团队成员数（子代理数）。>0 时圆钮变浅绿，并在图标人头上显示数字。
+  final int teamCount;
+
+  /// 是否有成员正在工作：图标做呼吸动画。
+  final bool teamWorking;
 
   /// 右侧溢出菜单（由会话页提供，避免这里依赖各面板）。
   final Widget trailing;
@@ -83,10 +91,10 @@ class ChatTopBar extends StatelessWidget {
                       const SizedBox(width: DsSpacing.chipIconGap),
                       if (onOpenTeam != null) ...[
                         const SizedBox(width: 2),
-                        _RoundAction(
+                        _TeamAction(
                           colors: c,
-                          icon: Icons.groups_outlined,
-                          tooltip: '成员',
+                          count: teamCount,
+                          working: teamWorking,
                           onTap: onOpenTeam!,
                         ),
                       ],
@@ -206,37 +214,123 @@ class _NewChatSquare extends StatelessWidget {
 }
 
 /// 顶栏圆形动作钮（对齐 dsh-go chat_header 的「成员/电话」圆钮外形）。
-class _RoundAction extends StatelessWidget {
-  const _RoundAction({
+/// 智能团队圆钮：有成员时浅绿高亮，图标人头上叠成员数；有成员工作时呼吸。
+class _TeamAction extends StatefulWidget {
+  const _TeamAction({
     required this.colors,
-    required this.icon,
-    required this.tooltip,
+    required this.count,
+    required this.working,
     required this.onTap,
   });
 
   final DsColors colors;
-  final IconData icon;
-  final String tooltip;
+  final int count;
+  final bool working;
   final VoidCallback onTap;
 
   @override
+  State<_TeamAction> createState() => _TeamActionState();
+}
+
+class _TeamActionState extends State<_TeamAction>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: DsMotion.statusPulse,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(_TeamAction old) {
+    super.didUpdateWidget(old);
+    _sync();
+  }
+
+  void _sync() {
+    if (widget.count > 0 && widget.working) {
+      if (!_pulse.isAnimating) _pulse.repeat(reverse: true);
+    } else {
+      _pulse.stop();
+      _pulse.value = 1;
+    }
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final c = colors;
+    final c = widget.colors;
+    final active = widget.count > 0;
+    final tint = c.chatStatusOk;
+    final working = active && widget.working;
+    final label = active
+        ? '智能团队，${widget.count} 个成员${working ? "，工作中" : ""}'
+        : '智能团队';
+    final badge = widget.count > 99 ? '99+' : '${widget.count}';
+    final mark = Stack(
+      alignment: Alignment.center,
+      children: [
+        Icon(
+          Icons.groups_outlined,
+          size: DsSpacing.chipIconSize + 4,
+          color: active ? tint : c.labelSecondary,
+        ),
+        if (active)
+          Positioned(
+            top: 3,
+            child: Text(
+              badge,
+              textAlign: TextAlign.center,
+              style: DsTypography.citation.copyWith(
+                color: tint,
+                fontWeight: FontWeight.w700,
+                height: 1,
+              ),
+            ),
+          ),
+      ],
+    );
     return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: c.drawerSearchFill,
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: SizedBox(
-            width: DsSpacing.drawerRoundButtonSize,
-            height: DsSpacing.drawerRoundButtonSize,
-            child: Icon(
-              icon,
-              size: DsSpacing.chipIconSize + 4,
-              color: c.labelSecondary,
+      message: label,
+      child: Semantics(
+        button: true,
+        label: label,
+        excludeSemantics: true,
+        child: Material(
+          color: active
+              ? tint.withValues(alpha: DsSpacing.statusTintAlpha)
+              : c.drawerSearchFill,
+          shape: const CircleBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: widget.onTap,
+            child: SizedBox(
+              width: DsSpacing.drawerRoundButtonSize,
+              height: DsSpacing.drawerRoundButtonSize,
+              child: working
+                  ? FadeTransition(
+                      key: const ValueKey('teamActionPulse'),
+                      opacity: Tween<double>(
+                        begin: 0.35,
+                        end: 1,
+                      ).animate(
+                        CurvedAnimation(
+                          parent: _pulse,
+                          curve: Curves.easeInOut,
+                        ),
+                      ),
+                      child: mark,
+                    )
+                  : mark,
             ),
           ),
         ),
