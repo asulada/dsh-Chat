@@ -334,3 +334,25 @@ String prettyJson(Map<String, dynamic>? data) {
     return data.toString();
   }
 }
+
+
+/// 子会话 mode 的中文展示（服务端值：continuable / one-shot / external / unknown）。
+String subagentModeLabel(String raw) {
+  switch (raw.trim().toLowerCase()) {
+    case 'continuable':
+      return '可续聊';
+    case 'one-shot':
+    case 'one_shot':
+    case 'oneshot':
+      return '一次性';
+    case 'external':
+      return '外部';
+    case 'persistent':
+      return '常驻';
+    case 'unknown':
+    case '':
+      return '未知';
+    default:
+      return raw;
+  }
+}
