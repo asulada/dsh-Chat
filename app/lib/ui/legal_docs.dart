@@ -15,6 +15,9 @@ const String kLegalVersion = '2026-11-29';
 /// 开发者公开仓库（举报/问题反馈受理渠道）。
 const String kIssuesUrl = 'https://gitee.com/westanke/dsh-Chat/issues';
 
+/// 举报/反馈的备用邮箱（应用内只公开邮箱，手机号仅填 AGC 审核信息，不对外展示）。
+const String kContactEmail = 'westanke@139.com';
+
 /// 公开仓库主页（开源事实可核验）。
 const String kRepoUrl = 'https://gitee.com/westanke/dsh-Chat';
 
@@ -61,7 +64,8 @@ DSH Chat 是一个开源客户端。开发者不运营任何服务器，不收�
 本政策更新后会在应用内提示；重大变更需要你重新确认后才能继续使用。
 
 八、联系我们
-投诉与举报：$kIssuesUrl
+• 举报与投诉（公开受理）：$kIssuesUrl
+• 邮箱：$kContactEmail
 我们将在 $kReportSlaDays 个工作日内答复。
 ''';
 
@@ -92,7 +96,7 @@ DSH Chat 用户协议（版本 $kLegalVersion）
 因你自备的服务端故障、网络中断、设备损坏、数据丢失或第三方原因造成的损失，开发者在法律允许的范围内不承担责任。
 
 七、举报与处理
-如发现违法违规内容或行为，可通过「设置 → 帮助与合规 → 投诉与举报」提交。我们将在 $kReportSlaDays 个工作日内处理。由于本应用不运营服务器，涉及具体会话内容的举报，请同时向内容所在服务端的运营者主张权利。
+如发现违法违规内容或行为，可通过「设置 → 帮助与合规 → 投诉与举报」提交，或发邮件至 $kContactEmail。我们将在 $kReportSlaDays 个工作日内处理。由于本应用不运营服务器，涉及具体会话内容的举报，请同时向内容所在服务端的运营者主张权利。
 
 八、协议变更与终止
 协议更新将在应用内提示；你不同意变更时可停止使用。你可以随时卸载应用以终止本协议。
@@ -110,7 +114,10 @@ const String kReportGuide = '''
 • 对本应用或其服务端的攻击、破解、滥用行为。
 
 二、提交渠道
-在 $kIssuesUrl 新建 Issue，标题以「举报」开头，并说明：
+方式一：在 $kIssuesUrl 新建 Issue，标题以「举报」开头并在内容里说明（推荐，过程公开可追溯）；
+方式二：发邮件至 $kContactEmail，标题以「举报」开头，附同样的信息（不便公开时用）。
+
+需要说明：
 1. 涉及的功能或内容（可附截图）；
 2. 发生时间与版本号（设置 → 关于 可查）；
 3. 你希望的处理方式。

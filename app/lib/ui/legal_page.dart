@@ -69,7 +69,26 @@ class LegalPage extends StatelessWidget {
                   ),
                   if (kind == LegalDocKind.report) ...[
                     const SizedBox(height: 20),
-                    _openIssuesButton(context, c),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 8,
+                      children: [
+                        _linkButton(
+                          context,
+                          c,
+                          label: '打开举报受理页',
+                          icon: Icons.open_in_new,
+                          uri: kIssuesUrl,
+                        ),
+                        _linkButton(
+                          context,
+                          c,
+                          label: '发送举报邮件',
+                          icon: Icons.mail_outline,
+                          uri: _reportMailUri(),
+                        ),
+                      ],
+                    ),
                   ],
                   const SizedBox(height: 28),
                   Text(
@@ -87,29 +106,39 @@ class LegalPage extends StatelessWidget {
     );
   }
 
-  /// 举报页给一个「在浏览器打开受理页」的按钮：审核员/用户不用手抄链接。
-  Widget _openIssuesButton(BuildContext context, DsColors c) {
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: OutlinedButton.icon(
-        onPressed: () async {
-          final ok = await launchUrl(
-            Uri.parse(kIssuesUrl),
-            mode: LaunchMode.externalApplication,
-          );
-          if (ok || !context.mounted) return;
-          // 打不开浏览器时退回剪贴板，链接仍可复制。
-          await Clipboard.setData(const ClipboardData(text: kIssuesUrl));
-          if (!context.mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('已复制举报地址，请用浏览器打开')),
-          );
-        },
-        icon: Icon(Icons.open_in_new, size: 18, color: c.brand),
-        label: Text(
-          '打开举报受理页',
-          style: DsTypography.small.copyWith(color: c.brand),
-        ),
+  /// mailto 里的中文主题要让 Uri 自己编码，手拼字符串可能带非法字符。
+  static String _reportMailUri() =>
+      Uri(
+        scheme: 'mailto',
+        path: kContactEmail,
+        queryParameters: const {'subject': '举报'},
+      ).toString();
+
+  /// 举报页的直达按钮：审核员/用户不用手抄链接；打不开就退回剪贴板。
+  Widget _linkButton(
+    BuildContext context,
+    DsColors c, {
+    required String label,
+    required IconData icon,
+    required String uri,
+  }) {
+    return OutlinedButton.icon(
+      onPressed: () async {
+        final ok = await launchUrl(
+          Uri.parse(uri),
+          mode: LaunchMode.externalApplication,
+        );
+        if (ok || !context.mounted) return;
+        await Clipboard.setData(ClipboardData(text: uri));
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('已复制地址，请用浏览器或邮件应用打开')),
+        );
+      },
+      icon: Icon(icon, size: 18, color: c.brand),
+      label: Text(
+        label,
+        style: DsTypography.small.copyWith(color: c.brand),
       ),
     );
   }
