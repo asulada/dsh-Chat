@@ -17,8 +17,6 @@ Future<void> _pump(
   LiveActivity? activity,
   int jobs = 0,
   VoidCallback? onOpenJobs,
-  bool showSchedule = false,
-  VoidCallback? onOpenSchedule,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -28,8 +26,6 @@ Future<void> _pump(
           colors: const DsColors(false),
           jobsRunning: jobs,
           onOpenJobs: onOpenJobs,
-          showSchedule: showSchedule,
-          onOpenSchedule: onOpenSchedule,
         ),
       ),
     ),
@@ -51,28 +47,6 @@ void main() {
     await _pump(tester, activity: _a, jobs: 1);
     expect(find.textContaining('思考中'), findsOneWidget);
     expect(find.text('后台 1'), findsOneWidget);
-  });
-
-  testWidgets('只有定时任务时不画整条底色，只留右对齐时钟', (tester) async {
-    var taps = 0;
-    await _pump(tester, showSchedule: true, onOpenSchedule: () => taps++);
-    expect(find.byIcon(Icons.schedule_outlined), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('activityStripSurface')),
-      findsNothing,
-    );
-    await tester.tap(find.byIcon(Icons.schedule_outlined));
-    await tester.pump();
-    expect(taps, 1);
-  });
-
-  testWidgets('有活动文案时仍画活动条底色', (tester) async {
-    await _pump(tester, activity: _a, showSchedule: true);
-    expect(find.textContaining('思考中'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('activityStripSurface')),
-      findsOneWidget,
-    );
   });
 
   testWidgets('没有活动也没有任务时不占位', (tester) async {

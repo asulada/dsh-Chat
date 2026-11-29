@@ -103,8 +103,6 @@ class ActivityStrip extends StatefulWidget {
     required this.colors,
     this.jobsRunning = 0,
     this.onOpenJobs,
-    this.showSchedule = false,
-    this.onOpenSchedule,
   });
 
   final LiveActivity? activity;
@@ -113,10 +111,6 @@ class ActivityStrip extends StatefulWidget {
   /// 正在跑的后台任务数：>0 时在活动条右端挂浅绿小胶囊。
   final int jobsRunning;
   final VoidCallback? onOpenJobs;
-
-  /// 定时任务入口：默认收起成活动条右端的浅黄时钟图标。
-  final bool showSchedule;
-  final VoidCallback? onOpenSchedule;
 
   @override
   State<ActivityStrip> createState() => _ActivityStripState();
@@ -162,15 +156,14 @@ class _ActivityStripState extends State<ActivityStrip> {
     final c = widget.colors;
     final a = widget.activity;
     final jobs = widget.jobsRunning;
-    final showSchedule = widget.showSchedule;
-    if (a == null && jobs <= 0 && !showSchedule) {
+    if (a == null && jobs <= 0) {
       return const SizedBox.shrink();
     }
     final elapsed = a?.elapsedLabel(DateTime.now().millisecondsSinceEpoch);
     final detail = a?.detail;
     final hasDetail = detail != null && detail.trim().isNotEmpty;
-    // 只有定时任务 / 后台任务、没有活动文案时，不画整条底色——一条空胶囊
-    // 横在输入框上方只会显得多余。把入口收成右对齐的一小簇，高度随内容。
+    // 只有后台任务、没有活动文案时，不画整条底色——一条空胶囊横在
+    // 输入框上方只会显得多余。把胶囊收成右对齐的一小簇。
     if (a == null) {
       return Padding(
         padding: const EdgeInsets.fromLTRB(
@@ -182,23 +175,17 @@ class _ActivityStripState extends State<ActivityStrip> {
         child: Row(
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
-            if (showSchedule)
-              _ScheduleClock(colors: c, onTap: widget.onOpenSchedule),
-            if (jobs > 0) ...[
-              if (showSchedule)
-                const SizedBox(width: DsSpacing.activityStripIconGap),
-              ChatJobsPill(
-                colors: c,
-                running: jobs,
-                onTap: widget.onOpenJobs,
-              ),
-            ],
+            ChatJobsPill(
+              colors: c,
+              running: jobs,
+              onTap: widget.onOpenJobs,
+            ),
           ],
         ),
       );
     }
-    // 右端有任务胶囊 / 定时任务时统一收矮，保证两者能同居一行。
-    final compact = jobs > 0 || showSchedule;
+    // 右端有任务胶囊时统一收矮。
+    final compact = jobs > 0;
     return Container(
       key: const ValueKey('activityStripSurface'),
       margin: const EdgeInsets.fromLTRB(
@@ -253,13 +240,6 @@ class _ActivityStripState extends State<ActivityStrip> {
               ),
             ),
           ],
-          if (showSchedule) ...[
-            const SizedBox(width: DsSpacing.activityStripIconGap),
-            _ScheduleClock(
-              colors: c,
-              onTap: widget.onOpenSchedule,
-            ),
-          ],
           if (jobs > 0) ...[
             const SizedBox(width: DsSpacing.activityStripIconGap),
             ChatJobsPill(
@@ -282,39 +262,4 @@ class _ActivityStripState extends State<ActivityStrip> {
     ToolActivityKind.webSearch || ToolActivityKind.webFetch => Icons.language,
     _ => Icons.build_outlined,
   };
-}
-
-/// 活动条右端的定时任务入口：默认收起成浅黄时钟图标。
-class _ScheduleClock extends StatelessWidget {
-  const _ScheduleClock({required this.colors, this.onTap});
-
-  final DsColors colors;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = colors;
-    return Semantics(
-      button: true,
-      label: '定时任务',
-      excludeSemantics: true,
-      child: Material(
-        color: c.chatStatusWarn.withValues(alpha: DsSpacing.statusTintAlpha),
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: SizedBox(
-            width: DsSpacing.activityExtraSize,
-            height: DsSpacing.activityExtraSize,
-            child: Icon(
-              Icons.schedule_outlined,
-              size: DsSpacing.chipIconSize + 2,
-              color: c.chatStatusWarn,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }

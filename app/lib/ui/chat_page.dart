@@ -482,16 +482,12 @@ class _ChatPageState extends State<ChatPage>
               ),
             // 当前活动条（dsh-go ActivityStrip 移植）：这一轮在跑时显示
             // 「思考中 / 正在调用工具 + 细节 + 实时秒表」，不跑就不占位。
-            if (activity != null ||
-                _jobs.runningCount > 0 ||
-                scheduleEntryVisible(st))
+            if (activity != null || _jobs.runningCount > 0)
               ActivityStrip(
                 activity: activity,
                 colors: c,
                 jobsRunning: _jobs.runningCount,
                 onOpenJobs: () => unawaited(_openJobs()),
-                showSchedule: scheduleEntryVisible(st),
-                onOpenSchedule: () => showScheduleSheet(context, st, c),
               ),
             // 输入条上方的任务条（dsh-go TodoDock 移植）：没有清单时不占位。
             if (todoDock != null)
@@ -528,6 +524,8 @@ class _ChatPageState extends State<ChatPage>
         todoDock: todoDock,
         onAppCommand: _runAppCommand,
         onPickModel: _pickModel,
+        showSchedule: scheduleEntryVisible(st),
+        onOpenSchedule: () => showScheduleSheet(context, st, c),
       );
 
   /// 顶栏状态：连接态 + 生成态 + 等待审批/回答（dsh-go 的顶栏状态机）。

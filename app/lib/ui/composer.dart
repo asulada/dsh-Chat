@@ -61,6 +61,8 @@ class Composer extends StatefulWidget {
     this.onAppCommand,
     this.onPickModel,
     this.modelLabel,
+    this.showSchedule = false,
+    this.onOpenSchedule,
     this.presetLabel,
     this.onPickPreset,
     this.pendingPermissionLabel,
@@ -111,6 +113,10 @@ class Composer extends StatefulWidget {
 
   /// 输入条模型 chip 显示的模型名（由 ChatState 持有；空 = 不显示 chip）。
   final String? modelLabel;
+
+  /// 定时任务入口：收进输入条右侧的小时钟（只有会话存在时才显示）。
+  final bool showSchedule;
+  final VoidCallback? onOpenSchedule;
 
   /// 「+」面板「模式」行显示的名字（没有会话时是待应用的那个）。
   final String? presetLabel;

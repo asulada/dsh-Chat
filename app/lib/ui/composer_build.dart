@@ -123,6 +123,8 @@ extension _ComposerBuild on ComposerState {
             sessionId: widget.sessionId,
             onPickModel: widget.onPickModel,
             modelLabel: widget.modelLabel,
+            showSchedule: widget.showSchedule,
+            onOpenSchedule: widget.onOpenSchedule,
           ),
           const SizedBox(height: DsSpacing.composerHintGap),
           // 免责声明：流式思考中不显示（思考块已在消息流里滚动展示）。

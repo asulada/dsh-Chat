@@ -120,6 +120,7 @@ class DsSpacing {
 
   /// 两个圆按钮中心间距（官方 (931-878)/3 ≈ 17.7dp → 按钮间空隙约 10dp）。
   static const composerButtonGap = 6.0;
+  static const composerScheduleSize = 24.0;
 
   /// 待发送图片 chip 的宽度上限（真机反馈 2026-11-17）。
   /// 输入条内容宽 = 360dp 屏 - 2×screenPad(22) - 2×composerPadH(10) = 296dp；
