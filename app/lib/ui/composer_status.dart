@@ -164,18 +164,27 @@ class _ComposerUsageRingState extends State<ComposerUsageRing> {
               SizedBox(
                 width: 22,
                 height: 22,
-                child: CircularProgressIndicator(
-                  value: fraction,
-                  strokeWidth: 2.6,
-                  color: ringColor,
-                  backgroundColor: c.borderL2,
-                ),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                percent == null ? '上下文' : '$percent%',
-                style: DsTypography.smallStrong.copyWith(
-                  color: c.labelSecondary,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    SizedBox.expand(
+                      child: CircularProgressIndicator(
+                        value: fraction,
+                        strokeWidth: 2.6,
+                        color: ringColor,
+                        backgroundColor: c.borderL2,
+                      ),
+                    ),
+                    if (percent != null)
+                      Text(
+                        '$percent',
+                        textAlign: TextAlign.center,
+                        style: DsTypography.citation.copyWith(
+                          color: ringColor,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ],
