@@ -768,7 +768,7 @@ dsh-Go 的「拍照」（本仓原生通道无相机 Intent）、「生成」「
   展开钮并走完弹层写回 / 短文本无展开钮）。注意 `AnimationController.forward()` 后第一帧
   只对齐 ticker 起始时间，测试要 `pump()` 再 `pump(400ms)`。
 
-## 4.22 顶栏 chip 带 · 后台任务 · 抽屉组织（2026-11-28 P0，全部复用既有 token）
+## 4.24 顶栏 chip 带 · 后台任务 · 抽屉组织（2026-11-28 P0，全部复用既有 token）
 
 对齐 dsh-go 会话页外围信息（`chat_header.dart` / `job_*` / `drawer`），本批不新增色值，
 只登记新组合的尺寸与语义：
