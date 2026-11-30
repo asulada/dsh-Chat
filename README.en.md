@@ -101,8 +101,9 @@ Latest **v1.0.43** (Gitee primary; GitHub mirrors the same tag):
 | [HAP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.43/dsh-Chat-v1.0.43-unsigned.hap) | 35,387,456 bytes | `87cc0c3212f17f650d3d6d79ca5cb55b505ee42574562389753b12a15170f79f` (unsigned, for local verification) |
 
 - Android: install the APK directly. Some Android builds show a risk-interception page; confirm and continue.
-- HarmonyOS: the HAP must be signed by a certificate the device trusts. For development use
-  `scripts/sign-hap.sh`; for distribution use an AGC certificate and profile.
+- HarmonyOS: the `.app` is the store package (signed with the release cert, published on
+  AppGallery); the `.hap` is an installer and must be signed by a certificate the device
+  trusts — for development use `scripts/sign-hap.sh`.
 - iOS: no App Store build yet. Build an unsigned IPA from source on macOS or in GitHub Actions.
 
 ## First connection

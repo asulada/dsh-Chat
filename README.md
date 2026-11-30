@@ -100,8 +100,8 @@
 | [HAP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.43/dsh-Chat-v1.0.43-unsigned.hap) | 35,387,456 字节 | `87cc0c3212f17f650d3d6d79ca5cb55b505ee42574562389753b12a15170f79f`（未签名，本机验证用） |
 
 - Android：直接安装 APK；部分机型会弹风险拦截页，勾选确认后继续。
-- HarmonyOS：HAP 需要设备信任的签名。开发机可用 `scripts/sign-hap.sh` 生成 debug 签名包；
-  正式分发需 AGC 证书与 Profile。
+- HarmonyOS：`.app` 是上架包（发布证书签名，AppGallery 侧发布）；`.hap` 是安装包，
+  需设备信任的签名，开发机可用 `scripts/sign-hap.sh` 生成 debug 签名包。
 - iOS：暂不提供 App Store 包；可按下方“从源码构建”在 macOS / GitHub Actions 出未签名 IPA。
 - 历史版本与全部 SHA 见 [Gitee Releases](https://gitee.com/westanke/dsh-Chat/releases)
   与 [GitHub Releases](https://github.com/westanke/dsh-Chat/releases)。

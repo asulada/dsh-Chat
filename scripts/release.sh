@@ -11,7 +11,7 @@
 #   git add … && git commit …               # 人工提交（README 数字已填好）
 #   bash scripts/release.sh --publish       # 阶段 B：tag → 双推 → 两站 Release → 回读
 #
-# 本脚本止于阶段 B（APK + HAP + 双站 Release）。iOS IPA 与 GitHub Release 走阶段 C/D
+# 本脚本止于阶段 B（APK + 鸿蒙 .app + 双站 Release）。iOS IPA 与 GitHub Release 走阶段 C/D
 # （两段式：GitHub Actions macOS 打 IPA → sync-gitee-release.sh 传 Gitee →
 # GitHub API 补建 Release）——完整清单见 AGENTS.md §10「发版全流程」，照做不出错。
 #
@@ -55,10 +55,15 @@ REPO_ATOMGIT="westanke163/dsh-Chat"
 # 三端统一用 Flutter-OH SDK（TargetPlatform.ohos 只在这个 SDK 里有，
 # 上游 Flutter 编不过 ohos fork 的 material_ui —— 见 AGENTS.md §11）。
 FLUTTER="${FLUTTER:-/media/wangke/OFFICE/workspace/tools/flutter-oh/bin/flutter}"
-# 鸿蒙 HAP 产物名（默认 unsigned；HAP_SIGN=1 出本地签名 .hap，上架另用 .app）
+# 鸿蒙上架包（主流程，AGC 发布证书签名）：scripts/harmony-release.sh 出 .app
+APP_NAME="dsh-Chat-${TAG}-harmony.app"
+APP="artifacts/${APP_NAME}"
+# 是否构建鸿蒙 .app：默认构建（主流程）；BUILD_APP=0 可跳过（只发 Android 时）
+BUILD_APP="${BUILD_APP:-1}"
+# 鸿蒙 HAP（备用流程）：unsigned 或本地签名 .hap，供真机直装 / 无 AGC 凭证时兜底
 HAP_NAME="dsh-Chat-${TAG}-unsigned.hap"
 HAP="artifacts/${HAP_NAME}"
-# 是否构建鸿蒙 HAP：默认构建；BUILD_HAP=0 可跳过（例如只发 Android 时）
+# 是否构建鸿蒙 HAP（备用）：默认 1，与 .app 同时产出；BUILD_HAP=0 可跳过
 BUILD_HAP="${BUILD_HAP:-1}"
 # 是否对 HAP 做本地签名：默认 0（出 unsigned，便于无证书本机验证）。
 # HAP_SIGN=1 时调 scripts/sign-hap.sh，口令从 HAP_KEYSTORE_PWD/HAP_KEY_PWD 读。
@@ -70,6 +75,8 @@ if [ "$HAP_SIGN" = "1" ]; then
 else
   HAP_NOTE="${HAP_NOTE:-未签名，本机验证用}"
 fi
+# .app 附件说明（README 下载表）
+APP_NOTE="${APP_NOTE:-AGC 发布证书签名，上架包}"
 
 [ -n "$VER" ] && [ -n "$CODE" ] || { bad "没能从 $PUBSPEC 解析 version"; exit 1; }
 
@@ -118,9 +125,8 @@ if [ "$MODE" = "prepare" ]; then
   fi
   say ""
 
-  # 2b) 鸿蒙 HAP（Flutter-OH 三端统一 SDK；AOT release 产物 ≈34MB）
-  #     本机没有 AGC 账号 → 一律 --no-codesign，产物是 unsigned，上架要走
-  #     DevEco 签名 + `flutter build app` 出 .app（AGENTS.md §11）。
+  # 2b) 鸿蒙 HAP（备用流程：本地 hap-sign-tool 签名，供真机直装）
+  #     主流程是 2c 的 .app（AGC 发布证书签名，可上架）。
   HAP_SIZE=0; HAP_SHA=""
   if [ "$BUILD_HAP" = "1" ]; then
     say "2b) 打包 flutter build hap --release（鸿蒙，AOT，unsigned）"
@@ -161,7 +167,29 @@ if [ "$MODE" = "prepare" ]; then
       say "  [dry] 复制并计算指纹"
     fi
   else
-    say "2b) 鸿蒙 HAP —— 已按 BUILD_HAP=0 跳过"
+    say "2b) 鸿蒙 HAP（备用） —— 已按 BUILD_HAP=0 跳过"
+  fi
+  say ""
+
+  # 2c) 鸿蒙 .app（主流程：hmos-connect-api-cli-skill + hvigor assembleApp）
+  APP_SIZE=0; APP_SHA=""
+  if [ "$BUILD_APP" = "1" ]; then
+    say "2c) 打包鸿蒙 .app（主流程，skill + hvigor assembleApp，release 签名）"
+    if [ "$DRY_RUN" = "1" ]; then
+      say "  [dry] bash scripts/harmony-release.sh --build"
+    elif bash scripts/harmony-release.sh --build; then
+      [ -f "$APP" ] || { bad "harmony-release.sh 成功但没产出 $APP"; exit 1; }
+      APP_SIZE=$(stat -c%s "$APP")
+      APP_SHA=$(sha256sum "$APP" | cut -d' ' -f1)
+      ok "产物 $APP_NAME"
+      ok "体积 $APP_SIZE 字节"
+      ok "SHA-256 $APP_SHA"
+    else
+      bad "鸿蒙 .app 打包失败（scripts/harmony-release.sh）"
+      exit 1
+    fi
+  else
+    say "2c) 鸿蒙 .app —— 已按 BUILD_APP=0 跳过"
   fi
   say ""
 
@@ -169,7 +197,11 @@ if [ "$MODE" = "prepare" ]; then
   if [ "$DRY_RUN" = "1" ]; then
     say "  [dry] 跳过回填"
   else
-    if [ "$BUILD_HAP" = "1" ]; then
+    if [ "$BUILD_APP" = "1" ] && [ "$BUILD_HAP" = "1" ]; then
+      python3 scripts/backfill-release.py "$VER" "$CODE" "$SIZE" "$SHA" "$APK_NAME" \
+        "$HAP_NAME" "$HAP_SIZE" "$HAP_SHA" "$HAP_NOTE" \
+        "$APP_NAME" "$APP_SIZE" "$APP_SHA"
+    elif [ "$BUILD_HAP" = "1" ]; then
       python3 scripts/backfill-release.py "$VER" "$CODE" "$SIZE" "$SHA" "$APK_NAME" \
         "$HAP_NAME" "$HAP_SIZE" "$HAP_SHA" "$HAP_NOTE"
     else
@@ -179,6 +211,7 @@ if [ "$MODE" = "prepare" ]; then
       echo "# dsh-Chat 产物校验（${TAG}）"
       echo "$SHA  $APK_NAME"
       if [ "$BUILD_HAP" = "1" ]; then echo "$HAP_SHA  $HAP_NAME"; fi
+      if [ "$BUILD_APP" = "1" ]; then echo "$APP_SHA  $APP_NAME"; fi
     } > artifacts/SHA256SUMS.txt
     ok "已写 artifacts/SHA256SUMS.txt"
 
@@ -213,6 +246,15 @@ if [ "$BUILD_HAP" = "1" ]; then
   fi
 fi
 
+# 阶段 A 产出的 .app 名固定（含 TAG），无需从 README 恢复。
+if [ "$BUILD_APP" = "1" ]; then
+  APP_IN_README=$(grep -oE "dsh-Chat-${TAG}-harmony\.app" README.md | head -1 || true)
+  if [ -n "$APP_IN_README" ]; then
+    APP_NAME="$APP_IN_README"
+    APP="artifacts/${APP_NAME}"
+  fi
+fi
+
 say "0) 前置检查"
 if [ -n "$(git status --porcelain)" ]; then
   bad "工作区有未提交改动 —— 先提交，否则 tag 会指向一个文档还没更新的提交"
@@ -229,6 +271,13 @@ if [ "$BUILD_HAP" = "1" ]; then
   HAP_SIZE=$(stat -c%s "$HAP")
   HAP_SHA=$(sha256sum "$HAP" | cut -d' ' -f1)
   ok "HAP 存在（$HAP_SIZE 字节，$HAP_NOTE）"
+fi
+
+if [ "$BUILD_APP" = "1" ]; then
+  [ -f "$APP" ] || { bad "没有鸿蒙上架包 $APP —— 先跑阶段 A（或 BUILD_APP=0 只发 Android）"; exit 1; }
+  APP_SIZE=$(stat -c%s "$APP")
+  APP_SHA=$(sha256sum "$APP" | cut -d' ' -f1)
+  ok "APP 存在（$APP_SIZE 字节，$APP_NOTE）"
 fi
 
 # 产物指纹必须与 README 一致，否则就是「文档描述另一个包」。
@@ -295,7 +344,9 @@ except Exception: print('')" 2>/dev/null || true)
     local payload
     payload=$(VER="$VER" TAG="$TAG" APK_NAME="$APK_NAME" SIZE="$SIZE" SHA="$SHA" \
              HAP_NAME="$HAP_NAME" HAP_SIZE="${HAP_SIZE:-0}" HAP_SHA="${HAP_SHA:-}" \
-             HAP_NOTE="$HAP_NOTE" BUILD_HAP="$BUILD_HAP" python3 -c '
+             HAP_NOTE="$HAP_NOTE" BUILD_HAP="$BUILD_HAP" \
+             APP_NAME="$APP_NAME" APP_SIZE="${APP_SIZE:-0}" APP_SHA="${APP_SHA:-}" \
+             APP_NOTE="$APP_NOTE" BUILD_APP="$BUILD_APP" python3 -c '
 import json, os
 tag = os.environ["TAG"]; apk = os.environ["APK_NAME"]
 size = int(os.environ["SIZE"]); sha = os.environ["SHA"]
@@ -306,8 +357,13 @@ lines = [
 ]
 if os.environ.get("BUILD_HAP") == "1" and os.environ.get("HAP_NAME"):
     lines += [
-        "- 鸿蒙产物：`" + os.environ["HAP_NAME"] + "`，**" + format(int(os.environ["HAP_SIZE"]), ",") + " 字节**（" + os.environ.get("HAP_NOTE", "未签名，本机验证用") + "）",
+        "- 鸿蒙 HAP（备用，真机直装）：`" + os.environ["HAP_NAME"] + "`，**" + format(int(os.environ["HAP_SIZE"]), ",") + " 字节**（" + os.environ.get("HAP_NOTE", "未签名，本机验证用") + "）",
         "- SHA-256：`" + os.environ["HAP_SHA"] + "`",
+    ]
+if os.environ.get("BUILD_APP") == "1" and os.environ.get("APP_NAME"):
+    lines += [
+        "- 鸿蒙上架包：`" + os.environ["APP_NAME"] + "`，**" + format(int(os.environ["APP_SIZE"]), ",") + " 字节**（" + os.environ.get("APP_NOTE", "AGC 发布证书签名，上架包") + "）",
+        "- SHA-256：`" + os.environ["APP_SHA"] + "`",
     ]
 lines += [
     "",
@@ -331,8 +387,9 @@ except Exception: print('')")
         | python3 -c "import json,sys
 try: print(' '.join(a['name'] for a in json.load(sys.stdin).get('assets',[])))
 except Exception: print('')" 2>/dev/null || true)
-  for f in "$APK" "$HAP" artifacts/SHA256SUMS.txt; do
+  for f in "$APK" "$HAP" "$APP" artifacts/SHA256SUMS.txt; do
     if [ "$f" = "$HAP" ] && [ "$BUILD_HAP" != "1" ]; then continue; fi
+    if [ "$f" = "$APP" ] && [ "$BUILD_APP" != "1" ]; then continue; fi
     [ -f "$f" ] || { bad "缺少 Release 附件：$f"; return 1; }
     local base; base=$(basename "$f")
     if echo " $have " | grep -qF " $base "; then
@@ -402,7 +459,9 @@ except Exception:
     local payload
     payload=$(VER="$VER" TAG="$TAG" APK_NAME="$APK_NAME" SIZE="$SIZE" SHA="$SHA" \
              HAP_NAME="$HAP_NAME" HAP_SIZE="${HAP_SIZE:-0}" HAP_SHA="${HAP_SHA:-}" \
-             HAP_NOTE="$HAP_NOTE" BUILD_HAP="$BUILD_HAP" python3 -c '
+             HAP_NOTE="$HAP_NOTE" BUILD_HAP="$BUILD_HAP" \
+             APP_NAME="$APP_NAME" APP_SIZE="${APP_SIZE:-0}" APP_SHA="${APP_SHA:-}" \
+             APP_NOTE="$APP_NOTE" BUILD_APP="$BUILD_APP" python3 -c '
 import json, os
 tag = os.environ["TAG"]; apk = os.environ["APK_NAME"]
 size = int(os.environ["SIZE"]); sha = os.environ["SHA"]
@@ -416,9 +475,16 @@ lines = [
 if os.environ.get("BUILD_HAP") == "1" and os.environ.get("HAP_NAME"):
     hap = os.environ["HAP_NAME"]
     lines += [
-        "- 鸿蒙产物：`" + hap + "`，**" + format(int(os.environ["HAP_SIZE"]), ",") + " 字节**（" + os.environ.get("HAP_NOTE", "未签名，本机验证用") + "）",
+        "- 鸿蒙 HAP（备用，真机直装）：`" + hap + "`，**" + format(int(os.environ["HAP_SIZE"]), ",") + " 字节**（" + os.environ.get("HAP_NOTE", "未签名，本机验证用") + "）",
         "- SHA-256：`" + os.environ["HAP_SHA"] + "`",
         "- 下载（Gitee 镜像）：" + base + hap,
+    ]
+if os.environ.get("BUILD_APP") == "1" and os.environ.get("APP_NAME"):
+    app = os.environ["APP_NAME"]
+    lines += [
+        "- 鸿蒙上架包（.app）：`" + app + "`，**" + format(int(os.environ["APP_SIZE"]), ",") + " 字节**（" + os.environ.get("APP_NOTE", "AGC 发布证书签名，上架包") + "）",
+        "- SHA-256：`" + os.environ["APP_SHA"] + "`",
+        "- 下载（Gitee 镜像）：" + base + app,
     ]
 lines += [
     "",
@@ -434,6 +500,9 @@ print(json.dumps({"tag_name": tag, "name": os.environ["VER"],
   atomgit_upload "$TAG" "$APK"
   if [ "$BUILD_HAP" = "1" ] && [ -n "${HAP:-}" ] && [ -f "$HAP" ]; then
     atomgit_upload "$TAG" "$HAP"
+  fi
+  if [ "$BUILD_APP" = "1" ] && [ -n "${APP:-}" ] && [ -f "$APP" ]; then
+    atomgit_upload "$TAG" "$APP"
   fi
   atomgit_upload "$TAG" artifacts/SHA256SUMS.txt
 }

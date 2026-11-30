@@ -301,10 +301,16 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
 - `release 要补 product 版 patched SDK` —— AOT 构建要 `artifacts/engine/common/flutter_patched_sdk_product/`
   （含 `platform_strong.dill`），缺了报一串次生错（`dart:async is not available`、`Type 'Color' not found`）。
   下载 URL **不带 `common/` 这一层**（带 404、不带 206）。
-- `HAP 构建默认要签名` —— 本机没有 AGC 账号，`flutter build hap` 会卡在「Auto-signing: AGC login required」。
-  本机验证一律加 `--no-codesign`（产物 unsigned，不上架）。要本地签名用
-  `scripts/sign-hap.sh`（release/debug 材料都在 `harmony/signing/`）；上架仍走 AGC。
-- `上架用 .app 不是 .hap` —— `flutter build` 顶层有 `app` 子命令（Build an Ohos App file），上架用那个。
+- `HAP 构建默认要签名` —— `flutter build hap` 会卡在「Auto-signing: AGC login required」。
+  验证一律加 `--no-codesign`（产物 unsigned，不上架）；本地签名用
+  `scripts/sign-hap.sh`（备用流程，材料在 `harmony/signing/`）。
+- `上架用 .app 不是 .hap` —— 上架包是 `.app`。**主流程**：`scripts/harmony-release.sh`
+  （skill `hmos-connect-api-cli-skill` v1.1.4 + hvigor `assembleApp`，出发布证书签名的 .app，
+  可 `--upload` 上传 AGC、`--submit` 提交审核）；旧 `scripts/sign-hap.sh` 降为备用。
+  坑：`build-profile.json5` 口令必须用 skill 的 `provision encrypt-pwd` 换 hex
+  （明文 → `00303116 ... less than 32`）；`harmony/signing/material` 缺失 → `00308018 ENOENT`；
+  skill CLI 要在**工作区根** `/media/wangke/OFFICE/workspace` 下跑（凭证在那儿）；
+  `-p buildMode` 必须**驼峰** `release`。
 - `上游 Flutter 编不过 ohos fork` —— `TargetPlatform.ohos` 只在 Flutter-OH SDK 里有；
   用上游 SDK 编 material_ui 的 ohos fork 会挂在 `case TargetPlatform.ohos:` → **三端必须统一用 `tools/flutter-oh`**。
 - `material_ui 穷尽 switch` —— pub.dev 的 material_ui 1.11.1 / cupertino_ui 1.1.7 有 62/90 处穷尽

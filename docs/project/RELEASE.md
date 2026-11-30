@@ -14,7 +14,7 @@
 | 平台 | 产物 | 怎么出 | 能不能上架 | 当前状态 |
 |---|---|---|---|---|
 | Android | `.apk` | `flutter build apk --release --target-platform android-arm64` | 能（APK 直传 Gitee Release） | **已发版**（v1.0.39），已装机验证（vivo V2080A） |
-| 鸿蒙 | `.hap`（本机 signed/unsigned）/ `.app`（上架） | `flutter build hap --release --no-codesign` + `scripts/sign-hap.sh` / `flutter build app` | 本机可出**本地签名 HAP**；AGC 上架仍需 AGC 账号与 `.app` | **已真机验证**（HUAWEI Mate X6 / API 26，debug 签名安装 v1.0.39；v1.0.39 实测相册大图发送成功） |
+| 鸿蒙 | `.app`（上架，主流程）/ `.hap`（真机直装，备用） | `scripts/harmony-release.sh`（skill + hvigor assembleApp）/ `scripts/sign-hap.sh` | 本机可出**发布证书签名的 .app** 并上传 AGC | **已真机验证**（HUAWEI Mate X6 / API 26，debug 签名安装 v1.0.39；v1.0.39 实测相册大图发送成功） |
 | iOS | `.ipa` | 本机 Linux **打不了** → GitHub Actions macOS（`release.yml` 已改用 Flutter-OH）打未签名 IPA | 需 Apple 开发者证书 | **2026-11-25 已在 `macos-15` runner 实跑成功**（未签名 IPA 12,128,741 字节，run 45613676673）；未真机；iOS 原生桥已补齐通知/TTS/分享/选图/打开文件，安装走 App Store |
 
 三端**共用一份 Dart 代码**（`app/lib/`）。平台差异全在两处：
@@ -123,7 +123,8 @@ bash scripts/release.sh
 |---|---|
 | `DRY_RUN=1` | 只打印计划，不动文件 |
 | `SKIP_CHECK=1` | 跳过门禁（已在别处跑过） |
-| `BUILD_HAP=0` | 不构建鸿蒙 HAP（只发 Android 时） |
+| `BUILD_APP=0` | 不构建鸿蒙 `.app`（只发 Android 时） |
+| `BUILD_HAP=0` | 不构建鸿蒙 HAP（备用产物；只发 Android 时） |
 | `HAP_SIGN=1` | 构建后用 `scripts/sign-hap.sh` 签 HAP；默认只出 unsigned |
 | `HAP_KEYSTORE_PWD` / `HAP_KEY_PWD` | 签名口令（`HAP_SIGN=1` 时必填；`HAP_KEY_PWD` 默认同 store） |
 | `HAP_KEY_ALIAS` | 默认 `dsh-chat-harmony` |
@@ -248,24 +249,54 @@ curl -X POST https://api.github.com/repos/westanke/dsh-Chat/releases \
 
 ---
 
-## 5. 鸿蒙上架（本机暂时做不了，将来要做时看这里）
+## 5. 鸿蒙发版与上架（主流程：hmos-connect-api-cli-skill）
 
-本机**已有** release/debug 的 p12、证书与 p7b（`harmony/signing/`，**绝不入库**，
-`.gitignore` 已拉黑）；`scripts/sign-hap.sh` 已实测能签 HAP 并 `verify-app` 通过。
-上架仍缺的是：**AGC 账号/AGC 项目**，以及上架用的 `.app`（`.hap` 是安装包，不是上架包）。
-签名材料只保留在本机 `harmony/signing/`；旧的 `harmony/docs/RELEASE.md` 已随 ArkTS 工程一并移除（历史见 git）。
+**主流程**：`scripts/harmony-release.sh` —— 用 skill `hmos-connect-api-cli-skill` v1.1.4
+（`provision encrypt-pwd` + `upload file` + `publish submit`）+ hvigor `assembleApp`
+出**发布证书签名的 `.app`**（上架包）。旧流程（`scripts/sign-hap.sh` 本地签 HAP）
+降为**备用**，仅用于真机直装验证。
 
-上架流程要点：
+```sh
+bash scripts/harmony-release.sh --build            # 只打包出 .app
+bash scripts/harmony-release.sh --upload           # 打包 + 上传 AGC（不提交审核）
+bash scripts/harmony-release.sh --upload --submit   # 打包 + 上传 + 提交审核
+```
 
-1. 上架用 **`.app` 不是 `.hap`** —— `flutter build app`（顶层子命令）；
-2. 签名配置写进 `app/ohos/build-profile.json5` 的 `app.signingConfigs`
-   （口令**不能**明文写在 json5 里，走环境变量或 `hap-sign-tool`）；
-3. AGC 上架审核会拒收非 **1024×1024** 的应用图标；
-4. 鸿蒙应用**只能 AppGallery 分发、不允许自更新** —— 应用内更新逻辑已按此口径写
-   （`app/lib/bridge/platform.dart` 的 `supportsInAppUpdate` 只在 Android 为真，
-   鸿蒙/iOS 会提示「请到应用市场搜索升级」）。
+`scripts/release.sh` 阶段 A 会自动调 `--build`，产出 `artifacts/dsh-Chat-v<ver>-harmony.app`，
+并把 `.app` 一起写进 README 下载表、`artifacts/SHA256SUMS.txt` 与两站 Release 附件。
 
----
+主流程要点（每一步都有脚本内的断言兜底）：
+
+1. **版本一致**：`app/pubspec.yaml` 的 `version` 与 `app/ohos/AppScope/app.json5` 的
+   `versionCode`/`versionName` 必须一致，否则 AGC 会拒收同版本号；脚本不匹配直接退出。
+2. **签名材料**：只用 `harmony/signing/` 里的 `.p12` + **发布**证书 `.cer` + 发布 Profile
+   `.p7b`（脚本会检查 p7b 明文里的 `"type": "release"`）。材料**绝不入库**。
+3. **material 目录**：`harmony/signing/material` 必须存在（hvigor 用它解密密钥），
+   脚本自动链到 `$DEVECO_HOME/hvigor/hvigor-ohos-plugin/res/material`；缺它会报
+   `00308018 ENOENT ... /harmony/signing/material`。
+4. **口令必须加密**：`build-profile.json5` 里写明文口令 → hvigor 报
+   `00303116 ... storePassword or keyPassword ... less than 32`。脚本用 skill 的
+   `provision encrypt-pwd --pwd <口令> --config-dir ~/.ohos/config` 拿 hex 口令，
+   **明文不落盘**，且只在构建期间临时注入 `build-profile.json5`，构建后立刻还原
+   （仓库里的 `build-profile.json5` 始终保持 `signingConfigs: []`）。
+5. **构建**：`flutter build app --release`（内部即 hvigor `assembleApp -p buildMode=release`，
+   注意 `buildMode` 必须**驼峰**），失败则退回 `$OHPM install` + `$HVIGORW assembleApp
+   --mode project -p product=default -p buildMode=release --no-daemon`。
+6. **校验**：解包 `.app`（内层是 `.hap`，`module.json` 在 hap 里）断言 `app.buildMode == "release"`
+   且 `app.debug == false`。
+7. **上传**：`upload file -a <appId> -f <file>.app -r 1`，要求 `bound == true`；
+   `publish compile-status` → `publish submit`（提交审核需用户明确同意）。
+
+技能 CLI 必须在**工作区根** `/media/wangke/OFFICE/workspace` 下运行才有凭证
+（`.env` 与 `agc-sa-dev-120040937.json` 都在那里；在仓库目录里跑会报「Missing AGC credentials」）。
+
+AGC 上架注意：
+
+- 上架用 **`.app` 不是 `.hap`**；
+- AGC 上架审核会拒收非 **1024×1024** 的应用图标；
+- 鸿蒙应用**只能 AppGallery 分发、不允许自更新** —— 应用内更新逻辑已按此口径写
+  （`app/lib/bridge/platform.dart` 的 `supportsInAppUpdate` 只在 Android 为真，
+  鸿蒙/iOS 会提示「请到应用市场搜索升级」）。
 
 ## 6. 排障速查
 
@@ -274,6 +305,9 @@ curl -X POST https://api.github.com/repos/westanke/dsh-Chat/releases \
 | `LicenceNotAcceptedException ... ndk;28.2.13676358` | 没 source `tools/env.sh`，用到了系统 Android SDK |
 | `Error: There's no constant named 'ohos' in 'TargetPlatform'` | 用了上游 Flutter SDK；必须 `tools/flutter-oh`（CI 也要跟着改） |
 | `Auto-signing: AGC login required` | HAP 构建默认要签名；本机一律 `--no-codesign`，要签名用 `scripts/sign-hap.sh` |
+| `00303116 ... storePassword or keyPassword ... less than 32` | `build-profile.json5` 里写了明文口令；用 skill 的 `provision encrypt-pwd` 换 hex（见 §5） |
+| `00308018 ENOENT ... /harmony/signing/material` | 缺 material 目录；`harmony/signing/material` 要链到 `$DEVECO_HOME/hvigor/hvigor-ohos-plugin/res/material` |
+| skill CLI 报 `Missing AGC credentials` | 在工作区根 `/media/wangke/OFFICE/workspace` 下运行（`.env` 与 SA 凭据在那儿） |
 | `Invalid kernel binary format version (expected 130, found 141)` | `gen_snapshot` 与 patched SDK 的 Dart 版本不配；`scripts/ci/setup-flutter-oh.sh` 已把 `ohos-arm64-release/linux-x64.zip` 指向 CPF 的 Dart 3.14.0 工件，干净环境重跑该脚本即可 |
 | `dartaotruntime: Syntax error: Unterminated quoted string` | `bin/cache/dart-sdk-ohos/bin/dartaotruntime` 是 macOS Mach-O；要从 `bin/cache/dart-sdk/` 拷 Linux 版覆盖（同理 `frontend_server_aot.dart.snapshot`） |
 | `dart:async is not available on this platform` / `Type 'Color' not found` | release 构建缺 `flutter_patched_sdk_product`；下载 URL **不带 `common/` 这一层** |

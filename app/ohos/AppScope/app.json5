@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "com.dsh.dshchat",
     "vendor": "dsh",
-    "versionCode": 43,
-    "versionName": "1.0.42",
+    "versionCode": 45,
+    "versionName": "1.0.44",
     "icon": "$media:app_icon",
     "label": "$string:app_name"
   }
