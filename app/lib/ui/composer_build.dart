@@ -119,6 +119,7 @@ extension _ComposerBuild on ComposerState {
             onSend: _send,
             onStop: widget.onCancel,
             answering: widget.answering,
+            streaming: widget.streaming,
             gateway: widget.gateway,
             sessionId: widget.sessionId,
             onPickModel: widget.onPickModel,

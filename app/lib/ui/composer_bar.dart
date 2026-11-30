@@ -27,6 +27,7 @@ class _ComposerBar extends StatefulWidget {
     required this.onSend,
     required this.onStop,
     required this.answering,
+    required this.streaming,
     this.gateway,
     this.sessionId,
     this.modelLabel,
@@ -60,6 +61,10 @@ class _ComposerBar extends StatefulWidget {
 
   /// 挂着单题提问：hint 说明这段文字会作为答案提交。
   final bool answering;
+
+  /// 是否有回合在跑：决定 hint 是否写「生成中 · 可直接插话」。
+  /// （不能再拿 onStop 是否为空判断——onStop 是常驻回调，空闲时也非空。）
+  final bool streaming;
   final VoidCallback onSend;
   final VoidCallback? onStop;
 
@@ -196,7 +201,7 @@ class _ComposerBarState extends State<_ComposerBar>
                   ? '未连接到 bridge'
                   : widget.answering
                   ? '直接回答上面的提问…'
-                  : widget.onStop != null
+                  : widget.streaming
                   ? '生成中 · 可直接插话'
                   : '给 DSH 发消息…'),
           hintStyle: DsTypography.inputPlaceholder.copyWith(

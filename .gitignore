@@ -100,3 +100,6 @@ app/ohos/package-lock.json
 app/ohos/signing/
 app/ohos/entry/signing/
 artifacts/*.app
+
+# 应用市场审核往来材料（含平台侧录屏与官方附件，来源为第三方，不入库）
+审核报告/
