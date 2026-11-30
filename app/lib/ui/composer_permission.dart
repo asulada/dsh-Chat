@@ -85,6 +85,14 @@ extension _ComposerPermission on ComposerState {
     }
     final img = await pickComposerImage(picked, resolved.mediaType!);
     if (img == null || !mounted) return;
+    // 同一张图再加一次直接忽略（真机反馈 2026-11-30：「能重复添加相同文件」）：
+    // 相册里连点两下就是两张一模一样的图，发出去既浪费额度和上下文，界面上
+    // 也分不清哪张是哪张。按字节内容判重，见 sameComposerImage。
+    if (_pendingImages.any((e) => sameComposerImage(e, img))) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('这张图片已经在待发送列表里了')));
+      return;
+    }
     if (_pendingImages.length >= ComposerState._maxImages) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('一条消息最多带 ${ComposerState._maxImages} 张图片')),

@@ -18,6 +18,18 @@ typedef ComposerDraftImage = ({
   String base64,
 });
 
+/// 两张待发送图片是不是同一张：**按字节内容判**（base64 是同一份字节的确定性
+/// 编码），不看文件名和路径——同一张图从相册、从微信转存各选一次，名字/路径
+/// 不同但发出去是同一张，就算重复。
+///
+/// 先比长度再比内容：单张可达 8MiB（base64 约 11MB 字符），长度不等直接否掉，
+/// 大部分情况连逐字符比较都不用做。
+bool sameComposerImage(ComposerDraftImage a, ComposerDraftImage b) {
+  if (identical(a.base64, b.base64)) return true;
+  if (a.base64.length != b.base64.length) return false;
+  return a.base64 == b.base64;
+}
+
 /// 单个会话的输入草稿：输入文字 + 待发送图片。
 /// 草稿是可变对象（chat-demo 的 Draft 直接 mutate，切会话时整体覆盖）。
 class ComposerDraft {

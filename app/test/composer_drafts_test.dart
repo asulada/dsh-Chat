@@ -81,4 +81,41 @@ void main() {
       expect(composerDrafts.draftOf('s1').isEmpty, isTrue);
     });
   });
+
+  // 2026-11-30 去重口径（真机反馈「能重复添加相同文件」）：按字节内容判，
+  // 不看文件名与路径——同一张图从相册、从微信转存各选一次也算重复。
+  group('sameComposerImage 按字节内容判重', () {
+    ComposerDraftImage img(String path, String name, String bytes) =>
+        (path: path, name: name, mediaType: 'image/png', base64: bytes);
+
+    test('同一份字节、不同文件名/路径也算同一张', () {
+      expect(
+        sameComposerImage(
+          img('/a/x.png', 'x.png', 'AAAA'),
+          img('/b/copied.png', 'copied.png', 'AAAA'),
+        ),
+        isTrue,
+      );
+    });
+
+    test('字节不同就是两张（哪怕同名）', () {
+      expect(
+        sameComposerImage(
+          img('/a/x.png', 'x.png', 'AAAA'),
+          img('/a/x.png', 'x.png', 'AAAB'),
+        ),
+        isFalse,
+      );
+    });
+
+    test('长度不同直接否，不去逐字符比', () {
+      expect(
+        sameComposerImage(
+          img('/a/x.png', 'x.png', 'AAAA'),
+          img('/a/y.png', 'y.png', 'AAAAAA'),
+        ),
+        isFalse,
+      );
+    });
+  });
 }

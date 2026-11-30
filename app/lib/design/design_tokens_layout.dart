@@ -125,12 +125,21 @@ class DsSpacing {
   /// 两个圆按钮中心间距（官方 (931-878)/3 ≈ 17.7dp → 按钮间空隙约 10dp）。
   static const composerButtonGap = 6.0;
 
-  /// 待发送图片 chip 的宽度上限（真机反馈 2026-11-17）。
-  /// 输入条内容宽 = 360dp 屏 - 2×screenPad(22) - 2×composerPadH(10) = 296dp；
-  /// 同一行还有权限 chip(≈80)、加图/文件夹两钮(48)、按钮间距(17)、发送钮(24)，
-  /// 合计约 169dp，余 127dp；文件名 chip 封顶 128dp 保证右侧按钮永远不被挤出。
-  /// Android 侧原先没有上限（长文件名会把 Spacer 与发送钮顶出 Row ⇒ 发不出去）。
-  static const composerImageChipMaxWidth = 128.0;
+  /// 待发送图片缩略图的边长（真机反馈 2026-11-30：「上传图片在输入区的上方
+  /// 不能预览」——原来那行是文件名 chip，只看得见名字、看不见图）。
+  /// 待发图片条独占输入条上方整行：360dp 屏内容宽 = 360 − 2×composerMargin(12)
+  /// = 336dp，56 + tabChipGap(8) 一张 → 一行放得下 5 张，第 6 张起横滑。
+  static const composerImageThumb = 56.0;
+
+  /// 待发送图片缩略图圆角（8dp 与消息里代码块同量级，缩略图和历史图片看起来
+  /// 像同一套裁切）。
+  static const composerImageThumbRadius = 8.0;
+
+  /// 缩略图右上角删除键直径。
+  static const composerImageRemoveSize = 20.0;
+
+  /// 删除键的命中区边长：缩略图只有 56dp，20dp 的叉直接点不好点，四周补到 32dp。
+  static const composerImageRemoveHit = 32.0;
 
   /// 输入条上的模型 chip 最大宽度（dsh-go 输入条那枚 `V4.1 Flash` 胶囊）。
   /// 手机 360dp 宽度下，权限 chip + 模型 chip + 两个圆钮 + 环形 + 发送键刚好挤满，
