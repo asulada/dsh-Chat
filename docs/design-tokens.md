@@ -343,7 +343,7 @@ ioCard/轮尾行/思考行全部复用既有语义色（mdCodeBlockBg/borderL1/b
 | 正文与顶栏之间的呼吸位 | `DsSpacing.chatBodyTopGap` | 8 | 本仓独有：dsh-go 顶栏浮在内容上、靠渐隐过渡；我们是分槽布局，留 8 才能让首行不贴死胶囊 |
 | 底部渐隐带高度（羽化） | `DsSpacing.chatVeilFeather` | 14 | dsh-go `BackdropVeil.feather` |
 | 列表底部留白（末尾 spacer，与 anchor 同值） | `DsSpacing.chatListOverlap` + `DsSpacing.chatVeilFeather` | 20 | dsh-go `chat_list.dart` 末尾 `SliverToBoxAdapter(SizedBox(height: bottomPad))`，其 bottomPad 同时喂给 anchor |
-| 输入条底部安全区余量 | `DsSpacing.chatComposerBottomPad` | 8 | dsh-go composer 槽 SafeArea minimum |
+| 输入条底部安全区余量 | `DsSpacing.chatComposerBottomPad` | 2 | composer 槽 SafeArea minimum；2026-11-30 由 8 收到 2，让底部免责声明贴住屏幕下沿，把空白让给会话列表 |
 | 顶栏状态点直径 | `DsSpacing.chatStatusDot` | 6 | dsh-go `chat_header.dart` `_dot` |
 | 状态点与文字间距 | `DsSpacing.chatStatusDotGap` | 5 | dsh-go `_dotGap` |
 | 顶栏状态行高 | `DsSpacing.chatStatusRowHeight` | 20 | 本工程自定（官方单行顶栏 44 + 状态行） |
@@ -379,7 +379,7 @@ ioCard/轮尾行/思考行全部复用既有语义色（mdCodeBlockBg/borderL1/b
 | `chatVeilFeather` | 14 | 渐隐羽化高 |
 | `chatListBottomPad` | 20 | = overlap + feather |
 | `chatListTopPad` | 8 | 列表顶部留白 |
-| `chatComposerBottomPad` | 8 | composer 底部最小安全区 |
+| `chatComposerBottomPad` | 2 | composer 底部最小安全区（2026-11-30 由 8 收到 2，免责声明贴底） |
 | `chatGapNewTurn` | 24 | 新轮首行 |
 | `chatGapSameTurn` | 8 | 同轮消息 |
 | `chatGapProcess` | 0 | 过程组贴同轮消息 |

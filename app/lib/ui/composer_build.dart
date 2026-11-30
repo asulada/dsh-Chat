@@ -128,12 +128,13 @@ extension _ComposerBuild on ComposerState {
           ),
           const SizedBox(height: DsSpacing.composerHintGap),
           // 免责声明：流式思考中不显示（思考块已在消息流里滚动展示）。
+          // 提示行是输入条区最后一行，紧贴安全区上沿（不再额外留底部空白），
+          // 把省下的高度让给会话列表的可视空间。
           if (!widget.streaming)
             Text(
               '回答由 AI 生成，仅供参考',
               style: DsTypography.caption.copyWith(color: c.inputHintText),
             ),
-          const SizedBox(height: 10),
         ],
       ),
     );

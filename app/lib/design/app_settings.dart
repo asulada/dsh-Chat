@@ -297,6 +297,24 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
     _save();
   }
+
+  /// 恢复出厂偏好（清除本地数据时用）。
+  ///
+  /// [load] 在键缺失时只会保留当前内存值，所以「清数据」必须显式复位，
+  /// 否则清完后主题/字号还停在旧值。
+  Future<void> reset() async {
+    _themeMode = AppThemeMode.system;
+    _fontScale = 1.0;
+    _fontFollowsSystem = false;
+    _busySendMode = BusySendMode.queue;
+    _diagLog = true;
+    _workStepsDetail = WorkStepsDetail.detailed;
+    _collapseTiming = CollapseTiming.completion;
+    _foldedReplies = FoldedReplies.all;
+    _codeWorkView = false;
+    notifyListeners();
+    await _save();
+  }
 }
 
 /// 全局单例（与 DshCredentials 的静态风格一致）：必须位于 MaterialApp 之上，

@@ -499,7 +499,10 @@ class DsSpacing {
   static const chatVeilFeather = 14.0;
 
   /// 输入条底部的安全区余量（键盘弹起时贴着键盘上沿）。
-  static const chatComposerBottomPad = 8.0;
+  ///
+  /// 2026-11-30 从 8 收到 2：底部免责声明要尽量贴住屏幕下沿，
+  /// 多余的空白全部让给会话列表的可视空间（见 docs/design-tokens.md §4.12）。
+  static const chatComposerBottomPad = 2.0;
 
   /// 顶栏状态点直径。
   static const chatStatusDot = 6.0;

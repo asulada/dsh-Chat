@@ -15,11 +15,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../design/tokens.dart';
+import 'ai_origin_mark.dart';
 import 'legal_docs.dart';
 import 'legal_page.dart';
 import 'window_class.dart';
 
-const String _kConsentKey = 'legal_consent_version';
+/// 同意标记的存储键（与 legal_data_control.dart 的撤回逻辑共用一份）。
+const String _kConsentKey = kConsentPrefKey;
 
 class ConsentGate extends StatefulWidget {
   const ConsentGate({super.key, required this.builder});
@@ -152,13 +154,25 @@ class _ConsentScreen extends StatelessWidget {
                   ),
                   _Bullet(
                     colors: c,
+                    icon: Icons.phonelink_lock_outlined,
+                    text: '仅在你使用对应功能时申请权限：网络、通知、'
+                        '语音输入（Android / iOS）、图片选择与应用内更新（Android）。',
+                  ),
+                  _Bullet(
+                    colors: c,
                     icon: Icons.smart_toy_outlined,
-                    text: 'AI 回复由你自备的服务端生成，应用以「AI」角标作显式标识。',
+                    text: 'AI 回复由你自备的服务端生成，应用以「AI」角标作显式标识；'
+                        '等待或无输出时会提示「$kAiGeneratedNotice」。',
                   ),
                   _Bullet(
                     colors: c,
                     icon: Icons.gavel_outlined,
                     text: '请勿将本应用用于生成、传播违法违规内容。',
+                  ),
+                  _Bullet(
+                    colors: c,
+                    icon: Icons.delete_outline,
+                    text: '你可以随时在「设置 → 帮助与合规」撤回同意并清除全部本地数据。',
                   ),
                   const SizedBox(height: 20),
                   Row(

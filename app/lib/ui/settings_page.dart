@@ -27,12 +27,14 @@ import '../bridge/platform.dart';
 import '../bridge/release_check.dart';
 import '../design/app_settings.dart';
 import '../design/tokens.dart';
+import 'legal_data_control.dart';
 import 'legal_docs.dart';
 import 'legal_page.dart';
 import 'window_class.dart';
 import 'notify_prefs.dart';
 
 part 'settings_sections.dart';
+part 'settings_legal.dart';
 part 'settings_widgets.dart';
 part 'settings_update.dart';
 part 'settings_notify.dart';

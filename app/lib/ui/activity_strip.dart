@@ -16,6 +16,7 @@ import 'package:material_ui/material_ui.dart';
 import '../bridge/history_page.dart';
 import '../bridge/tool_call.dart';
 import '../design/tokens.dart';
+import 'ai_origin_mark.dart';
 import 'chat_header_chips.dart';
 import 'tool_present.dart';
 import 'tool_titles.dart';
@@ -77,6 +78,15 @@ class LiveActivity {
 
   /// 这一步的墙钟起点（epoch ms）；缺时间就不显示秒表，绝不假造。
   final int? since;
+
+  /// 空闲态：没有可展示的细节（思考无输出、命令无结果、等待中）。
+  ///
+  /// 这种时刻条上只剩「思考中」这类状态词，屏幕内容其实全部来自 AI，
+  /// 所以额外挂一句「内容由AI生成，请注意甄别使用」。
+  bool get isIdle {
+    final d = detail;
+    return d == null || d.trim().isEmpty;
+  }
 
   /// 已用时文案：`m:ss`（超过一小时给 `h:mm:ss`）。[now] 由调用方给，
   /// 纯函数便于单测。
@@ -221,6 +231,15 @@ class _ActivityStripState extends State<ActivityStrip> {
                   if (hasDetail)
                     TextSpan(
                       text: '  $detail',
+                      style: DsTypography.codeBlockLabel.copyWith(
+                        color: c.labelTertiary,
+                      ),
+                    ),
+                  // 空闲时刻（思考无输出 / 命令无结果 / 等待中）：条上只有
+                  // 状态词，补一句 AI 免责提示，提醒内容来自 AI。
+                  if (a.isIdle)
+                    TextSpan(
+                      text: '  $kAiGeneratedNotice',
                       style: DsTypography.codeBlockLabel.copyWith(
                         color: c.labelTertiary,
                       ),

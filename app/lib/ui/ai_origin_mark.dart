@@ -15,6 +15,11 @@ import '../design/tokens.dart';
 /// 用户协议里承诺的标识文案；Tooltip 与读屏共用一份，避免两处漂移。
 const String kAiOriginTooltip = '内容由人工智能生成，请注意核实';
 
+/// 等待/空闲态的提示文案（会话页「活动」条在思考无输出、命令无结果、
+/// 等待中的空档展示）。用词比角标 Tooltip 更直接：提醒用户此刻屏幕上的
+/// 内容来自 AI，请注意甄别使用。
+const String kAiGeneratedNotice = '内容由AI生成，请注意甄别使用';
+
 class AiOriginMark extends StatelessWidget {
   const AiOriginMark({super.key, required this.colors});
 

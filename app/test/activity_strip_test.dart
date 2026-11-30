@@ -2,6 +2,7 @@
 import 'package:dshchat/bridge/history_page.dart';
 import 'package:dshchat/bridge/tool_call.dart';
 import 'package:dshchat/ui/activity_strip.dart';
+import 'package:dshchat/ui/ai_origin_mark.dart';
 import 'package:dshchat/ui/tool_present.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -75,8 +76,7 @@ void main() {
     });
   });
 
-  group('LiveActivity.elapsedLabel', () {
-    const a = LiveActivity(
+  group('LiveActivity.elapsedLabel', () {    const a = LiveActivity(
       kind: ToolActivityKind.thinking,
       label: 'x',
       detail: null,
@@ -105,5 +105,41 @@ void main() {
     test('时钟倒退不显示负值', () {
       expect(a.elapsedLabel(9000), isNull);
     });
+  });
+
+  group('LiveActivity.isIdle', () {
+    test('没有细节时是空闲态（思考无输出 / 命令无结果 / 等待中）', () {
+      const idle = LiveActivity(
+        kind: ToolActivityKind.thinking,
+        label: '思考中',
+        detail: null,
+        since: 10000,
+      );
+      expect(idle.isIdle, isTrue);
+    });
+
+    test('细节是空白串也算空闲', () {
+      const idle = LiveActivity(
+        kind: ToolActivityKind.thinking,
+        label: '思考中',
+        detail: '   ',
+        since: 10000,
+      );
+      expect(idle.isIdle, isTrue);
+    });
+
+    test('有细节时不是空闲', () {
+      const busy = LiveActivity(
+        kind: ToolActivityKind.commands,
+        label: '运行命令',
+        detail: 'ls -al',
+        since: 10000,
+      );
+      expect(busy.isIdle, isFalse);
+    });
+  });
+
+  test('空闲提示文案是用户指定的那句', () {
+    expect(kAiGeneratedNotice, '内容由AI生成，请注意甄别使用');
   });
 }

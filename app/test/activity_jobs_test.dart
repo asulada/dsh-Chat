@@ -1,6 +1,7 @@
 // 活动条承载后台任务绿色胶囊（2026-11-28 用户要求）。
 import 'package:dshchat/design/tokens.dart';
 import 'package:dshchat/ui/activity_strip.dart';
+import 'package:dshchat/ui/ai_origin_mark.dart';
 import 'package:dshchat/ui/tool_present.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -57,5 +58,23 @@ void main() {
       tester.getSize(find.byType(ActivityStrip)).height,
       0,
     );
+  });
+
+  testWidgets('空闲时刻活动条提示内容由AI生成', (tester) async {
+    await _pump(tester, activity: _a);
+    expect(find.textContaining(kAiGeneratedNotice), findsOneWidget);
+  });
+
+  testWidgets('有细节时不显示空闲提示', (tester) async {
+    await _pump(
+      tester,
+      activity: const LiveActivity(
+        kind: ToolActivityKind.commands,
+        label: '运行命令',
+        detail: 'ls -al',
+        since: null,
+      ),
+    );
+    expect(find.textContaining(kAiGeneratedNotice), findsNothing);
   });
 }
