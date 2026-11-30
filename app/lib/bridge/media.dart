@@ -30,7 +30,8 @@ library;
 List<String> markdownImageTargets(String text) {
   final targets = <String>[];
   for (final match in _markdownImagePattern.allMatches(text)) {
-    final target = match.group(1)?.trim();
+    // 尖括号写法落在 group(1)，裸写法落在 group(2)。
+    final target = (match.group(1) ?? match.group(2))?.trim();
     if (target == null || target.isEmpty) continue;
     targets.add(target);
   }
@@ -38,7 +39,8 @@ List<String> markdownImageTargets(String text) {
 }
 
 final RegExp _markdownImagePattern = RegExp(
-  r'!\[[^\]]*\]\(\s*<?([^)\s>]+)>?\s*\)',
+  // 两种写法都要认：`![](D:\a b\x.png)`（尖括号里允许空格）与 `![](D:/a/x.png)`。
+  r'!\[[^\]]*\]\(\s*(?:<([^>]*)>|([^)\s]+))',
 );
 
 /// 路径比较口径：统一正斜杠（Windows 的 `D:\a` 与 wire 里的 `D:/a` 是同一路径）。
