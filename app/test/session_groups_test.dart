@@ -1,6 +1,7 @@
-/// 会话抽屉分组测试 —— 真机反馈 2026-11-16：**先按时间（今天/昨天/更早）
-/// 分桶、桶内按工作区聚合，超过 2 天收进可折叠「更早」**。
-/// 分组口径（原 ArkTS 版的同语义用例已随 harmony/ 移除，2026-11-27）。
+/// 会话抽屉分组测试 —— 用户口径 2026-12-01：**按会话所属授权根的名字分组**
+/// （根名取 `/api/v1/roots` 的 `label`），组内按时间倒序；不再有时间分桶。
+/// 根名未知（老桥 / 还没拉到根列表 / rootId 为空）时退回工作区名，
+/// 保证分组永远有标题、也不会把不同工作区混进同一节。
 library;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -8,131 +9,122 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:dshchat/bridge/models.dart';
 import 'package:dshchat/ui/session_groups.dart';
 
-/// 固定基准时间，避免「今天」漂移。
-final DateTime now = DateTime(2026, 11, 16, 12, 0);
-
-/// 距 [now] [daysAgo] 天、当日 [hour] 点的毫秒时间戳。
-int ms(int daysAgo, int hour) =>
-    DateTime(2026, 11, 16 - daysAgo, hour).millisecondsSinceEpoch;
-
-DshSession s(String id, int updatedAt, {String? ws}) {
+/// 会话夹具：[rootId] 默认为 r1，[ws] 为工作区名。
+DshSession s(
+  String id,
+  int updatedAt, {
+  String ws = '',
+  String rootId = 'r1',
+}) {
   final j = <String, dynamic>{
     'id': id,
-    'rootId': 'r',
+    'rootId': rootId,
     'updatedAt': updatedAt,
     'running': false,
     'blank': false,
     'title': '标题 $id',
-    'workspaceTitle': ?ws,
+    if (ws.isNotEmpty) 'workspaceTitle': ws,
   };
   return DshSession.fromJson(j);
 }
 
+/// 根名表：r1 = host-Chat，r2 = 另一个根。
+const Map<String, String> labels = {'r1': 'host-Chat', 'r2': 'notes'};
+
 void main() {
-  group('dayBucketOf', () {
-    test('今天 / 昨天 / 更早', () {
-      expect(dayBucketOf(ms(0, 9), now), 0);
-      expect(dayBucketOf(ms(0, 0), now), 0);
-      expect(dayBucketOf(ms(1, 23), now), 1);
-      expect(dayBucketOf(ms(2, 0), now), 2);
-      expect(dayBucketOf(ms(30, 8), now), 2);
-    });
-
-    test('边界与非法值', () {
-      expect(dayBucketOf(0, now), 2);
-      expect(dayBucketOf(-5, now), 2);
-    });
-  });
-
-  group('workspaceLabelOf', () {
-    test('空标题兜底「未分组」', () {
-      expect(workspaceLabelOf(s('a', ms(0, 9))), '未分组');
-      expect(workspaceLabelOf(s('a', ms(0, 9), ws: '')), '未分组');
-      expect(workspaceLabelOf(s('a', ms(0, 9), ws: '手机会话')), '手机会话');
-    });
-  });
-
-  group('groupSessionsByTime', () {
-    test('分组顺序固定：今天 → 昨天 → 更早；空桶不产出', () {
-      final groups = groupSessionsByTime([
-        s('old', ms(3, 8), ws: 'ws-a'),
-        s('y', ms(1, 9), ws: 'ws-a'),
-        s('t2', ms(0, 11), ws: 'ws-b'),
-        s('t1', ms(0, 9), ws: 'ws-a'),
-      ], now: now);
-      expect(groups.map((g) => g.key).toList(), ['today', 'yesterday', 'earlier']);
-      expect(groups.map((g) => g.label).toList(), ['今天', '昨天', '更早']);
-    });
-
-    test('只有今天时不出昨天/更早组', () {
-      final groups = groupSessionsByTime([s('t1', ms(0, 9))], now: now);
-      expect(groups.length, 1);
-      expect(groups[0].key, 'today');
-    });
-
-    test('桶内时间倒序（最新在前）', () {
-      final groups = groupSessionsByTime([
-        s('t1', ms(0, 9), ws: 'w'),
-        s('t2', ms(0, 11), ws: 'w'),
-        s('t3', ms(0, 10), ws: 'w'),
-      ], now: now);
-      expect(groups[0].rows.map((r) => r.session.id).toList(), ['t2', 't3', 't1']);
-    });
-
-    test('桶内按工作区聚簇：时间只决定小节顺序，旧会话并回同工作区小节尾部', () {
-      // 时间序 a1(11) > b1(10) > a2(9) > a3(8)；a2/a3 虽比 b1 旧，
-      // 也要并回 ws-a 小节尾部（小节顺序由各工作区最新会话的时间决定）。
-      final groups = groupSessionsByTime([
-        s('a1', ms(0, 11), ws: 'ws-a'),
-        s('b1', ms(0, 10), ws: 'ws-b'),
-        s('a2', ms(0, 9), ws: 'ws-a'),
-        s('a3', ms(0, 8), ws: 'ws-a'),
-      ], now: now);
-      expect(groups[0].rows.map((r) => r.sectionLabel).toList(), ['ws-a', null, null, 'ws-b']);
-      expect(groups[0].rows.map((r) => r.session.id).toList(), ['a1', 'a2', 'a3', 'b1']);
-    });
-
-    test('无工作区的会话落「未分组」小节', () {
-      final groups = groupSessionsByTime([
-        s('x', ms(0, 10)),
-        s('y', ms(0, 9), ws: 'w'),
-      ], now: now);
-      expect(groups[0].rows.map((r) => r.sectionLabel).toList(), ['未分组', 'w']);
-    });
-
-    test('同一时刻按工作区名升序（二次键）', () {
-      final t = ms(0, 10);
-      final groups = groupSessionsByTime([
-        s('z', t, ws: 'ws-z'),
-        s('a', t, ws: 'ws-a'),
-      ], now: now);
-      expect(groups[0].rows.map((r) => r.session.id).toList(), ['a', 'z']);
-    });
-
-    test('「更早」组 collapsible 且计数正确；今天/昨天不可折叠', () {
-      final groups = groupSessionsByTime([
-        s('o1', ms(2, 8)),
-        s('o2', ms(3, 8)),
-        s('t', ms(0, 9)),
-      ], now: now);
-      expect(groups[0].collapsible, isFalse);
-      expect(groups[1].collapsible, isTrue);
-      expect(groups[1].count, 2);
-    });
-  });
-
-  group('visibleRowsOf', () {
-    test('「更早」收起时 0 行，展开时全量', () {
-      final g = SessionGroup(
-        key: 'earlier',
-        label: '更早',
-        rows: [SessionRow(s('o', ms(2, 8), ws: 'w'), 'w')],
-        collapsible: true,
+  group('sessionGroupKeyOf', () {
+    test('rootId 能查到根名时按 rootId 分（同一根下不同工作区并成一节）', () {
+      expect(
+        sessionGroupKeyOf(s('a', 1, ws: 'ws-a'), labels),
+        'r1',
       );
-      expect(visibleRowsOf(g, false), isEmpty);
-      expect(visibleRowsOf(g, true).length, 1);
-      final normal = SessionGroup(key: 'today', label: '今天', rows: g.rows, collapsible: false);
-      expect(visibleRowsOf(normal, false).length, 1);
+      expect(
+        sessionGroupKeyOf(s('b', 1, ws: 'ws-b'), labels),
+        'r1',
+      );
+    });
+
+    test('根名未知时退回工作区名；都没有则空串（未分组）', () {
+      expect(sessionGroupKeyOf(s('a', 1, ws: 'ws-a'), const {}), 'ws-a');
+      expect(sessionGroupKeyOf(s('a', 1, ws: 'ws-a', rootId: ''), labels), 'ws-a');
+      expect(sessionGroupKeyOf(s('a', 1), const {}), '');
+    });
+  });
+
+  group('sessionGroupLabelOf', () {
+    test('根名优先，空串兜底「未分组」，工作区名原样', () {
+      expect(sessionGroupLabelOf('r1', labels), 'host-Chat');
+      expect(sessionGroupLabelOf('', labels), '未分组');
+      expect(sessionGroupLabelOf('ws-a', labels), 'ws-a');
+      expect(sessionGroupLabelOf('r9', labels), 'r9');
+    });
+  });
+
+  group('groupSessionsByRoot', () {
+    test('一个根一节，标题用根名', () {
+      final groups = groupSessionsByRoot([
+        s('a', 10, rootId: 'r1'),
+        s('b', 20, rootId: 'r2'),
+      ], rootLabels: labels);
+      expect(groups.map((g) => g.key).toList(), ['r2', 'r1']);
+      expect(groups.map((g) => g.label).toList(), ['notes', 'host-Chat']);
+      expect(groups.map((g) => g.count).toList(), [1, 1]);
+    });
+
+    test('同一根下不同工作区的会话并成一节', () {
+      final groups = groupSessionsByRoot([
+        s('a', 10, ws: 'ws-a'),
+        s('b', 20, ws: 'ws-b'),
+      ], rootLabels: labels);
+      expect(groups.length, 1);
+      expect(groups.single.key, 'r1');
+      expect(groups.single.rows.map((r) => r.session.id).toList(), ['b', 'a']);
+    });
+
+    test('组按组内最新会话时间倒序；组内也按时间倒序', () {
+      final groups = groupSessionsByRoot([
+        s('old-r1', 10, rootId: 'r1'),
+        s('new-r2', 90, rootId: 'r2'),
+        s('mid-r1', 50, rootId: 'r1'),
+      ], rootLabels: labels);
+      expect(groups.map((g) => g.key).toList(), ['r2', 'r1']);
+      expect(
+        groups[1].rows.map((r) => r.session.id).toList(),
+        ['mid-r1', 'old-r1'],
+      );
+    });
+
+    test('同一时刻按标题升序（二次键，保证稳定）', () {
+      const t = 1000;
+      final groups = groupSessionsByRoot([
+        s('z', t, rootId: 'r1'),
+        s('a', t, rootId: 'r1'),
+      ], rootLabels: labels);
+      // 标题是「标题 z」「标题 a」，升序 → a 在前。
+      expect(groups.single.rows.map((r) => r.session.id).toList(), ['a', 'z']);
+    });
+
+    test('根名未知时退回工作区名分组（老桥 / 根列表没拉到）', () {
+      final groups = groupSessionsByRoot([
+        s('a', 10, ws: 'ws-a'),
+        s('b', 20, ws: 'ws-b'),
+        s('c', 30, ws: 'ws-a'),
+      ]);
+      expect(groups.map((g) => g.label).toList(), ['ws-b', 'ws-a']);
+      expect(groups[1].rows.map((r) => r.session.id).toList(), ['c', 'a']);
+    });
+
+    test('无根无工作区的会话落「未分组」', () {
+      final groups = groupSessionsByRoot([
+        s('x', 10, rootId: ''),
+        s('y', 20, ws: 'w', rootId: ''),
+      ]);
+      expect(groups.map((g) => g.label).toList(), ['w', '未分组']);
+      expect(groups[1].key, '');
+    });
+
+    test('空输入 → 空列表', () {
+      expect(groupSessionsByRoot(const []), isEmpty);
     });
   });
 }

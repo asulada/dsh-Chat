@@ -44,10 +44,11 @@ class DrawerFilterBar extends StatelessWidget {
   final int pendingCount;
   final int unreadCount;
 
-  /// 「全部对话」那一行当前的文字（选了某个工作区时换成它的名字）。
+  /// 「全部对话」那一行当前的文字（选了某个分组时换成它的名字——
+  /// 2026-12-01 起分组 = 授权根）。
   final String scopeLabel;
 
-  /// 点「全部对话」→ 选范围（全部工作区 / 某一个）。
+  /// 点「全部对话」→ 选范围（全部对话 / 某一个分组）。
   final VoidCallback onScopeTap;
 
   int _countOf(DrawerFilter f) => switch (f) {
@@ -68,7 +69,7 @@ class DrawerFilterBar extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        // 范围行：文字 + 下拉箭头（点开选工作区）。
+        // 范围行：文字 + 下拉箭头（点开选分组）。
         SizedBox(
           height: DsSpacing.drawerScopeRowHeight,
           child: InkWell(

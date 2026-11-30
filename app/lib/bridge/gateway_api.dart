@@ -221,7 +221,8 @@ extension GatewayApi on GatewayClient {
     return sid;
   }
 
-  /// 在授权根指定目录建会话（新建会话可选工作目录，2026-11-15 反馈）。
+  /// 在授权根指定目录建会话（2026-11-15 反馈引入；2026-12-01 起工作目录
+  /// **必选**，这是新会话唯一的建会话通道）。
   /// session-create 带 rootId+cwd（ws-sessions.ts:48 handleSessionCreate，
   /// 语义与 REST POST /chat/sessions 的 [rootId,path] 一致）：[rootId] 空 =
   /// 首个授权根；[cwd] 是根内相对路径（WirePath），'' = 会话目录就是根。
@@ -835,7 +836,8 @@ extension GatewayApi on GatewayClient {
   /// 工作区改名：优先 WS `workspace-update` 帧（{workspaceId,name}），
   /// 帧失败/老桥不认回退 REST PATCH（REST 字段是 `title`，帧字段是 `name`）。
   ///
-  /// 改名失败不阻断业务流程（调用方只在「手机会话」标题上用它）。
+  /// 改名失败不阻断业务流程（失败只打日志）。2026-12-01 起 app 内不再自动
+  /// 建「手机会话」工作区，本方法暂无业务调用方（只留协议面 + 测试覆盖）。
   Future<void> renameWorkspace(String workspaceId, String name) async {
     if (hasFrame('workspace-update')) {
       try {

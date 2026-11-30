@@ -1,4 +1,4 @@
-/// 会话抽屉组织能力里可复用的行/标题组件：置顶与归档分组标题、日期分组头、
+/// 会话抽屉组织能力里可复用的行/标题组件：置顶 / 授权根 / 归档的分组标题、
 /// 带未读点与多选勾选的会话行、多选底部操作条。
 ///
 /// 与 drawer_org.dart 拆开是为了守住宪法 §7 的 500 行上限；这里只有绘制，
@@ -9,10 +9,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../bridge/models.dart';
 import '../design/tokens.dart';
-import 'session_groups.dart';
 import 'sessions_drawer_item.dart';
 
-/// 抽屉里的分组标题（「置顶」「已归档」）：左标题 + 右条数，可带小图标。
+/// 抽屉里的分组标题（「置顶」/ 授权根名 /「已归档」）：左标题 + 右条数，
+/// 可带小图标。
 class DrawerOrgHeader extends StatelessWidget {
   const DrawerOrgHeader({
     super.key,
@@ -57,55 +57,6 @@ class DrawerOrgHeader extends StatelessWidget {
         ],
       ),
     );
-  }
-}
-
-/// 日期分组标题：「更早」右侧显示「N 条 · 展开/收起」并整行可点切换；
-/// 普通分组保持官方 tune 图标样式（与历史版本逐像素一致）。
-class DrawerGroupHeader extends StatelessWidget {
-  const DrawerGroupHeader({
-    super.key,
-    required this.group,
-    required this.colors,
-    required this.expanded,
-    required this.onToggle,
-  });
-
-  final SessionGroup group;
-  final DsColors colors;
-  final bool expanded;
-  final VoidCallback onToggle;
-
-  @override
-  Widget build(BuildContext context) {
-    final row = Row(
-      children: [
-        Expanded(
-          child: Text(
-            group.label,
-            style: DsTypography.small.copyWith(color: colors.drawerGroupLabel),
-          ),
-        ),
-        if (group.collapsible)
-          Text(
-            '${group.count} 条 · ${expanded ? '收起' : '展开'}',
-            style: DsTypography.caption.copyWith(color: colors.labelTertiary),
-          )
-        else
-          Icon(Icons.tune, size: 16, color: colors.drawerGroupLabel),
-      ],
-    );
-    final padded = Padding(
-      padding: const EdgeInsets.fromLTRB(
-        DsSpacing.drawerGroupPadH,
-        DsSpacing.drawerGroupPadV,
-        DsSpacing.drawerGroupPadH,
-        DsSpacing.drawerGroupGap,
-      ),
-      child: row,
-    );
-    if (!group.collapsible) return padded;
-    return InkWell(onTap: onToggle, child: padded);
   }
 }
 

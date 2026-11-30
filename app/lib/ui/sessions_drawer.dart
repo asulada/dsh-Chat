@@ -59,16 +59,23 @@ class SessionsDrawer extends StatefulWidget {
 class SessionsDrawerState extends State<SessionsDrawer> {
   final _search = TextEditingController();
 
-  /// 「更早」分组展开态（默认收起）。真机反馈 2026-11-16：超过 2 天的
-  /// 会话收起来，点分组标题展开/收起。
-  bool _olderExpanded = false;
-
   /// 状态筛选（全部 / 运行中 / 待确认 / 未读）。「未读」是本地记账：
   /// 非当前会话的回合正常结束/失败时由 ChatState 标未读，打开即清。
   DrawerFilter _filter = DrawerFilter.all;
 
-  /// 工作区范围：null = 全部对话，否则只显示该工作区的会话。
+  /// 分组范围：null = 全部对话，否则只看该分组（键口径见 session_groups
+  /// 的 `sessionGroupKeyOf`：授权根 rootId，老桥退回工作区名）。
   String? _scope;
+
+  /// 范围行显示的文字：全部对话 / 该分组名（根名）。
+  String get _scopeLabel {
+    final key = _scope;
+    if (key == null) return '全部对话';
+    for (final g in widget.state.sessionGroups) {
+      if (g.key == key) return g.label;
+    }
+    return key;
+  }
 
   /// 多选：进入后行首出勾选框，底部操作条换成批量归档。
   bool _selecting = false;
@@ -90,6 +97,9 @@ class SessionsDrawerState extends State<SessionsDrawer> {
     // 置顶集合是内核全局状态：抽屉一出来就拉一次 workspace 清单对齐
     // （失败静默，不影响本地列表；成功后 notifyUi 会触发重建）。
     unawaited(widget.state.refreshPinnedSessions());
+    // 分组标题要用授权根的名字：顺带刷新一次根列表（失败静默，
+    // 分组自动退回工作区名）。
+    unawaited(widget.state.refreshRootLabels());
   }
 
   void _onContentSearch() {
@@ -189,7 +199,7 @@ class SessionsDrawerState extends State<SessionsDrawer> {
                 groups,
                 (s) => state.unreadSessionIds.contains(s.id),
               ),
-              scopeLabel: _scope ?? '全部对话',
+              scopeLabel: _scopeLabel,
               onScopeTap: () => _pickScope(context, c),
             ),
             // 归档会话开关：桥只提供 `sessions{archived:true}`（只列归档，
@@ -253,7 +263,6 @@ class SessionsDrawerState extends State<SessionsDrawer> {
                       query: q,
                       filter: _filter,
                       scope: _scope,
-                      olderExpanded: _olderExpanded,
                       showArchived: state.showArchived,
                       archived: state.archivedSessions,
                       leading: showContent
@@ -266,8 +275,6 @@ class SessionsDrawerState extends State<SessionsDrawer> {
                           : const <Widget>[],
                       selecting: _selecting,
                       selected: _selected,
-                      onToggleOlder: () =>
-                          setState(() => _olderExpanded = !_olderExpanded),
                       onOpen: (s) {
                         widget.onClose();
                         state.openSession(s);
@@ -365,15 +372,19 @@ class SessionsDrawerState extends State<SessionsDrawer> {
       ..showSnackBar(SnackBar(content: Text(text)));
   }
 
-  /// 「全部对话」那一行点开的范围选择：全部 + 各工作区（按会话现存的去重）。
+  /// 「全部对话」那一行点开的范围选择：全部 + 各分组（授权根名；
+  /// 老桥 / 未分组的会话按工作区名）。
   Future<void> _pickScope(BuildContext context, DsColors c) async {
-    final names = <String>{};
+    // key → 显示名（顺序即分组顺序）；'' 未分组不参与筛选。
+    final options = <String, String>{};
     for (final g in widget.state.sessionGroups) {
-      for (final r in g.rows) {
-        final w = r.session.workspaceTitle;
-        if (w != null && w.isNotEmpty) names.add(w);
-      }
+      if (g.key.isEmpty || options.containsKey(g.key)) continue;
+      options[g.key] = g.label;
     }
+    final rows = <(String?, String)>[
+      (null, '全部对话'),
+      for (final e in options.entries) (e.key, e.value),
+    ];
     final picked = await showModalBottomSheet<String?>(
       context: context,
       constraints: modalSheetConstraints(context),
@@ -390,16 +401,16 @@ class SessionsDrawerState extends State<SessionsDrawer> {
                 style: DsTypography.baseStrong.copyWith(color: c.labelPrimary),
               ),
             ),
-            for (final w in [null, ...names])
+            for (final (key, label) in rows)
               ListTile(
                 title: Text(
-                  w ?? '全部对话',
+                  label,
                   style: DsTypography.base.copyWith(color: c.labelPrimary),
                 ),
-                trailing: (w == _scope)
+                trailing: (key == _scope)
                     ? Icon(Icons.check, size: 20, color: c.brand)
                     : null,
-                onTap: () => Navigator.of(sheetContext).pop(w ?? ''),
+                onTap: () => Navigator.of(sheetContext).pop(key ?? ''),
               ),
             const SizedBox(height: 12),
           ],

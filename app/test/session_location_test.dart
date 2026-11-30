@@ -1,4 +1,4 @@
-// 新建会话可选工作目录（2026-11-15 反馈）：
+// 新建会话必须选工作目录（2026-11-15 反馈引入，2026-12-01 改为必选）：
 // 模型解析（DshSession.cwd / DshDirectoryPage）、send() 建会话通道分流、
 // 目录选择 sheet 的候选去重与浏览交互。
 import 'package:dshchat/bridge/gateway.dart'; // GatewayClient / RequestException
@@ -113,17 +113,18 @@ void main() {
       expect(state.sessionId, 'sid-at-dir'); // 预建会话已挂上
     });
 
-    test('未选目录：不走 session-create 目录通道', () async {
+    test('未选目录：拒绝发送并提示先选工作目录', () async {
       final gw = RecordingGateway();
       final state = ChatState(gw);
       expect(state.pendingLocation, isNull);
 
       await state.send('你好');
 
-      expect(
-        gw.requests.where((r) => r.$1 == 'session-create'),
-        isEmpty,
-      ); // 分流没有落到目录通道（走原手机工作区路径，REST 不经 WS 帧）
+      // 2026-12-01 起目录必选：不再有「手机会话」默认落点，
+      // 未选目录直接拒绝，任何帧都不发（也不弹 session-create）。
+      expect(state.lastError, '请先选择工作目录，再发送');
+      expect(gw.requests, isEmpty);
+      expect(state.sessionId, isNull);
     });
 
     test('newChat() 清空待定目录（不沿用上次选择）', () async {
@@ -177,7 +178,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('默认项高亮 + 最近目录去重显示，选中后写回 state', (tester) async {
+    testWidgets('最近目录去重显示，选中后写回 state', (tester) async {
       final gw = GatewayClient(baseUrl: 'http://127.0.0.1:1');
       final state = ChatState(gw);
       state.sessions = [
@@ -188,7 +189,8 @@ void main() {
 
       await openSheet(tester, state: state);
 
-      expect(find.text('手机会话（默认）'), findsOneWidget);
+      // 2026-12-01 起没有「手机会话（默认）」项了：目录必选。
+      expect(find.text('手机会话（默认）'), findsNothing);
       expect(find.text('根目录'), findsOneWidget);
       expect(find.text('work/x'), findsOneWidget); // 去重后只一条
       expect(find.text('/root/work/x'), findsOneWidget); // 绝对路径副标题
@@ -210,7 +212,6 @@ void main() {
 
       expect(find.text('deep/dir'), findsOneWidget);
       expect(find.text('当前选择'), findsOneWidget);
-      expect(find.text('点此恢复默认'), findsOneWidget);
     });
 
     testWidgets('浏览：进入子目录后「在此目录新建会话」回传相对路径', (tester) async {

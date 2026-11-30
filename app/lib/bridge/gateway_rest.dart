@@ -42,7 +42,8 @@ Future<String> gatewayCreateWorkspace(
 }
 
 /// REST PATCH /api/v1/chat/workspaces/{id}（改工作区名，chat.write scope）。
-/// 内核自定的 title 不合意时用来落成「手机会话」。
+/// 原先用于把内核自定的 title 改成「手机会话」（2026-12-01 起该流程已移除，
+/// 只留协议面）。
 Future<void> gatewayRenameWorkspace(
   GatewayClient gateway,
   String workspaceId,

@@ -42,9 +42,9 @@ class EmptyGreeting extends StatelessWidget {
             '嗨！今天想聊些什么？',
             style: DsTypography.greeting.copyWith(color: colors.labelPrimary),
           ),
-          // 工作目录选择（2026-11-15 反馈）：新建会话默认「手机会话」，
-          // 发首条消息前可在此换成授权根下的指定目录。选中后 label 显示
-          // 在 chip 上；会话建好后随 sessionId 定死（本组件只在空态显示）。
+          // 工作目录（2026-12-01 用户口径：**必选**，不再有「手机会话」默认
+          // 落点）：新对话必须在这里选一个目录，选好后首条消息建会话即定死。
+          // 本组件只在空态显示。
           const SizedBox(height: DsSpacing.liGap),
           InkWell(
             onTap: () => showSessionLocationSheet(context, state, colors),
@@ -54,21 +54,21 @@ class EmptyGreeting extends StatelessWidget {
               decoration: BoxDecoration(
                 color: colors.bgLayer1,
                 borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: colors.inputBorder),
+                border: Border.all(
+                  color: loc == null ? colors.brand : colors.inputBorder,
+                ),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
-                    loc == null ? Icons.smartphone : Icons.folder,
-                    size: 15,
-                    color: colors.brand,
-                  ),
+                  Icon(Icons.folder, size: 15, color: colors.brand),
                   const SizedBox(width: 8),
                   Text(
-                    '工作目录：${loc == null ? '手机会话（默认）' : loc.label}',
+                    '工作目录：${loc == null ? '未选择（必选）' : loc.label}',
                     style: DsTypography.small.copyWith(
-                      color: colors.labelPrimary,
+                      color: loc == null
+                          ? colors.labelSecondary
+                          : colors.labelPrimary,
                     ),
                   ),
                   const SizedBox(width: 6),

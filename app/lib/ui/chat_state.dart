@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import '../bridge/device.dart';
 import '../bridge/dlog.dart';
 import '../bridge/gateway.dart';
+import '../bridge/gateway_rest.dart';
 import '../bridge/mobile_frames.dart';
 import '../bridge/models.dart';
 import '../bridge/queue.dart';
@@ -22,7 +23,6 @@ import 'chat_hitl_actions.dart';
 import 'history_snapshot_cache.dart';
 import 'chat_setup_state.dart';
 import 'composer_drafts.dart';
-import 'mobile_workspace.dart';
 import 'quote_preview.dart';
 import 'session_groups.dart';
 import 'streaming_tools.dart';
@@ -119,9 +119,43 @@ class ChatState extends ChangeNotifier with GroupExpandState, ChatSetupState {
     return stripped.isEmpty ? raw : stripped;
   }
 
+  /// 授权根的名字表（`rootId → label`）：`/api/v1/roots` 只下发 label，
+  /// 不下发根的绝对路径。抽屉分组用它当组标题（2026-12-01 用户口径）。
+  /// 老桥没有该接口 / 还没拉到时为空表，分组自动退回工作区名。
+  Map<String, String> rootLabels = const {};
+
+  bool _loadingRootLabels = false;
+
+  /// 拉一次根名表（失败静默：分组退回工作区名，不影响其它功能）。
+  Future<void> refreshRootLabels() async {
+    if (_loadingRootLabels) return;
+    _loadingRootLabels = true;
+    final wasEmpty = rootLabels.isEmpty;
+    try {
+      final roots = await gatewayListRoots(_gateway);
+      final next = <String, String>{
+        for (final r in roots)
+          if (r.id.isNotEmpty) r.id: r.label,
+      };
+      _loadingRootLabels = false;
+      if (next.isEmpty) return;
+      final changed =
+          wasEmpty ||
+          next.length != rootLabels.length ||
+          next.entries.any((e) => rootLabels[e.key] != e.value);
+      if (!changed) return;
+      rootLabels = Map.unmodifiable(next);
+      notifyListeners();
+    } catch (e) {
+      _loadingRootLabels = false;
+      DshLog.w('roots-failed 拉取授权根名字失败：$e');
+    }
+  }
+
   /// 会话分组：实现在 session_groups.dart（顶层纯函数，宪法 500 行拆分）。
-  /// 真机反馈 2026-11-16：时间优先分桶（今天/昨天/更早），超 2 天折叠。
-  List<SessionGroup> get sessionGroups => groupSessionsByTime(sessions);
+  /// 2026-12-01 用户口径：按会话所属**授权根的名字**分组，组内按时间倒序。
+  List<SessionGroup> get sessionGroups =>
+      groupSessionsByRoot(sessions, rootLabels: rootLabels);
 
   @override
   String? sessionId;
@@ -168,9 +202,10 @@ class ChatState extends ChangeNotifier with GroupExpandState, ChatSetupState {
 
   bool get queueSupported => _gateway.hasCapability(queueCapability);
 
-  /// 新建会话的待定工作目录（2026-11-15 反馈）：null = 默认「手机会话」
-  /// 工作区；非空时 send() 首条消息走 session-create{rootId,cwd}，
-  /// 会话建好即清；newChat() 也清（不沿用上次选择）。
+  /// 新建会话的工作目录（2026-12-01 起**必选**，用户口径：不再有默认的
+  /// 「手机会话」落点）：null = 还没选，send() 拒发并提示先选目录；
+  /// 非空时首条消息走 session-create{rootId,cwd}，会话建好即清；
+  /// newChat() 也清（不沿用上次选择）。
   SessionLocation? pendingLocation;
 
   /// 目录 sheet 的写入入口（含通知；别直接赋值）。
@@ -201,8 +236,6 @@ class ChatState extends ChangeNotifier with GroupExpandState, ChatSetupState {
   /// 历史翻页（真机反馈 2026-11-04 第 5 项）：
   /// [historyHasMore] 服务端还有更早事件（history 应答 hasMore）；
   /// [loadingOlder] 翻页请求进行中（按钮转圈/防重复点击）。
-  String? _mobileWorkspaceId; // 本连接内已知的手机工作区（mobile_workspace.dart）
-
   bool historyHasMore = false;
   bool loadingOlder = false;
 
@@ -317,6 +350,9 @@ class ChatState extends ChangeNotifier with GroupExpandState, ChatSetupState {
   Future<void> loadSessions() async {
     try {
       sessions = await _retryTransient(() => _gateway.sessions());
+      // 抽屉按授权根名字分组：根名表没拉到过就顺带拉一次（失败静默，
+      // 分组会自动退回工作区名，不影响列表本身）。
+      if (rootLabels.isEmpty) unawaited(refreshRootLabels());
       // 归档区只控制「看不看得见」：开关开着就跟着刷新，别让归档动作后的
       // 旧条目一直留在抽屉里。
       if (showArchived) {
@@ -564,7 +600,8 @@ class ChatState extends ChangeNotifier with GroupExpandState, ChatSetupState {
     loadingOlder = false;
     historyPageJustLoaded = false;
     historyTruncated = false;
-    // 目录选择随新会话重置回「手机会话」默认（不沿用上次选择）。
+    // 目录选择随新会话清空（不沿用上次选择）：2026-12-01 起目录必选，
+    // 新对话要先在输入区上方点「工作目录」选一个。
     pendingLocation = null;
     // 模型 chip 的文案属于上一个会话：清掉（草稿保留 —— 那是给「接下来这个
     // 新会话」选的配置，newChat 不该把它丢掉）。
@@ -596,6 +633,14 @@ class ChatState extends ChangeNotifier with GroupExpandState, ChatSetupState {
       await _answerSingleQuestion(pendingQuestion, trimmed);
       return;
     }
+    // 2026-12-01 用户口径：新会话**必须**先选工作目录，不再有「手机会话」
+    // 默认落点。正常路径上装配层会先弹目录 sheet（chat_page_composer），
+    // 这里只是兜底：没选就不发，别悄悄建到别的目录去。
+    if (sessionId == null && pendingLocation == null) {
+      lastError = '请先选择工作目录，再发送';
+      notifyListeners();
+      return;
+    }
     // 不再因 streaming 直接拒绝：运行中再发由「繁忙发送模式」决定语义
     // （对照 companion ComposerSendPolicy：queue 排队 / steer 插话）。
     lastError = null;
@@ -619,10 +664,10 @@ class ChatState extends ChangeNotifier with GroupExpandState, ChatSetupState {
     String? viewSessionId = sessionId;
     try {
       DshLog.w('ui send start sid=$sessionId mode=$mode');
-      // 建会话通道：选了目录走 session-create{rootId,cwd}；否则落手机工作区。
-      // 模式（Agent 预设）随 session-create 的 agentPreset 字段下发
-      // （bridge ws-sessions.ts:49-95 支持该字段）。
-      if (sessionId == null && pendingLocation != null) {
+      // 建会话通道：新会话一律走 session-create{rootId,cwd}（工作目录必选，
+      // 见本方法开头的守卫）。模式（Agent 预设）随 session-create 的
+      // agentPreset 字段下发（bridge ws-sessions.ts:49-95 支持该字段）。
+      if (sessionId == null) {
         final loc = pendingLocation!;
         final sid = await _gateway.createSessionAt(
           rootId: loc.rootId,
@@ -634,24 +679,6 @@ class ChatState extends ChangeNotifier with GroupExpandState, ChatSetupState {
         _pendingSessionId = sid;
         pendingLocation = null; // 目录已定死，随会话落位。
         await applySetupTo(sid);
-      } else if (sessionId == null) {
-        final wsId = await ensureMobileWorkspace(_gateway, _mobileWorkspaceId);
-        if (wsId != null) {
-          try {
-            final sid = await _gateway.createSessionInWorkspace(
-              wsId,
-              agentPreset: setup.agentPresetId,
-            );
-            DshLog.w('ui pre-created session $sid in workspace $wsId');
-            _mobileWorkspaceId = wsId;
-            sessionId = sid;
-            _pendingSessionId = sid;
-            await applySetupTo(sid);
-          } on RequestException catch (e) {
-            // 建会话失败不阻断发消息：退回 message 帧自动建（落未分组）。
-            DshLog.w('ui pre-create session FAIL ${e.code}');
-          }
-        }
       }
       // 发送期间用户可能已经切到别的会话：请求仍落在发送时那个会话，
       // 但回执不能把当前视图抢回去，也不能把 follow 流重订到旧会话。
@@ -777,37 +804,26 @@ class ChatState extends ChangeNotifier with GroupExpandState, ChatSetupState {
   /// 确保当前有会话可挂（IKX5MV：斜杠命令必须带 sessionId 才能派发）。
   ///
   /// 新对话（sessionId 为空）里发 `/tunnel` 之类宿主命令时先建会话，路径与
-  /// send() 的预建通道一致：选了目录 → session-create{rootId,cwd}；否则
-  /// 手机工作区 → session-create{workspaceId}；老桥没工作区 → 未分组兜底。
+  /// send() 同一口径：**工作目录必选**（2026-12-01 用户口径），没选就拒绝，
+  /// 不再落「手机会话」工作区。
   /// 返回建好/已有的会话 id；建不出来返回 null（调用方给错误卡，别静默）。
   Future<String?> ensureSessionOpen() async {
     final existing = sessionId;
     if (existing != null && existing.isNotEmpty) return existing;
+    final loc = pendingLocation;
+    if (loc == null) {
+      lastError = '请先选择工作目录，再执行命令';
+      notifyListeners();
+      return null;
+    }
     String? sid;
     try {
-      if (pendingLocation != null) {
-        final loc = pendingLocation!;
-        sid = await _gateway.createSessionAt(
-          rootId: loc.rootId,
-          cwd: loc.cwd,
-          agentPreset: setup.agentPresetId,
-        );
-        pendingLocation = null; // 目录已定死，随会话落位。
-      } else {
-        final wsId = await ensureMobileWorkspace(_gateway, _mobileWorkspaceId);
-        if (wsId != null) {
-          sid = await _gateway.createSessionInWorkspace(
-            wsId,
-            agentPreset: setup.agentPresetId,
-          );
-          _mobileWorkspaceId = wsId;
-        } else {
-          // 老桥没有工作区概念：建到默认位置（未分组），不阻挠命令派发。
-          sid = await _gateway.createSessionAt(
-            agentPreset: setup.agentPresetId,
-          );
-        }
-      }
+      sid = await _gateway.createSessionAt(
+        rootId: loc.rootId,
+        cwd: loc.cwd,
+        agentPreset: setup.agentPresetId,
+      );
+      pendingLocation = null; // 目录已定死，随会话落位。
     } on RequestException catch (e) {
       DshLog.w('ui ensure-session FAIL ${e.code}');
       reportError('建立会话失败', e, retry: () => ensureSessionOpen());

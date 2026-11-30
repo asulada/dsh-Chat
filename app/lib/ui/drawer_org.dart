@@ -15,18 +15,23 @@ import 'drawer_filter_bar.dart';
 import 'drawer_org_widgets.dart';
 import 'session_groups.dart';
 
-/// 这一行是否落在当前的「工作区范围 + 状态筛选」内。
+/// 这一行是否落在当前的「分组范围 + 状态筛选」内。
 ///
 /// `pendingIds` = 待回答 ∪ 待审批；`unreadIds` = ChatState 的本地未读记账。
-/// 置顶分组与时间分组、归档区共用这一口径，避免三处各写一份 switch。
+/// `scope` = 抽屉「工作区」筛选项，口径与分组一致（[sessionGroupKeyOf]：
+/// 授权根 rootId，退回工作区名，`''`/null = 全部）。
+/// 置顶分组与根分组、归档区共用这一口径，避免三处各写一份 switch。
 bool drawerSessionVisible(
   DshSession session, {
   required DrawerFilter filter,
   required Set<String> pendingIds,
   required Set<String> unreadIds,
   String? scope,
+  Map<String, String> rootLabels = const {},
 }) {
-  if (scope != null && (session.workspaceTitle ?? '') != scope) return false;
+  if (scope != null && sessionGroupKeyOf(session, rootLabels) != scope) {
+    return false;
+  }
   return switch (filter) {
     DrawerFilter.all => true,
     DrawerFilter.running => session.running,
@@ -62,6 +67,7 @@ List<DshSession> filterArchivedSessions(
   required DrawerFilter filter,
   required Set<String> pendingIds,
   required Set<String> unreadIds,
+  Map<String, String> rootLabels = const {},
 }) {
   return archived.where((s) {
     if (query.isNotEmpty && !s.displayTitle.toLowerCase().contains(query)) {
@@ -73,6 +79,7 @@ List<DshSession> filterArchivedSessions(
       pendingIds: pendingIds,
       unreadIds: unreadIds,
       scope: scope,
+      rootLabels: rootLabels,
     );
   }).toList();
 }
@@ -84,7 +91,7 @@ Set<String> toggledSelection(Set<String> selected, String sessionId) {
   return next;
 }
 
-/// 抽屉列表主体：内容搜索结果（leading）→ 置顶分组 → 时间分组 → 已归档。
+/// 抽屉列表主体：内容搜索结果（leading）→ 置顶分组 → 根路径分组 → 已归档。
 ///
 /// 状态（筛选/范围/未读/多选）由 SessionsDrawerState 持有，这里只读快照、
 /// 把动作回传；这样单测可以绕开整棵树，直接测上面的纯函数。
@@ -97,13 +104,11 @@ class DrawerOrgBody extends StatelessWidget {
     required this.query,
     required this.filter,
     required this.scope,
-    required this.olderExpanded,
     required this.showArchived,
     required this.archived,
     required this.leading,
     required this.selecting,
     required this.selected,
-    required this.onToggleOlder,
     required this.onOpen,
     required this.onLongPress,
     required this.onToggleSelected,
@@ -115,7 +120,6 @@ class DrawerOrgBody extends StatelessWidget {
   final String query;
   final DrawerFilter filter;
   final String? scope;
-  final bool olderExpanded;
   final bool showArchived;
   final List<DshSession> archived;
 
@@ -123,7 +127,6 @@ class DrawerOrgBody extends StatelessWidget {
   final List<Widget> leading;
   final bool selecting;
   final Set<String> selected;
-  final VoidCallback onToggleOlder;
   final ValueChanged<DshSession> onOpen;
   final ValueChanged<DshSession> onLongPress;
   final ValueChanged<String> onToggleSelected;
@@ -134,7 +137,7 @@ class DrawerOrgBody extends StatelessWidget {
   };
 
   bool _visible(DshSession s) {
-    // 置顶行由顶部「置顶」分组单独渲染，时间分组里不再重复。
+    // 置顶行由顶部「置顶」分组单独渲染，根分组里不再重复。
     if (state.pinnedSessionIds.contains(s.id)) return false;
     if (query.isNotEmpty && !s.displayTitle.toLowerCase().contains(query)) {
       return false;
@@ -145,6 +148,7 @@ class DrawerOrgBody extends StatelessWidget {
       pendingIds: _pendingIds,
       unreadIds: state.unreadSessionIds,
       scope: scope,
+      rootLabels: state.rootLabels,
     );
   }
 
@@ -158,6 +162,7 @@ class DrawerOrgBody extends StatelessWidget {
       pendingIds: _pendingIds,
       unreadIds: state.unreadSessionIds,
       scope: scope,
+      rootLabels: state.rootLabels,
     );
   }
 
@@ -175,12 +180,13 @@ class DrawerOrgBody extends StatelessWidget {
             filter: filter,
             pendingIds: _pendingIds,
             unreadIds: state.unreadSessionIds,
+            rootLabels: state.rootLabels,
           )
         : const <DshSession>[];
     return ListView(
       padding: EdgeInsets.zero,
       children: [
-        // 正文命中（内容搜索）排在时间分组之前：用户敲的是正文里的词时，
+        // 正文命中（内容搜索）排在根分组之前：用户敲的是正文里的词时，
         // 最想要的往往是「跳到那个会话」，而不是先看标题过滤结果。
         ...leading,
         if (pinned.isNotEmpty) ...[
@@ -198,53 +204,14 @@ class DrawerOrgBody extends StatelessWidget {
     );
   }
 
-  /// 一个时间分组：标题 + 过滤后的行（工作区小节标题按过滤后的首行重算，
-  /// 修掉旧实现「筛选只隐藏整组、组内行照旧渲染」的错位）。
+  /// 一个授权根分组：标题（根名，右侧条数）+ 过滤后的行。
+  /// 标题条数按过滤/置顶后的实际行数算（置顶行已经移到顶部，不重复计）。
   List<Widget> _groupWidgets(SessionGroup g) {
     final rows = g.rows.where((r) => _visible(r.session)).toList();
     if (rows.isEmpty) return const [];
-    final display = <SessionRow>[];
-    String? prev;
-    for (final r in rows) {
-      final w = workspaceLabelOf(r.session);
-      display.add(SessionRow(r.session, w == prev ? null : w));
-      prev = w;
-    }
-    final expanded = olderExpanded || query.isNotEmpty;
-    // 标题条数按过滤/置顶后的实际行数算：置顶行已经移到顶部，不再算进时间分组。
-    final effective = SessionGroup(
-      key: g.key,
-      label: g.label,
-      rows: rows,
-      collapsible: g.collapsible,
-    );
     return [
-      DrawerGroupHeader(
-        group: effective,
-        colors: colors,
-        expanded: expanded,
-        onToggle: onToggleOlder,
-      ),
-      // 收起态不渲染行；搜索时展开全部组（visibleRowsOf 与分桶语义同源）。
-      if (visibleRowsOf(effective, expanded).isNotEmpty)
-        for (final r in display) ...[
-          if (r.sectionLabel != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                DsSpacing.drawerItemPadH,
-                DsSpacing.drawerSectionPadTop,
-                DsSpacing.drawerItemPadH,
-                DsSpacing.drawerSectionPadBottom,
-              ),
-              child: Text(
-                r.sectionLabel!,
-                style: DsTypography.caption.copyWith(
-                  color: colors.drawerGroupLabel,
-                ),
-              ),
-            ),
-          _row(r.session, selectable: true),
-        ],
+      DrawerOrgHeader(label: g.label, count: rows.length, colors: colors),
+      for (final r in rows) _row(r.session, selectable: true),
     ];
   }
 

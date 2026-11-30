@@ -52,6 +52,7 @@ class Composer extends StatefulWidget {
     required this.onSendWithImages,
     required this.onCancel,
     required this.onCommand,
+    this.beforeSend,
     this.enabled = true,
     this.streaming = false,
     this.sessionId,
@@ -85,6 +86,10 @@ class Composer extends StatefulWidget {
 
   /// 斜杠命令执行回调（整行 `/xxx args` 发送时走这里；chat_state.runCommand）。
   final ValueChanged<String> onCommand;
+
+  /// 发送前守卫（2026-12-01：新会话必须先选工作目录）：返回 false 时
+  /// 取消本次发送，输入框文字与待发图片原样保留（不丢草稿）。
+  final Future<bool> Function()? beforeSend;
   final bool enabled;
 
   /// 是否有回合在跑（对照 companion 的 ComposerSendPolicy 三态）。
@@ -406,9 +411,13 @@ class ComposerState extends State<Composer> {
     super.dispose();
   }
 
-  void _send() {
+  Future<void> _send() async {
     final text = _controller.text.trim();
     if (text.isEmpty && _pendingImages.isEmpty) return;
+    // 发送前守卫（新会话要先选工作目录）：取消就原样保留输入与待发图片。
+    final guard = widget.beforeSend;
+    if (guard != null && !await guard()) return;
+    if (!mounted) return;
     // 斜杠命令优先（真机反馈 2026-11-04 第 3 项）：`/xxx args` 不进聊天。
     if (_trySendCommand()) return;
     final imgs = List<_PendingImage>.of(_pendingImages);

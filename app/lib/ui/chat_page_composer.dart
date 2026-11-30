@@ -14,6 +14,20 @@ import 'chat_setup.dart';
 import 'chat_state.dart';
 import 'composer.dart';
 import 'quote_preview.dart';
+import 'session_location_sheet.dart';
+
+/// 新会话必须先有工作目录（2026-12-01 用户口径：不再有「手机会话」
+/// 默认落点）：没选就弹目录 sheet；选好返回 true，用户关掉返回 false，
+/// 调用方放弃本次发送（输入框与待发图片都原样保留）。
+Future<bool> _ensureLocation(
+  BuildContext context,
+  ChatState state,
+  DsColors colors,
+) async {
+  if (state.sessionId != null || state.pendingLocation != null) return true;
+  await showSessionLocationSheet(context, state, colors);
+  return state.pendingLocation != null;
+}
 
 /// 装出输入条。
 ///
@@ -37,6 +51,8 @@ Widget buildChatComposer({
         ? DsSpacing.dockStackGap
         : DsSpacing.blockGap,
     enabled: state.connectionState == GatewayState.ready,
+    // 发送前先确认工作目录（新会话必选；老对话已有 sessionId 直接放行）。
+    beforeSend: () => _ensureLocation(context, state, colors),
     onSend: (text) {
       final quote = state.quote;
       if (quote == null) {

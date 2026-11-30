@@ -1,7 +1,8 @@
-/// 新建会话工作目录选择（2026-11-15 反馈「新建会话可选工作目录」）。
+/// 新建会话工作目录选择（2026-11-15 反馈「新建会话可选工作目录」；
+/// 2026-12-01 用户口径：**必选**，不再有「手机会话」默认落点）。
 ///
-/// 入口：空态页的「工作目录」chip（chat_page.dart _Greeting，仅未发
-/// 首条消息时存在）。默认「手机会话」不弹也可以直接发；选中某目录后
+/// 入口：空态页的「工作目录」chip（chat_page.dart _Greeting）；发送前
+/// 装配层（chat_page_composer.dart）也会兜底弹一次。选中某目录后
 /// ChatState.pendingLocation 记录之，send() 首条消息走
 /// session-create{rootId,cwd}（gateway_api.dart createSessionAt）。
 /// 历史会话不受影响：目录在会话创建时定死，本 sheet 只管「新建」。
@@ -105,8 +106,8 @@ class _LocationSheet extends StatelessWidget {
               ),
               const SizedBox(height: DsSpacing.liGap),
               Text(
-                '新建会话默认落到「手机会话」工作区；也可以指定授权根下的'
-                '某个目录。目录在会话创建时定死，历史会话不受影响。',
+                '新建会话必须指定一个工作目录（授权根下的某个目录）。'
+                '目录在会话创建时定死，历史会话不受影响。',
                 style: DsTypography.small.copyWith(color: c.labelSecondary),
               ),
               const SizedBox(height: DsSpacing.blockGap),
@@ -114,29 +115,6 @@ class _LocationSheet extends StatelessWidget {
                 child: ListView(
                   shrinkWrap: true,
                   children: [
-                    // 默认项：不选目录，走手机工作区（workspaceId 通道）。
-                    ListTile(
-                      leading: Icon(Icons.smartphone, color: c.brand),
-                      title: Text(
-                        '手机会话（默认）',
-                        style: DsTypography.base.copyWith(
-                          color: c.labelPrimary,
-                        ),
-                      ),
-                      subtitle: Text(
-                        loc == null ? '当前选择' : '点此恢复默认',
-                        style: DsTypography.small.copyWith(
-                          color: loc == null ? c.brand : c.labelTertiary,
-                        ),
-                      ),
-                      trailing: loc == null
-                          ? Icon(Icons.check, size: 18, color: c.brand)
-                          : null,
-                      onTap: () {
-                        state.setPendingLocation(null);
-                        Navigator.of(context).pop();
-                      },
-                    ),
                     if (loc != null) ...[
                       const SizedBox(height: DsSpacing.liGap),
                       // 已选目录单列高亮（不在「最近使用」里重复显示）。
