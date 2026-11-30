@@ -13,7 +13,7 @@
 #
 # 版本号 = `<上游版本>-<后缀>.<N>`，例如 `1.0.38-asulada.3`。
 #
-#   - **上游版本**（`X.Y.Z`）取上游 `westanke/host-Chat` 的最新 pubspec
+#   - **上游版本**（`X.Y.Z`）取上游 `westanke/dsh-Chat` 的最新 pubspec
 #     （读本地已 fetch 的 `westanke/main`；没这个 ref 就让用户 `git fetch westanke`，
 #      或用 `--base X.Y.Z` / `UPSTREAM_BASE=` 显式给）。
 #     本仓跟着上游的版本线走：上游到 2.17.5，这边就是 `2.17.5-asulada.N`。

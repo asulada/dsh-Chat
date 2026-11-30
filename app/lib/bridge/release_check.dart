@@ -1,7 +1,7 @@
 /// 应用新版本检测（真机反馈 2026-11-04 第 9 项）。
 ///
-/// 检测对象是**本仓自己的** Release（`asulada/host-Chat`）。上游
-/// `westanke/host-Chat` 是另一个发布方，而两边的 applicationId 相同 ——
+/// 检测对象是**本仓自己的** Release（`asulada/dsh-Chat`）。上游
+/// `westanke/dsh-Chat` 是另一个发布方，而两边的 applicationId 相同 ——
 /// 若去问上游，用户点「升级」装回来的就是上游包，本仓的改动（媒体块、
 /// Android 视频播放）会随之消失。所以仓名写死在这里，别改回上游。
 ///
@@ -14,8 +14,8 @@
 /// 的历史仓。
 ///
 /// 发布通道：`release.yml` 打 tag `v*` → 出 APK → 建 Release 并挂附件。
-/// 国内直连 GitHub 不稳定，所以先探 Gitee（本仓在 Gitee 上没有镜像，会 404
-/// 或超时，自然落到 GitHub）。
+/// 只走 GitHub：本仓在 Gitee 上从来没有仓库，2026-11-30 之前的「先探 Gitee」
+/// 只会白等一次请求（要么 404、要么超时），已删掉。
 ///
 /// 对比口径：tag_name（`v1.0.38-asulada.2`）与本机版本按**完整 semver** 比，
 /// 预发布段照 semver §11 排序（`1.0.38-asulada.1` < `1.0.38-asulada.2` <
@@ -30,15 +30,17 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-/// 本仓（fork）的发布方。别改回 `westanke/host-Chat`，理由见文件头。
-const _repo = 'asulada/host-Chat';
+import 'dlog.dart';
+
+/// 本仓（fork）的发布方。别改回 `westanke/dsh-Chat`，理由见文件头。
+const _repo = 'asulada/dsh-Chat';
 
 /// 列表取几个：够覆盖「最近几版里的第一版带 APK」，又不至于让手机在弱网下
 /// 拉一堆发布正文。列表按创建时间倒序。
 const _listQuery = 'releases?per_page=5';
 
 /// 单次请求上限。`releases/latest` 在配置里是 8 s 的老口径，这里统一 8 s ——
-/// 两站都超时就报「检查失败」，不能让「检查更新」把界面卡住。
+/// 拉不到就报「检查失败」，不能让「检查更新」把界面卡住。
 const _timeout = Duration(seconds: 8);
 
 /// 一条可下载的发布信息。
@@ -64,42 +66,48 @@ class ReleaseInfo {
   List<int> get versionParts => corePartsOf(tag);
 }
 
-/// 拉最新发布：Gitee 列表 → GitHub 列表 → GitHub `latest`；都拿不到抛异常。
+/// 拉最新发布：GitHub 列表 → GitHub `latest`；都拿不到抛异常。
 /// [client] 仅供测试注入 MockClient，生产用默认 http.Client。
 Future<ReleaseInfo> fetchLatestRelease({http.Client? client}) async {
   final c = client ?? http.Client();
-  final rel = await _fetch(c, gitee: true, path: _listQuery) ??
-      await _fetch(c, gitee: false, path: _listQuery) ??
-      await _fetch(c, gitee: false, path: 'releases/latest');
+  final rel =
+      await _fetch(c, _listQuery) ?? await _fetch(c, 'releases/latest');
   if (rel == null) {
-    throw Exception('release check failed (gitee+github)');
+    throw Exception('release check failed (github)');
   }
   return rel;
 }
 
 /// 打一次请求。非 200、网络异常、超时、解析不出带 APK 的条目 —— 一律回 null，
-/// 由调用方换下一站。**不在这里抛**：先从 Gitee 落到 GitHub 是常态，
-/// 抛异常会把「换站」变成「失败」。
-Future<ReleaseInfo?> _fetch(
-  http.Client c, {
-  required bool gitee,
-  required String path,
-}) async {
-  final url = gitee
-      ? 'https://gitee.com/api/v5/repos/$_repo/$path'
-      : 'https://api.github.com/repos/$_repo/$path';
+/// 让调用方换下一个地址。**不在这里抛**：从列表退到 `latest` 是常态，
+/// 抛异常会把「换地址」变成「失败」。
+///
+/// 失败原因写进诊断日志（状态码 / 异常类型）：界面上只有一句「连不上」，
+/// 没有状态码就分不清是 404（仓名或可见性）、403（限流 / 缺 UA）、
+/// 还是超时（网络到不了 api.github.com）。
+Future<ReleaseInfo?> _fetch(http.Client c, String path) async {
+  final url = 'https://api.github.com/repos/$_repo/$path';
   try {
     final r = await c
         .get(
           Uri.parse(url),
           headers: {
-            'Accept': gitee ? 'application/json' : 'application/vnd.github+json',
+            'Accept': 'application/vnd.github+json',
+            'X-GitHub-Api-Version': '2022-11-28',
+            // GitHub 要求带 UA；Dart 默认那个 `Dart/x (dart:io)` 不保证被放行。
+            'User-Agent': 'dshchat-update-check',
           },
         )
         .timeout(_timeout);
-    if (r.statusCode != 200) return null;
-    return _pickRelease(jsonDecode(r.body));
-  } on Exception {
+    if (r.statusCode != 200) {
+      DshLog.w('relcheck $path -> HTTP ${r.statusCode}');
+      return null;
+    }
+    final rel = _pickRelease(jsonDecode(r.body));
+    if (rel == null) DshLog.w('relcheck $path -> 200 但没有可下载的 APK');
+    return rel;
+  } on Exception catch (e) {
+    DshLog.w('relcheck $path -> ${e.runtimeType}: $e');
     return null;
   }
 }
@@ -118,8 +126,8 @@ ReleaseInfo? _pickRelease(Object? body) {
   return _releaseFromJson(body);
 }
 
-/// 从 Gitee/GitHub 的 release JSON 里挑出 APK 资产。
-/// 两站形状一致：tag_name / body / assets[]{name,browser_download_url,size}。
+/// 从 GitHub 的 release JSON 里挑出 APK 资产。
+/// 形状：tag_name / body / assets[]{name,browser_download_url,size}。
 ReleaseInfo? _releaseFromJson(Object? body) {
   if (body is! Map) return null;
   final tag = (body['tag_name'] ?? '') as String;

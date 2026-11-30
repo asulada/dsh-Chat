@@ -24,7 +24,7 @@
 
 ### 0.1 版本线：贴上游版本号 + `-asulada.N` 预发布后缀
 
-本仓是 `asulada/host-Chat`（上游 `westanke/host-Chat` 的 fork）。两条发布线的
+本仓是 `asulada/dsh-Chat`（上游 `westanke/dsh-Chat` 的 fork）。两条发布线的
 **applicationId 相同**，同一台手机上装谁就覆盖谁，所以版本号必须既区分来源、
 又能判新旧。2026-11-28 起口径改成：
 
@@ -33,7 +33,7 @@
 | 版本串 | **`<上游版本>-asulada.<N>`**，如 `1.0.38-asulada.1`（`app/pubspec.yaml` 的 `version: 1.0.38-asulada.1+40`） | `1.0.38+39` |
 | tag | `v1.0.38-asulada.1` | `v1.0.38` |
 | Release 落在哪 | 本仓的 GitHub Release（`release.yml` 的 `release` job） | Gitee 主站 + AtomGit 备站 |
-| 应用内更新检查查哪 | 本仓（`app/lib/bridge/release_check.dart` 的 `_repo = 'asulada/host-Chat'`） | — |
+| 应用内更新检查查哪 | 本仓（`app/lib/bridge/release_check.dart` 的 `_repo = 'asulada/dsh-Chat'`） | — |
 
 三条纪律：
 
@@ -292,7 +292,7 @@ HAP 仍是可选 job（`vars.BUILD_HAP=true` + 自建 runner）。
 
 最后查 Actions 全绿：`ci.yml` 三道闸门 + `release.yml` 的 `android` / `ios` / `release`。
 
-> 上游（`westanke/host-Chat`）是 Gitee 主站 + AtomGit 备站，Release 建在那两站，GitHub 只做镜像；
+> 上游（`westanke/dsh-Chat`）是 Gitee 主站 + AtomGit 备站，Release 建在那两站，GitHub 只做镜像；
 > 阶段 B 的 `scripts/release.sh --publish` 与 `sync-gitee-release.sh` 里的坐标都属于那套拓扑。
 > **本仓克隆只连了 GitHub 一个远端**，走上面的自动 Release 即可。
 

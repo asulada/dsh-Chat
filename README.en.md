@@ -89,7 +89,7 @@ Right: settings, with connection state, device permissions, appearance and notif
 | **iOS** | Native bridge covers IANA time zone, private directory, notifications, TTS, sharing, image picker and file opening. CI builds an unsigned IPA. **Not verified on an iPhone**; updates go through the App Store |
 | **HarmonyOS** | **Flutter-OH build verified on HarmonyOS hardware / API 26**: pairing, chat, sessions, sharing, TTS, picker and notifications (including tap-to-return) passed. Release distribution needs an AGC certificate/profile |
 
-Current version: `app/pubspec.yaml` is `1.0.38-asulada.1+40` (tag `v1.0.38-asulada.1`) — the fork tracks the upstream line and tags its own builds `-asulada.N` pre-releases, so a build can be told apart from upstream (see [`docs/project/RELEASE.md`](docs/project/RELEASE.md) §0.1). Upstream has shipped `v1.0.41`, which is what the download links below point at; the fork's own builds are published on its own Release page (`asulada/host-Chat`).
+Current version: `app/pubspec.yaml` is `1.0.41-asulada.3+43` (tag `v1.0.41-asulada.3`) — the fork tracks the upstream line and tags its own builds `-asulada.N` pre-releases, so a build can be told apart from upstream (see [`docs/project/RELEASE.md`](docs/project/RELEASE.md) §0.1). Upstream has shipped `v1.0.41`, which is what the download links below point at; the fork's own builds are published on its own Release page (`asulada/dsh-Chat`).
 
 ## Download and install
 

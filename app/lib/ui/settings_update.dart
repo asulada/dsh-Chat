@@ -81,7 +81,7 @@ class _UpdateCheckRowState extends State<_UpdateCheckRow> {
       }
     } on Exception {
       if (!mounted) return;
-      setState(() => _result = '检查失败：Gitee / GitHub 都连不上');
+      setState(() => _result = '检查失败：连不上 GitHub（网络或代理）');
     } finally {
       if (mounted) setState(() => _checking = false);
     }
@@ -162,8 +162,8 @@ class _UpdateCheckRowState extends State<_UpdateCheckRow> {
           : Icons.update_outlined,
       title: title,
       subtitle: _checking
-          ? '正在检查（Gitee → GitHub）…'
-          : result ?? '当前 ${_version ?? '…'} · 国内走 Gitee、国外走 GitHub',
+          ? '正在检查（GitHub）…'
+          : result ?? '当前 ${_version ?? '…'} · 从本仓 GitHub Release 查更新',
       onTap: _checking
           ? () {}
           : hasNew && latest != null

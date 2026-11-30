@@ -1,9 +1,9 @@
 // release_check 单测（2026-11-27：本仓发布线独立 + 列表接口读取）：
-// - 请求打到本仓（asulada/host-Chat）的列表接口，不能指回上游
+// - 请求打到本仓（asulada/dsh-Chat）的列表接口，不能指回上游
 // - 列表里跳过没有 APK 的条目，pre-release 照收
 // - 列表全无 APK 时退回 releases/latest
 // - 附件匹配两套历史命名（host-Chat-v*.apk / dshchat-*_N-android.apk）
-// - Gitee 失败回退 GitHub；两站都失败抛异常
+// - 只连 GitHub（不再探 Gitee）；列表与 latest 都失败才抛异常
 // - 版本比较 compareVersions 边界；预发布段（`-asulada.N`）照 semver §11 排序
 import 'dart:convert';
 
@@ -54,7 +54,7 @@ void main() {
     final rel = await fetchLatestRelease(client: client);
     expect(rel.tag, 'v2.0.0');
     expect(seen, hasLength(1));
-    expect(seen.single, contains('asulada/host-Chat'));
+    expect(seen.single, contains('asulada/dsh-Chat'));
     expect(seen.single, contains('releases?per_page=5'));
     expect(seen.single, isNot(contains('westanke')));
   });
@@ -102,7 +102,7 @@ void main() {
       if (r.url.path.endsWith('/releases/latest')) {
         return _json(_rel('v2.0.0', [_apk('dshchat-2.0.0_39-android.apk')]));
       }
-      // 列表接口：两站都只有 IPA。
+      // 列表接口：只有 IPA，没有 APK。
       return _json([_rel('v2.0.0', [_ipa('x-ios-unsigned.ipa')])]);
     });
     final rel = await fetchLatestRelease(client: client);
@@ -110,20 +110,25 @@ void main() {
     expect(rel.apkName, 'dshchat-2.0.0_39-android.apk');
   });
 
-  test('Gitee 挂了回退 GitHub 列表', () async {
+  test('只打 api.github.com，且带 User-Agent（缺 UA 会被 GitHub 403）', () async {
+    final seen = <String>[];
+    String? ua;
     final client = MockClient((r) async {
-      if (r.url.host.endsWith('gitee.com')) {
-        return http.Response('gateway timeout', 504);
-      }
+      seen.add(r.url.host);
+      ua = r.headers['User-Agent'] ?? r.headers['user-agent'];
       return _json([
         _rel('v2.0.0', [_apk('dshchat-2.0.0_39-android.apk')]),
       ]);
     });
     final rel = await fetchLatestRelease(client: client);
     expect(rel.tag, 'v2.0.0');
+    expect(seen, everyElement('api.github.com'));
+    expect(seen, isNot(contains('gitee.com')));
+    expect(ua, isNotNull);
+    expect(ua, isNotEmpty);
   });
 
-  test('两站都失败抛异常', () async {
+  test('列表与 latest 都失败就抛异常', () async {
     final client = MockClient((r) async => http.Response('err', 503));
     expect(() => fetchLatestRelease(client: client), throwsException);
   });

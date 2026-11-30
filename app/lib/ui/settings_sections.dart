@@ -404,6 +404,6 @@ class _AboutSectionState extends State<_AboutSection> {
   }
 }
 
-/// 检查新版本（真机反馈 2026-11-04 第 9 项）：拉 Gitee → 失败落 GitHub 的
-/// 最新 Release，与 `_appVersion` 比语义化版本；有新版用系统下载器下载 APK
+/// 检查新版本（真机反馈 2026-11-04 第 9 项）：拉本仓 GitHub Release，
+/// 与 `_appVersion` 比完整 semver；有新版用系统下载器下载 APK
 /// （通知栏提示，用户点通知进安装流程）。
