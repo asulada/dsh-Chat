@@ -76,7 +76,7 @@ Future<void> checkUpdateOnLaunch(BuildContext context) async {
   if (!context.mounted) return;
   final ok = await showDialog<bool>(
     context: context,
-    builder: (dialogContext) => _UpdatePromptDialog(
+    builder: (dialogContext) => UpdatePromptDialog(
       latest: latest,
       localVersion: local,
       colors: DsColors(Theme.of(dialogContext).brightness == Brightness.dark),
@@ -98,8 +98,9 @@ Future<void> checkUpdateOnLaunch(BuildContext context) async {
   );
 }
 
-class _UpdatePromptDialog extends StatelessWidget {
-  const _UpdatePromptDialog({
+class UpdatePromptDialog extends StatelessWidget {
+  const UpdatePromptDialog({
+    super.key,
     required this.latest,
     required this.localVersion,
     required this.colors,
