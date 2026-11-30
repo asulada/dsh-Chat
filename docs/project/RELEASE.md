@@ -283,7 +283,7 @@ GitHub 上出现（你直接推的，或 `mirror-sync.yml` 搬过来的都算）
 | 触发条件 | `github.ref_type == 'tag'` **且** `needs.android.result == 'success'`；`workflow_dispatch` 不建 Release（产物只留 Actions 页） |
 | 收集产物 | `actions/download-artifact@v4` 把 `android-apk` / `ios-ipa` / `harmony-hap` 摊平进 `dist/`；一个安装包都没有就 `::error::` 拒绝建空 Release |
 | 正文 | 有 `docs/releases/<tag>.md` 就用它（`--notes-file`），否则 `--generate-notes` 让 GitHub 按提交/PR 生成 |
-| 签名标记 | secrets 里没有 `KEYSTORE_BASE64` 时 APK 是 debug 签名，Release 自动标 **pre-release**（日志里同时有 `::warning::`） |
+| 签名标记 | secrets 里没有 `KEYSTORE_BASE64` 时 APK 是 debug 签名，Release 自动标 **pre-release**（日志里同时有 `::warning::`）；**2026-11-30 起 gradle 会在 assembleRelease 执行期直接失败**，所以这条只会出现在显式 `DSHCHAT_ALLOW_DEBUG_SIGNING=true` 的构建里 |
 | 幂等 | Release 已存在时只 `gh release upload --clobber` 覆盖同名附件，不重建也不改正文 |
 | 回读 | 最后一步 `gh release view --json isPrerelease,assets` 打印每个附件的字节数——打印出来才算发完 |
 
@@ -335,6 +335,38 @@ HAP 仍是可选 job（`vars.BUILD_HAP=true` + 自建 runner）。
   `scripts/release.sh` 已做 `/home/wangke` 绝对路径兜底；
 - 三远端走 **SSH**（`~/.ssh/id_ed25519_{gitee,atomgit,github}`），本机没有 PAT，
   不要改成 HTTPS。
+
+### 4.1 Android 发布签名（四个 Secrets 从哪来）
+
+仓库里**没有**任何现成 keystore（`app/android/key.properties`、`*.jks` 都被 `.gitignore` 拉黑）：
+钥匙得自己造一把，再造不出来就只能一直用 debug 钥匙——而 debug 钥匙是每台机器随机的，
+签出来的包跟已装的包签名不一致、覆盖安装会被系统拒绝。
+
+| GitHub Secret | 内容 | 工作流怎么用 |
+|---|---|---|
+| `KEYSTORE_BASE64` | 整个 `.jks` 的 base64 文本 | `base64 -d > app/android/dshchat-release.jks` |
+| `KEYSTORE_PASSWORD` | storePassword | 写进 `key.properties` |
+| `KEY_ALIAS` | 别名，本仓约定 `dshchat` | 同上 |
+| `KEY_PASSWORD` | keyPassword | 同上 |
+
+造钥匙（本机无 `keytool` 在 PATH，可用 IDE 自带的 jbr）：
+
+```powershell
+& 'D:\Program\IntelliJ IDEA 2024.1.7\jbr\bin\keytool.exe' -genkeypair -v `
+  -keystore "$HOME\dshchat-release.jks" -storetype JKS `
+  -alias dshchat -keyalg RSA -keysize 2048 -validity 36500
+# 转 base64（剪贴板内容就是 KEYSTORE_BASE64）
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("$HOME\dshchat-release.jks")) | Set-Clipboard
+```
+
+- **Secrets 名逐字照抄**：GitHub 按名字查表，查不到就替换成空串、**不报错** → 又变成「没配 keystore」。
+  值贴进 Secret 框时别带换行和引号。
+- **这把钥匙丢了就永远不能再更新已发布的 App**（签名必须一致），`$HOME\dshchat-release.jks`
+  与两个密码要备份两处。
+- 换签名后第一次升级：老装机都是 debug 签名，**必须先卸载再装**，之后才能正常覆盖升级。
+- 本机发版同理：把 `storeFile=dshchat-release.jks` 等四项写进 `app/android/key.properties`（不入库）。
+- **2026-11-30 起 gradle 不再静默回落 debug 签名**：缺证书时 `assembleRelease` 执行期直接失败；
+  只想本地试 release 构建，用 `DSHCHAT_ALLOW_DEBUG_SIGNING=true flutter build apk --release` 显式放开。
 
 ---
 

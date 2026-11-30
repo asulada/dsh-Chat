@@ -8,12 +8,22 @@ plugins {
 
 // 正式签名（2026-11-04 起）：key.properties（app/android/）指向的 keystore
 // 与 storeFile 指向的 .jks 均被 .gitignore 拉黑（宪法 §10 绝不提交凭证）。
-// 缺一（如 CI/他人克隆）自动回落 debug 签名——保持「克隆即可构建」。
+// 缺证书时**不再静默回落 debug 签名**（2026-11-30 改）：debug 钥匙是每台机器随机的，
+// 用它签出来的包跟已装的包签名不一致、装不上，而且能骗过「装了就能升级」的直觉。
+// 现在缺证书 → release 相关任务执行期直接失败；本地只是想试 release 构建时显式放开：
+//   DSHCHAT_ALLOW_DEBUG_SIGNING=true flutter build apk --release
 val keystoreProperties = Properties().apply {
     val f = rootProject.file("key.properties")
     if (f.exists()) f.inputStream().use { load(it) }
 }
 val hasReleaseKeystore = keystoreProperties.getProperty("storeFile") != null
+
+/// 显式 opt-in：允许用 debug 钥匙出 release 包（本地自测 / 他人克隆跑 release 构建）。
+/// 环境变量优先，其次 gradle 属性（`-PdshchatAllowDebugSigning=true`）。
+val allowDebugSigning =
+    (System.getenv("DSHCHAT_ALLOW_DEBUG_SIGNING") ?: "").equals("true", ignoreCase = true) ||
+        (project.findProperty("dshchatAllowDebugSigning")?.toString() ?: "")
+            .equals("true", ignoreCase = true)
 
 android {
     namespace = "com.dsh.dshchat"
@@ -59,11 +69,33 @@ android {
 
     buildTypes {
         release {
-            // 有 key.properties 用正式签名，否则回落 debug（CI / 他人克隆）。
+            // 有 key.properties 用正式签名；没有就先挂 debug（配置期不能抛，否则 debug 构建也被拖累），
+            // 真正拦的是下面 tasks.configureEach 那道执行期守卫。
             signingConfig = if (hasReleaseKeystore) {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("debug")
+            }
+        }
+    }
+}
+
+// 缺证书守卫：只有 release 相关任务的**执行期**才失败，`flutter run` / `--debug` 不受影响。
+if (!hasReleaseKeystore && !allowDebugSigning) {
+    tasks.configureEach {
+        if (name.startsWith("assembleRelease") ||
+            name.startsWith("bundleRelease") ||
+            name.startsWith("packageRelease") ||
+            name.startsWith("signRelease")
+        ) {
+            doFirst {
+                throw GradleException(
+                    "缺少发布签名：app/android/key.properties 不存在（CI 里则是 KEYSTORE_BASE64 / " +
+                        "KEYSTORE_PASSWORD / KEY_ALIAS / KEY_PASSWORD 四个 Secrets 没配）。" +
+                        "debug 钥匙签出来的包与已装包签名不一致、装不上，所以这里直接失败。\n" +
+                        "  · 正式发版：按下 docs/project/RELEASE.md §4 备好 keystore 与 key.properties；\n" +
+                        "  · 只想本地试 release 构建：设 DSHCHAT_ALLOW_DEBUG_SIGNING=true 再跑。",
+                )
             }
         }
     }
