@@ -507,6 +507,16 @@ class DsSpacing {
   /// 顶栏状态点直径。
   static const chatStatusDot = 6.0;
 
+  // ---- 顶部粘性收起条（2026-11-30，会话页展开块）----
+  /// 粘性收起条的上下内边距。
+  static const stickyBarPadV = 6.0;
+
+  /// 粘性收起条「收起」按钮的左右内边距。
+  static const stickyBarBtnPadH = 8.0;
+
+  /// 粘性收起条「收起」按钮的上下内边距。
+  static const stickyBarBtnPadV = 2.0;
+
   /// 后台任务小胶囊：高 20dp，左右内边距 8dp（2026-11-28 顶栏收口）。
   static const jobsPillHeight = 20.0;
   static const jobsPillPadH = 8.0;

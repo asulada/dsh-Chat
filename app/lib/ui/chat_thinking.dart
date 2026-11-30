@@ -15,6 +15,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../design/tokens.dart';
+import 'chat_sticky_collapse.dart';
 import 'chat_thinking_glyph.dart';
 import 'md_view.dart';
 import 'reasoning_text.dart';
@@ -31,6 +32,8 @@ class ThinkingRow extends StatefulWidget {
     this.streaming = false,
     this.answerStarted = false,
     this.showPreview = true,
+    this.stickyState,
+    this.stickyKey,
   });
 
   /// 思考原文（可能还包着 `<signature>`，显示前会剥掉）。
@@ -47,6 +50,12 @@ class ThinkingRow extends StatefulWidget {
   /// 结束后是否留一行首行摘要。
   final bool showPreview;
 
+  /// 粘性收起条的状态宿主（给了就把展开的思考接入顶栏快捷收起）。
+  final StickyCollapseState? stickyState;
+
+  /// 粘性收起条的块标识（与 stickyState 配套）。
+  final String? stickyKey;
+
   @override
   State<ThinkingRow> createState() => _ThinkingRowState();
 }
@@ -59,6 +68,23 @@ class _ThinkingRowState extends State<ThinkingRow> {
 
   /// 展开区可见：思考中永远有实时窗口（或用户展开的全文），结束后看用户。
   bool get _open => _active || _expanded;
+
+  /// 粘性接线：展开时跟踪该块（旧的解除锁定但保持展开）。
+  StickyCollapseWiring? _stickyWiring(String title) {
+    final st = widget.stickyState;
+    final key = widget.stickyKey;
+    if (st == null || key == null) return null;
+    return StickyCollapseWiring(
+      state: st,
+      blockKey: key,
+      onCollapse: () {
+        if (!mounted) return;
+        setState(() => _expanded = false);
+      },
+      // 只有用户手动展开的全文才算「可收起」（思考中的实时窗口无法手动收起）。
+      isExpanded: () => _expanded,
+    );
+  }
 
   @override
   void didUpdateWidget(ThinkingRow old) {
@@ -91,28 +117,59 @@ class _ThinkingRowState extends State<ThinkingRow> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _Header(
-                      active: _active,
-                      colors: c,
-                      preview: showPreview ? summary : '',
-                      expanded: _expanded,
-                      onTap: () => setState(() => _expanded = !_expanded),
+                    Builder(
+                      builder: (context) {
+                        final header = _Header(
+                          active: _active,
+                          colors: c,
+                          preview: showPreview ? summary : '',
+                          expanded: _expanded,
+                          onTap: () {
+                            final opening = !_expanded;
+                            setState(() => _expanded = !_expanded);
+                            final wiring = _stickyWiring(summary);
+                            if (opening && wiring != null) {
+                              widget.stickyState!
+                                  .trackStickyBlock(wiring.blockKey);
+                            }
+                          },
+                        );
+                        final wiring = _stickyWiring(summary);
+                        if (wiring == null) return header;
+                        return wiring.wrapHeader(
+                          title: summary.isEmpty ? '思考' : summary,
+                          child: header,
+                        );
+                      },
                     ),
                     if (_open)
-                      _Thread(
-                        colors: c,
-                        child: Padding(
-                          padding: const EdgeInsets.only(
-                            top: DsSpacing.thinkBodyPadTop,
-                            bottom: DsSpacing.thinkBodyPadBottom,
+                      KeyedSubtree(
+                        // 展开体的定位键：粘性条收起时要量它的高度补偿滚动。
+                        key: widget.stickyState == null ||
+                                widget.stickyKey == null
+                            ? null
+                            : widget.stickyState!.stickyBodyKey(
+                                widget.stickyKey!,
+                              ),
+                        child: _Thread(
+                          colors: c,
+                          child: Padding(
+                            padding: const EdgeInsets.only(
+                              top: DsSpacing.thinkBodyPadTop,
+                              bottom: DsSpacing.thinkBodyPadBottom,
+                            ),
+                            child: _expanded
+                                ? DsMarkdownView(
+                                    text: body,
+                                    colors: c,
+                                    small: true,
+                                  )
+                                : _LiveWindow(
+                                    text: body,
+                                    style: DsTypography.codeBlockLabel
+                                        .copyWith(color: c.labelTertiary),
+                                  ),
                           ),
-                          child: _expanded
-                              ? DsMarkdownView(text: body, colors: c, small: true)
-                              : _LiveWindow(
-                                  text: body,
-                                  style: DsTypography.codeBlockLabel
-                                      .copyWith(color: c.labelTertiary),
-                                ),
                         ),
                       ),
                   ],

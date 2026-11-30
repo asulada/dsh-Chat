@@ -17,6 +17,7 @@ import 'chat_expand_state.dart';
 import 'chat_message_items.dart';
 import 'chat_rows.dart';
 import 'chat_state.dart';
+import 'chat_sticky_collapse.dart';
 import 'chat_thinking.dart';
 import 'md_view.dart';
 import 'process_group.dart';
@@ -274,18 +275,29 @@ class _StreamingProcessGroup extends StatelessWidget {
         state.hitl.sessionQuestions(state.sessionId).any(
           (q) => q.callId == callId,
         );
+    // 粘性收起条：流式组同样支持钉顶收起（收起走 collapseProcessGroup，
+    // 会写 _forceDismissed，后续不再强推展开）。
+    final stickyKey = 'stream$key';
+    bool isOpen() => state.isGroupExpanded(key) || forceOpen;
     return DsProcessGroup(
       group: group,
       colors: colors,
       detail: detail,
       expanded: state.isGroupExpanded(key),
       forceOpen: forceOpen,
-      onToggle: () => state.toggleProcessGroup(
-        key,
-        open: state.isGroupExpanded(key) || forceOpen,
-      ),
+      onToggle: () {
+        final opening = !isOpen();
+        state.toggleProcessGroup(key, open: isOpen());
+        if (opening) state.trackStickyBlock(stickyKey);
+      },
       // reasoning 兜底不接：流式思考在 _StreamingText 的 ThinkingRow 展示。
       answerable: answerable,
+      sticky: StickyCollapseWiring(
+        state: state,
+        blockKey: stickyKey,
+        onCollapse: () => state.collapseProcessGroup(key),
+        isExpanded: isOpen,
+      ),
     );
   }
 }
@@ -317,6 +329,8 @@ class _StreamingText extends StatelessWidget {
             streaming: true,
             // 正文还没开始就是「思考中」；正文一旦出来，实时窗口收成一行摘要。
             answerStarted: state.streamText.isNotEmpty,
+            stickyState: state,
+            stickyKey: 'thinkStream',
           ),
         DsMarkdownView(
           text: state.streamText,

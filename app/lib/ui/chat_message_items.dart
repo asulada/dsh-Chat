@@ -13,6 +13,7 @@ import 'ai_origin_mark.dart';
 import 'chat_expand_state.dart';
 import 'chat_image.dart';
 import 'chat_state.dart';
+import 'chat_sticky_collapse.dart';
 import 'chat_thinking.dart';
 import 'file_open.dart';
 import 'md_view.dart';
@@ -119,18 +120,32 @@ class MessageItem extends StatelessWidget {
       final forceOpen = turnRunning &&
           detail.foldCompletedTurns &&
           !state.isForceOpenDismissed(key);
+      // 粘性收起条：展开的组滑出视口顶后，顶部留一条「收起」快捷条。
+      final stickyKey = 'proc$key';
+      bool isOpen() => state.isGroupExpanded(key) || forceOpen;
       return DsProcessGroup(
         group: message,
         colors: colors,
         detail: detail,
         expanded: state.isGroupExpanded(key),
         forceOpen: forceOpen,
-        onToggle: () => state.toggleProcessGroup(
-          key,
-          open: state.isGroupExpanded(key) || forceOpen,
-        ),
+        onToggle: () {
+          // 展开时跟踪该块（旧的解除锁定但保持展开）。
+          final opening = !isOpen();
+          state.toggleProcessGroup(
+            key,
+            open: isOpen(),
+          );
+          if (opening) state.trackStickyBlock(stickyKey);
+        },
         reasoningHint: _reasoningHint(turn, index),
         answerable: _answerable,
+        sticky: StickyCollapseWiring(
+          state: state,
+          blockKey: stickyKey,
+          onCollapse: () => state.collapseProcessGroup(key),
+          isExpanded: isOpen,
+        ),
       );
     }
     // 文件卡（第四轮反馈 6）：present 工具交付的文件列表。
@@ -300,6 +315,9 @@ class MessageItem extends StatelessWidget {
                   // concise 档折叠态只留标题，不显示正文预览。
                   showPreview:
                       appSettings.workStepsDetail.settledReasoningPreview,
+                  // 粘性收起条：展开的思考全文滑出视口顶后，顶部留快捷收起。
+                  stickyState: state,
+                  stickyKey: 'think${message.seq}_$index',
                 ),
               // 纯文本模型的图片交接（反馈第 8 条手机端显示回路）：
               // 文本里的 [Image: source: .../<sha256>.<ext>] 占位换成取回的图。
@@ -367,6 +385,8 @@ class StreamingItem extends StatelessWidget {
             colors: colors,
             streaming: true,
             answerStarted: state.streamText.isNotEmpty,
+            stickyState: state,
+            stickyKey: 'thinkStream',
           ),
         // 流式回复同样带 AI 显式标识（内容一边生成一边可读）。
         AiOriginMarkRow(

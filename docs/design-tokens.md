@@ -344,6 +344,9 @@ ioCard/轮尾行/思考行全部复用既有语义色（mdCodeBlockBg/borderL1/b
 | 底部渐隐带高度（羽化） | `DsSpacing.chatVeilFeather` | 14 | dsh-go `BackdropVeil.feather` |
 | 列表底部留白（末尾 spacer，与 anchor 同值） | `DsSpacing.chatListOverlap` + `DsSpacing.chatVeilFeather` | 20 | dsh-go `chat_list.dart` 末尾 `SliverToBoxAdapter(SizedBox(height: bottomPad))`，其 bottomPad 同时喂给 anchor |
 | 输入条底部安全区余量 | `DsSpacing.chatComposerBottomPad` | 2 | composer 槽 SafeArea minimum；2026-11-30 由 8 收到 2，让底部免责声明贴住屏幕下沿，把空白让给会话列表 |
+| 粘性收起条垂直内距 | `DsSpacing.stickyBarPadV` | 6 | 顶部粘性条（展开块收起快捷条，2026-11-30） |
+| 粘性条「收起」按钮水平内距 | `DsSpacing.stickyBarBtnPadH` | 8 | 同上 |
+| 粘性条「收起」按钮垂直内距 | `DsSpacing.stickyBarBtnPadV` | 2 | 同上 |
 | 顶栏状态点直径 | `DsSpacing.chatStatusDot` | 6 | dsh-go `chat_header.dart` `_dot` |
 | 状态点与文字间距 | `DsSpacing.chatStatusDotGap` | 5 | dsh-go `_dotGap` |
 | 顶栏状态行高 | `DsSpacing.chatStatusRowHeight` | 20 | 本工程自定（官方单行顶栏 44 + 状态行） |
@@ -386,6 +389,7 @@ ioCard/轮尾行/思考行全部复用既有语义色（mdCodeBlockBg/borderL1/b
 | `chatGapCard` | 12 | 改动卡 / 生成卡 |
 | `chatGapFootnote` | 4 | 脚注 / 轮尾行 |
 | `chatStatusDot` / `chatStatusGap` / `chatStatusRow` | 6 / 6 / 20 | 顶栏状态行（安卓 gap 5 → R003 就近 6） |
+| `stickyBarPadV` / `stickyBarBtnPadH` / `stickyBarBtnPadV` | 6 / 8 / 2 | 顶部粘性收起条（2026-11-30） |
 | `changeCardRadius` / `changeCardIcon` / `changeCardThumb` | 16 / 16 / 40 | 两张卡与 diff 页（§4.17） |
 
 ## 4.13 会话页思考行 · dsh-go 形态（2026-11-20 task-7）

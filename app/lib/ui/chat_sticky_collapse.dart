@@ -1,0 +1,296 @@
+// ---------- 顶部粘性收起条 ----------
+//
+// 展开块（工具过程组 / 思考全文）的收起按钮滑出视口后，钉在会话列表顶部：
+// 正文继续可滑，用户随时能一键收起，不必再滑回展开处找那个小箭头。
+//
+// 规则（用户 2026-11-30 拍板）：
+// - 同时只「跟踪」一个块：展开另一个块时旧块**解除锁定但保持展开**；
+// - 点顶栏「收起」→ 收起该块，并由列表侧补偿滚动位置，视线不跳。
+//
+// 为什么单独一个 mixin 而不是塞进 GroupExpandState：钉住是「视口」层面的
+// 临时态（滚动时随时变），GroupExpandState 管的是「内容」的持久展开态
+// （跨历史 reload 稳定）。两者生命周期不同，分开住更清楚。
+
+library;
+
+import 'package:material_ui/material_ui.dart';
+
+import '../design/tokens.dart';
+
+/// 粘性收起条的接线参数：把这个组件的标题行/展开体接到状态里。
+class StickyCollapseWiring {
+  const StickyCollapseWiring({
+    required this.state,
+    required this.blockKey,
+    required this.onCollapse,
+    required this.isExpanded,
+  });
+
+  final StickyCollapseState state;
+
+  /// 块的稳定标识（同一块跨重建不变）。
+  final String blockKey;
+
+  /// 收起动作。
+  final VoidCallback onCollapse;
+
+  /// 块当前是否仍展开（收起后顶栏就该消失）。
+  final bool Function() isExpanded;
+
+  /// 包住标题行（滑出视口顶后顶栏接管）。
+  Widget wrapHeader({required String title, required Widget child}) =>
+      StickyHeader(
+        state: state,
+        blockKey: blockKey,
+        title: title,
+        onCollapse: onCollapse,
+        isExpanded: isExpanded,
+        child: child,
+      );
+
+  /// 展开体的定位键（量被折叠掉的高度，补偿滚动用）。
+  GlobalKey get bodyKey => state.stickyBodyKey(blockKey);
+}
+
+/// 一个已登记的可钉顶展开块。
+class StickyBlockEntry {
+  StickyBlockEntry({
+    required this.title,
+    required this.onCollapse,
+    required this.isExpanded,
+    required this.headerKey,
+    required this.bodyKey,
+  });
+
+  /// 顶栏标题（现值，重建时更新）。
+  final String title;
+
+  /// 收起动作。
+  final VoidCallback onCollapse;
+
+  /// 当前是否仍展开（收起后顶栏就该消失）。
+  final bool Function() isExpanded;
+
+  /// 标题行的定位键（判它是否滑出视口顶）。
+  final GlobalKey headerKey;
+
+  /// 展开体的定位键（量被折叠掉的高度，补偿滚动用）。
+  final GlobalKey bodyKey;
+}
+
+/// 粘性收起条的状态宿主（挂在 ChatState 上）。
+mixin StickyCollapseState on ChangeNotifier {
+  final Map<String, StickyBlockEntry> _blocks = {};
+  final Map<String, GlobalKey> _bodyKeys = {};
+  String? _trackedKey;
+  bool _stickyVisible = false;
+
+  /// 当前跟踪的块（没跟踪 / 已收起 / 未登记 → null）。
+  StickyBlockEntry? get trackedEntry {
+    final key = _trackedKey;
+    if (key == null) return null;
+    final entry = _blocks[key];
+    if (entry == null || !entry.isExpanded()) return null;
+    return entry;
+  }
+
+  /// 当前跟踪的块 key（列表侧补偿滚动时要用）。
+  String? get stickyTrackedKey => _trackedKey;
+
+  /// 顶栏是否该显示。
+  bool get stickyVisible => _stickyVisible;
+
+  /// 顶栏标题（没显示时为空）。
+  String get stickyTitle {
+    if (!_stickyVisible) return '';
+    final entry = trackedEntry;
+    return entry == null ? '' : entry.title;
+  }
+
+  /// 登记一个块（按 key 覆盖，天然幂等）。
+  void registerStickyBlock(String key, StickyBlockEntry entry) {
+    _blocks[key] = entry;
+  }
+
+  /// 注销一个块。
+  void unregisterStickyBlock(String key) {
+    _blocks.remove(key);
+    if (_trackedKey == key) {
+      _trackedKey = null;
+      _stickyVisible = false;
+      notifyListeners();
+    }
+  }
+
+  /// 跟踪某个块（同时只跟踪一个）。
+  ///
+  /// 展开另一个块时调用：旧的自动解除锁定，但**保持展开**（不自动收起）。
+  void trackStickyBlock(String key) {
+    if (_trackedKey == key) return;
+    _trackedKey = key;
+    notifyListeners();
+  }
+
+  /// 停止跟踪（块被收起 / 会话切换）。
+  void untrackStickyBlock([String? key]) {
+    if (key != null && _trackedKey != key) return;
+    if (_trackedKey == null) return;
+    _trackedKey = null;
+    _stickyVisible = false;
+    notifyListeners();
+  }
+
+  /// 顶栏可见性（由列表侧按标题行位置算）。
+  void setStickyVisible(bool visible) {
+    if (_stickyVisible == visible) return;
+    _stickyVisible = visible;
+    notifyListeners();
+  }
+
+  /// 展开体的定位键（同一 key 恒定同一把，便于量高度）。
+  GlobalKey stickyBodyKey(String key) =>
+      _bodyKeys.putIfAbsent(key, GlobalKey.new);
+}
+
+/// 展开块的标题行：包一层定位键 + 登记到状态里。
+///
+/// 标题滑出视口顶后，列表侧就把它顶到顶部当粘性收起条用。
+class StickyHeader extends StatefulWidget {
+  const StickyHeader({
+    super.key,
+    required this.state,
+    required this.blockKey,
+    required this.title,
+    required this.onCollapse,
+    required this.isExpanded,
+    required this.child,
+  });
+
+  final StickyCollapseState state;
+  final String blockKey;
+  final String title;
+  final VoidCallback onCollapse;
+
+  /// 块当前是否展开（收起后顶栏消失）。
+  final bool Function() isExpanded;
+  final Widget child;
+
+  @override
+  State<StickyHeader> createState() => _StickyHeaderState();
+}
+
+class _StickyHeaderState extends State<StickyHeader> {
+  final _headerKey = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    _register();
+  }
+
+  @override
+  void didUpdateWidget(StickyHeader old) {
+    super.didUpdateWidget(old);
+    if (old.blockKey != widget.blockKey) {
+      old.state.unregisterStickyBlock(old.blockKey);
+    }
+    _register();
+  }
+
+  @override
+  void dispose() {
+    widget.state.unregisterStickyBlock(widget.blockKey);
+    super.dispose();
+  }
+
+  void _register() {
+    widget.state.registerStickyBlock(
+      widget.blockKey,
+      StickyBlockEntry(
+        title: widget.title,
+        onCollapse: widget.onCollapse,
+        isExpanded: widget.isExpanded,
+        headerKey: _headerKey,
+        bodyKey: widget.state.stickyBodyKey(widget.blockKey),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return KeyedSubtree(key: _headerKey, child: widget.child);
+  }
+}
+
+/// 顶部粘性收起条：标题 + 「收起」。
+///
+/// 点标题回到该块的展开处（用户抱怨的「要滑回去才能收」的反向操作）；
+/// 点「收起」收起它（列表侧再补偿滚动，视线不跳）。
+class StickyCollapseBar extends StatelessWidget {
+  const StickyCollapseBar({
+    super.key,
+    required this.colors,
+    required this.title,
+    required this.onCollapse,
+    this.onTapTitle,
+  });
+
+  final DsColors colors;
+  final String title;
+
+  /// 收起当前块。
+  final VoidCallback onCollapse;
+
+  /// 点标题回到展开处（可空）。
+  final VoidCallback? onTapTitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = colors;
+    final label = Text(
+      title,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: DsTypography.small.copyWith(color: c.labelSecondary),
+    );
+    return Container(
+      decoration: BoxDecoration(
+        color: c.bgBase,
+        border: Border(bottom: BorderSide(color: c.borderL1)),
+      ),
+      padding: const EdgeInsets.symmetric(
+        horizontal: DsSpacing.screenPad,
+        vertical: DsSpacing.stickyBarPadV,
+      ),
+      child: Row(
+        children: [
+          if (onTapTitle != null)
+            Expanded(child: InkWell(onTap: onTapTitle, child: label))
+          else
+            Expanded(child: label),
+          const SizedBox(width: DsSpacing.chipIconGap),
+          InkWell(
+            onTap: onCollapse,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: DsSpacing.stickyBarBtnPadH,
+                vertical: DsSpacing.stickyBarBtnPadV,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.expand_less, size: 16, color: c.brand),
+                  const SizedBox(width: DsSpacing.chipIconGap),
+                  Text(
+                    '收起',
+                    style: DsTypography.small.copyWith(color: c.brand),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

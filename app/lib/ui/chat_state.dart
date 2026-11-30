@@ -18,6 +18,7 @@ import 'chat_command_actions.dart';
 import 'chat_history_actions.dart';
 import 'chat_queue_actions.dart';
 import 'chat_expand_state.dart';
+import 'chat_sticky_collapse.dart';
 import 'chat_hitl_actions.dart';
 import 'history_snapshot_cache.dart';
 import 'chat_setup_state.dart';
@@ -59,7 +60,8 @@ class BatchArchiveResult {
   int get total => archived + failed;
 }
 
-class ChatState extends ChangeNotifier with GroupExpandState, ChatSetupState {
+class ChatState extends ChangeNotifier
+    with GroupExpandState, ChatSetupState, StickyCollapseState {
   ChatState(this._gateway) {
     _sub = _gateway.events.listen(_handleGatewayEvent);
     _stateSub = _gateway.state.listen(_onGatewayState);
