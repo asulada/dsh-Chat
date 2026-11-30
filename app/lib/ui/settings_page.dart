@@ -19,6 +19,7 @@ import 'package:flutter/services.dart';
 
 import 'dart:async';
 
+import '../bridge/bridge_version.dart';
 import '../bridge/credentials.dart';
 import '../bridge/dlog.dart';
 import '../bridge/gateway.dart';
@@ -33,6 +34,7 @@ import 'legal_page.dart';
 import 'window_class.dart';
 import 'notify_prefs.dart';
 
+part 'settings_bridge.dart';
 part 'settings_sections.dart';
 part 'settings_legal.dart';
 part 'settings_widgets.dart';

@@ -50,6 +50,7 @@ class _ConnectionSection extends StatelessWidget {
             title: deviceName.isEmpty ? 'DSH Bridge' : deviceName,
             subtitle: deviceId.isEmpty ? '设备 ID 未提供' : deviceId,
           ),
+          _BridgeVersionRow(colors: c, baseUrl: base),
           if (scopes.isNotEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(
