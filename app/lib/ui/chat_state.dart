@@ -909,8 +909,11 @@ class ChatState extends ChangeNotifier
   void settleStreamTextIfCommitted() {
     final held = _heldStreamSeq;
     if (held == null) return;
+    // 只认同一个 seq：committed 帧的 seq 就是服务端序号，历史里若有这条正文
+    // 必是同一个 seq。放宽到 `>=` 会在「这页只截到后面的消息」时把仍在屏上
+    // 的正文误判为已接住而摘掉——正是要避免的丢失。
     final onScreen = messages.any(
-      (m) => m.role == 'assistant' && m.seq >= held && m.text.trim().isNotEmpty,
+      (m) => m.role == 'assistant' && m.seq == held && m.text.trim().isNotEmpty,
     );
     if (!onScreen) return;
     streamText = _tailAfter(streamText, _heldTextOffset);

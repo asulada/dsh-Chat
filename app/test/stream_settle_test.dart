@@ -253,6 +253,43 @@ void main() {
     gw.dispose();
   });
 
+  test('历史里只有更晚的正文（本条被裁掉）时，攥着的正文不摘', () async {
+    final gw = _FakeGateway();
+    final state = ChatState(gw);
+    state.sessionId = 's1';
+    state.streaming = true;
+    state.streamText = '中途那条正文';
+
+    // 这次重拉回来的是同一轮里**更晚**的一条（seq 40），seq 33 被裁剪掉了。
+    gw.historyReply = {
+      'events': [_userEvent(10, '问题'), _assistantEvent(40, '最终回答')],
+      'hasMore': false,
+    };
+    gw.push(
+      CommittedEvent(
+        const MessageCommitted(
+          sessionId: 's1',
+          role: 'assistant',
+          seq: 33,
+          turn: 1,
+          step: 3,
+          hasReplyContent: true,
+        ),
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(
+      state.streamText,
+      contains('中途那条正文'),
+      reason: '历史里没有 seq 33 这条，摘掉就丢内容',
+    );
+
+    state.dispose();
+    gw.dispose();
+  });
+
   test('历史已经接住这条正文时，收尾不产生重复消息', () async {
     final gw = _FakeGateway();
     final state = ChatState(gw);
