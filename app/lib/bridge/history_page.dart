@@ -52,7 +52,10 @@ class DeliverableFile {
   final String? description;
 
   /// 文件名（路径最后一段），UI 主标题。
-  String get name => path.split('/').last;
+  ///
+  /// 内核给的是 **Windows 反斜杠**路径（`D:\\ai\\…\\x.png`），只按 `/` 切会把整条
+  /// 路径当文件名显示（真机截图里卡片标题就是一条 `D:\\ai\\短剧\\…`）。两种都认。
+  String get name => path.replaceAll('\\', '/').split('/').last;
 }
 
 /// 模型重试信息（内核 `llm/retry` 事件）。

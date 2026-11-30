@@ -49,6 +49,14 @@ class MessageItem extends StatelessWidget {
 
   /// 媒体块下载器（桥 media-blocks-v1；chat_page 与 [imageFetcher] 同批注入）。
   static MediaBytesFetcher? mediaFetcher;
+  /// 当前会话的绝对路径（交付卡补全相对路径用）；找不到就回 null。
+  static String? _sessionCwd(ChatState state) {
+    for (final session in state.sessions) {
+      if (session.id == state.sessionId) return session.cwdAbsolute;
+    }
+    return null;
+  }
+
   /// 尾部媒体列表：正文里已经内联出图的图片不再重复出现（见 md_view 的 imageBuilder）。
   static List<Widget> _trailingMediaTiles(ChatMessage message, DsColors colors) {
     final inlined = markdownImageTargets(
@@ -172,6 +180,7 @@ class MessageItem extends StatelessWidget {
         files: message.files,
         colors: colors,
         gateway: state.gateway,
+        cwd: _sessionCwd(state),
       );
     }
     // 命令卡（第六轮反馈 m03878）：斜杠命令执行的本地回执——
@@ -425,6 +434,7 @@ class DeliverablesCard extends StatelessWidget {
     required this.files,
     required this.colors,
     required this.gateway,
+    this.cwd,
   });
 
   final List<DeliverableFile> files;
@@ -433,6 +443,9 @@ class DeliverablesCard extends StatelessWidget {
   /// 当前会话的 gateway（resolve/readContent/openFile 都要走 REST）。
   final GatewayClient gateway;
 
+  /// 会话绝对路径：卡片里的相对路径靠它补全（见 `absolutizeWorkspacePath`）。
+  final String? cwd;
+
   void _open(BuildContext context, DeliverableFile f) {
     openWorkspaceFile(
       context,
@@ -440,6 +453,7 @@ class DeliverablesCard extends StatelessWidget {
       path: f.path,
       name: f.name,
       colors: colors,
+      cwd: cwd,
     );
   }
 
