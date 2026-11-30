@@ -32,13 +32,17 @@ Future<void> openWorkspaceFile(
   required DsColors colors,
   String? cwd,
 }) async {
-  if (_isMarkdown(path)) {
+  // 交付卡/产物卡里的路径可能是**相对会话 cwd** 的（内核 present 工具常这么给），
+  // 而 `/roots/resolve` 只收绝对路径 —— 相对路径会 400 `PATH_NOT_ABSOLUTE`，
+  // 真机上表现为点开就「文件读取失败」（2026-12-01）。先补全再问桥。
+  final absolute = absolutizeWorkspacePath(path, cwd);
+  if (_isMarkdown(absolute)) {
     await Navigator.push<void>(
       context,
       MaterialPageRoute<void>(
         builder: (_) => MdViewerPage(
           gateway: gateway,
-          absolutePath: path,
+          absolutePath: absolute,
           title: name,
           colors: colors,
         ),
@@ -47,10 +51,6 @@ Future<void> openWorkspaceFile(
     return;
   }
   final messenger = ScaffoldMessenger.of(context);
-  // 交付卡/产物卡里的路径可能是**相对会话 cwd** 的（内核 present 工具就常这么给）：
-  // `/roots/resolve` 只收绝对路径，相对路径会 400 PATH_NOT_ABSOLUTE —— 真机上
-  // 表现为点开就「文件读取失败」（2026-12-01）。这里先按 cwd 补全再问桥。
-  final absolute = absolutizeWorkspacePath(path, cwd);
   try {
     final resolved = await gatewayResolvePath(gateway, absolute);
     final bytes =
@@ -68,11 +68,11 @@ Future<void> openWorkspaceFile(
     await shareWorkspaceFile(
       context,
       gateway: gateway,
-      path: path,
+      path: absolute,
       name: name,
     );
   } on RequestException catch (e) {
-    // 带上 code：光说「文件读取失败」看不出是路径不在根内、还是 400 相对路径。
+    // 带上 message：光说「文件读取失败」看不出是路径不在根内、还是 400 相对路径。
     _warn(messenger, '文件读取失败：${e.message}');
   } on Exception {
     _warn(messenger, '打开失败');
@@ -81,59 +81,15 @@ Future<void> openWorkspaceFile(
 
 /// 把卡片里的路径补成绝对路径（桥的 `/roots/resolve` 只收绝对路径）。
 ///
-/// 三类输入：`D:\\…`、`/…`（已是绝对）→ 只统一斜杠；`out/x.png` 这类相对路径
+/// 三类输入：`D:\…`、`/…`（已是绝对）→ 只统一斜杠；`out/x.png` 这类相对路径
 /// → 拼到会话 cwd 后面；没有 cwd 就原样返回（让桥给出准确的错误码）。
 String absolutizeWorkspacePath(String path, String? cwd) {
-  final normalized = path.replaceAll('\\', '/');
-  final absolute = normalized.startsWith('/') ||
-      RegExp(r'^[A-Za-z]:/').hasMatch(normalized);
+  final normalized = path.replaceAll(r'\', '/');
+  final absolute =
+      normalized.startsWith('/') || RegExp(r'^[A-Za-z]:/').hasMatch(normalized);
   if (absolute) return normalized;
   if (cwd == null || cwd.isEmpty) return normalized;
-  final base = cwd.replaceAll('\\', '/').replaceAll(RegExp(r'/+
-
-/// 分享工作区文件（真文件字节，不是路径文本）。
-///
-/// 平台通道不支持文件分享时，退回分享路径并明确说明是路径，避免
-/// 用户以为对方收到了文件。
-Future<void> shareWorkspaceFile(
-  BuildContext context, {
-  required GatewayClient gateway,
-  required String path,
-  required String name,
-}) async {
-  final messenger = ScaffoldMessenger.of(context);
-  try {
-    final resolved = await gatewayResolvePath(gateway, path);
-    final bytes =
-        await gatewayReadFileBytes(gateway, resolved.rootId, resolved.path);
-    final shared = await DshPlatform.shareFile(
-      name: name,
-      bytes: bytes,
-      mime: resolved.contentType,
-    );
-    if (!messenger.mounted) return;
-    if (shared) return;
-    await _fallbackSharePath(messenger, path, '当前平台不支持文件分享，已改为分享路径');
-  } on Exception {
-    await _fallbackSharePath(messenger, path, '文件读取失败，已改为分享路径');
-  }
-}
-
-Future<void> _fallbackSharePath(
-  ScaffoldMessengerState messenger,
-  String path,
-  String tip,
-) async {
-  final ok = await DshPlatform.share(path);
-  if (!messenger.mounted) return;
-  messenger.showSnackBar(SnackBar(content: Text(ok ? tip : '分享暂不可用')));
-}
-
-void _warn(ScaffoldMessengerState messenger, String text) {
-  if (!messenger.mounted) return;
-  messenger.showSnackBar(SnackBar(content: Text(text)));
-}
-), '');
+  final base = cwd.replaceAll(r'\', '/').replaceAll(RegExp(r'/+$'), '');
   return '$base/$normalized';
 }
 
