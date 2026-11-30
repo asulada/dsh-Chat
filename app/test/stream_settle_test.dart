@@ -290,6 +290,93 @@ void main() {
     gw.dispose();
   });
 
+  test('一轮里两次带正文的 committed：历史只回后一条时前一段不被摘掉', () async {
+    final gw = _FakeGateway();
+    final state = ChatState(gw);
+    state.sessionId = 's1';
+    state.streaming = true;
+
+    // 第一段（seq33）：committed 时正文已到「我先核对代码」。
+    state.streamText = '我先核对代码';
+    state.holdStreamText(33);
+    // 工具跑完，内核提交最终回答（seq40）：又一个 hold。
+    state.streamText = '我先核对代码结果如下';
+    state.holdStreamText(40);
+
+    // 这次重拉只回了 seq40（seq33 被裁剪 / 只拿到最后一页）。
+    gw.historyReply = {
+      'events': [_userEvent(10, '问题'), _assistantEvent(40, '结果如下')],
+      'hasMore': false,
+    };
+    await state.reloadHistory();
+    await Future<void>.delayed(Duration.zero);
+
+    expect(
+      state.streamText,
+      contains('我先核对代码'),
+      reason: 'seq33 没被历史接住，它在屏上的正文不能跟着 seq40 一起摘掉',
+    );
+
+    state.dispose();
+    gw.dispose();
+  });
+
+  test('一轮里两次带正文、历史都接住：两段前缀都摘掉，只留续写的尾巴', () async {
+    final gw = _FakeGateway();
+    final state = ChatState(gw);
+    state.sessionId = 's1';
+    state.streaming = true;
+    state.streamText = '第一段';
+    state.holdStreamText(33);
+    state.streamText = '第一段第二段';
+    state.holdStreamText(40);
+    state.streamText = '第一段第二段尾巴';
+
+    gw.historyReply = {
+      'events': [
+        _userEvent(10, '问题'),
+        _assistantEvent(33, '第一段'),
+        _assistantEvent(40, '第二段'),
+      ],
+      'hasMore': false,
+    };
+    await state.reloadHistory();
+    await Future<void>.delayed(Duration.zero);
+
+    expect(state.streamText, '尾巴', reason: '两段都落库了，只留下续写部分');
+
+    state.dispose();
+    gw.dispose();
+  });
+
+  test('轮结束时两段都没被接住：按段各固化一条，不粘成一段也不丢', () async {
+    final gw = _FakeGateway();
+    final state = ChatState(gw);
+    state.sessionId = 's1';
+    state.streaming = true;
+    state.streamText = '第一段正文';
+    state.holdStreamText(33);
+    state.streamText = '第一段正文第二段正文';
+    state.holdStreamText(40);
+
+    gw.push(TurnEndedEvent('s1', 'completed'));
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+
+    final replies = state.messages
+        .where((m) => m.role == 'assistant' && m.localEcho)
+        .toList();
+    expect(replies, hasLength(2), reason: '两段是两个 seq，各存一条');
+    expect(replies[0].seq, 33);
+    expect(replies[0].text, '第一段正文');
+    expect(replies[1].seq, 40);
+    expect(replies[1].text, '第二段正文');
+    expect(state.streamText, isEmpty);
+
+    state.dispose();
+    gw.dispose();
+  });
+
   test('历史已经接住这条正文时，收尾不产生重复消息', () async {
     final gw = _FakeGateway();
     final state = ChatState(gw);
