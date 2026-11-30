@@ -281,6 +281,7 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
 - `gpt_markdown 任务列表溢出` —— 1.4.0 把 Material Checkbox 塞进 WidgetSpan，中文行高算出 ~10 万像素宽 → RenderFlex 溢出（debug 红底黄黑斜纹）：必须传 `checkboxBuilder` 自绘。
 - `gpt_markdown 任务列表圆点` —— 源码 `- [x] foo` 会先被 listMarker 吃掉成无序列表项：渲染前用 `normalizeTaskLists()` 去掉列表符号。
 - `外部写入不刷新` —— bridge 只在 `chat.session.event` 推 eventType（无事件体），且 `committed role=user` 分支容易漏：所有 session event 都要防抖重拉 history。
+- `正文出来又被收回去` —— 一轮可连续提交多条带正文的 `assistant/message`（工具前一句、工具后一句），`hasReplyContent` 为真时**不许当帧清 `streamText`**：接替它的 `reloadHistory` 是一次网络往返（真机实测空窗 11.4s），失败/裁剪/归档 404 时正文永远接不回来。口径是「攥住（`holdStreamText` 按段记 seq）→ 历史真含该 seq 才摘前缀；轮结束没接住就固化成 `localEcho` 消息」。回归用例 `app/test/stream_settle_test.dart`。
 
 **Flutter-OH 构建坑位（`app/ohos/`，2026-11-25 实跑踩出，全部已修）**：
 
