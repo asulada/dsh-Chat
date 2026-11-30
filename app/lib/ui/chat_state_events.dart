@@ -39,7 +39,11 @@ void _onGatewayEvent(ChatState state, GatewayEvent event) {
       // e08b6b5）——不能把它当「回答已结束」：不清 streaming、不清工具
       // 缓冲、不收起；正文提交了才清正文流式缓冲（工具行继续跑）。
       if (committed.role == 'assistant') {
-        if (committed.hasReplyContent) state.clearStreamText();
+        // 带正文的 committed 只「攥住」不清：接替它的 reloadHistory 还要
+        // 一次网络往返，当帧清空会让正文先闪现再消失（真机 2026-12-01：
+        // 中途 committed 到最终 committed 间隔 11.4s）。历史到屏后由
+        // settleStreamTextIfCommitted 清；重拉失败则保留，不丢内容。
+        if (committed.hasReplyContent) state.holdStreamText(committed.seq);
         state.reloadHistory();
       } else {
         // 用户消息落库：可能是本端发的（本地已乐观上屏），也可能是别的端
@@ -58,7 +62,7 @@ void _onGatewayEvent(ChatState state, GatewayEvent event) {
       // 截断提示。TurnFailed（桥失败轮替代 turn.end）另有分支。
       if (!state._isCurrent(sessionId)) return;
       state.streaming = false;
-      state._clearStream();
+      state.endStream();
       const abortKinds = {'aborted', 'interrupted', 'error'};
       if (!abortKinds.contains(reasonKind)) {
         state.collapseOnAssistantCommitted(state.messages);
@@ -69,7 +73,7 @@ void _onGatewayEvent(ChatState state, GatewayEvent event) {
       if (!state._isCurrent(sessionId)) return;
       state.streaming = false;
       state.maxTokensNotice = false;
-      state._clearStream();
+      state.endStream();
       state.lastError = message;
       state._notify();
     case GatewayErrorEvent(:final error):
@@ -95,7 +99,7 @@ void _onGatewayEvent(ChatState state, GatewayEvent event) {
       }
       if (!state.streaming) return;
       state.streaming = false;
-      state._clearStream();
+      state.endStream();
       state.reloadHistory();
     case SessionSnapshotEvent(:final snapshot):
       // `chat.session.snapshot`（能力位 session-snapshot-v1）：只记每个会话的

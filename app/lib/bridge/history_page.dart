@@ -129,6 +129,7 @@ class ChatMessage {
     this.startedAt,
     this.finishedAt,
     this.retryInfo,
+    this.localEcho = false,
   });
 
   final String role; // 'user' | 'assistant' | 'process' | 'error' | 'files' | 'command' | 'retry'
@@ -170,6 +171,15 @@ class ChatMessage {
   /// 它算「用时」（问题 4：过程组首尾漏掉工具之间的模型思考时间）。
   int? turnStartedAt;
   int? turnFinishedAt;
+
+  /// 本地合成、服务端历史里还没有的回复（[ChatState.flushHeldStreamText]
+  /// 在轮结束时把没被历史接住的流式正文固化成消息）。
+  ///
+  /// 它与「已 committed」的消息同样带 seq，区别只是**还没在历史里见到**：
+  /// 重拉合并时服务端出现同条（seq 或文本相同）就让它让位，否则保留——
+  /// 否则一次拿不到历史的刷新又会把用户刚看到的正文冲掉（2026-12-01 真机
+  /// 「回答出来了又自己收回去了」）。
+  bool localEcho;
 
   bool get isUser => role == 'user';
   bool get isProcess => role == 'process';

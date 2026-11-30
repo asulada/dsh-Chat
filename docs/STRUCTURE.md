@@ -229,6 +229,7 @@
 | `app_settings_test.dart` | `normalizeFontScale`（NaN/Inf/越界夹取）、`AppFontScaler` 与系统字号相乘、`AppSettings` 默认值与 `effectiveFontScale`、**通用设置四项 round-trip（官方 token 字符串存读、未知名回默认、setX notify）——2026-11-16** |
 | `settings_page_test.dart` | 设置页渲染：界面风格三档 / 繁忙发送模式两档 / 字号滑块与跟随系统 / 诊断日志开关均真实生效、**通用分区渲染与四行接线（verbose 隐藏「收起后显示的回复」）——2026-11-16** |
 | `work_steps_test.dart` | `turnsOf` 轮分组 / `turnIsRunning` / `finalReplyIndexOf` / `visibleMessagesOf`（final 只保留最终回答、运行中全可见、无合格消息不猜） |
+| `stream_settle_test.dart` | 流式正文「出来又被收回去」（2026-12-01 真机）：committed 当帧不再清正文、历史到屏且真含该正文后才摘掉已落库前缀、committed 后续写正文只摘前缀、重拉 404 时正文保留不丢 | ✅ 单测覆盖 |
 | `code_diff_test.dart` | `codeDiffOfCall` edit/write 参数解析与 +/-/ctx 行序、`tools.` 前缀、坏输入 null；`codeDiffsOfTurn` 只取最后一轮 |
 | `plus_panel_test.dart` | 「+」附件面板（2026-11-22，§4.19）：只列本仓真有的「相册 / 文件」两格（拍照 / 生成 / 语音通话 / 手机操控·确认方式 findsNothing，守住不做假按钮）、「本对话」卡片两行齐全、计划模式 Switch 发 `/plan` 与 `/plan off`（无会话时不可点）、「文件」格在输入框插入 `@`；**2026-11-24 IKXQ5K：新增「模型」「模式」两行——无会话时可点、行值可见、面板内 Switch 仍只有一个** | ✅ widget 覆盖 |
 | `chat_setup_test.dart` | 新会话配置与模型文案（2026-11-24 IKXQ5K/L）：草稿里的模型与权限在建会话后补应用（select-model + permission，模式随 session-create 的 agentPreset 下发）、没选配置时不补帧、草稿补完即清空、modelLabel 取服务端 models 帧的 current.model、没会话时 chip 不显示、切模型后显示与实际运行一致 | ✅ 单测覆盖 |

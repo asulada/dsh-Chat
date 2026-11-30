@@ -764,7 +764,8 @@ class ChatState extends ChangeNotifier
     final id = sessionId;
     if (!streaming || id == null || id.isEmpty) return;
     streaming = false;
-    _clearStream();
+    // 用户点停止也要留住已经写的正文（endStream 先固化再清缓冲）。
+    endStream();
     lastError = null;
     notifyListeners();
     try {
@@ -871,6 +872,93 @@ class ChatState extends ChangeNotifier
   void clearStreamText() {
     streamText = '';
     streamReasoning = '';
+    _heldStreamSeq = null;
+    _heldTextOffset = 0;
+    _heldReasoningOffset = 0;
+  }
+
+  /// 已 committed、但接替它的历史还没到屏的正文 seq（见 [holdStreamText]）。
+  ///
+  /// 内核一轮里会提交**多条** assistant 消息，中途那条也可能带正文
+  /// （真机 2026-12-01：seq33 带正文 + 工具调用，seq40 才是最终回答，
+  /// 间隔 11.4s）。committed 只是「已落库」，替换它的 `reloadHistory()`
+  /// 还要一次网络往返——旧实现在 committed 当帧就 `clearStreamText()`，
+  /// 于是正文先上屏、随即凭空消失，等历史回来才重新出现，用户看到的是
+  /// 「回答出来了又被收回去」。改为：committed 时只记下「已落库到正文第
+  /// 几个字符」，流式缓冲照旧留在屏上；等重拉回来的历史真的含这条正文，
+  /// 再把这一段前缀摘掉（[settleStreamTextIfCommitted]），失败则保留。
+  int? _heldStreamSeq;
+
+  /// 已 committed 的那部分正文长度（[streamText] 的前缀）。
+  int _heldTextOffset = 0;
+  int _heldReasoningOffset = 0;
+
+  /// committed（带正文）时调用：记下此刻正文长度作为「已落库前缀」。
+  ///
+  /// 不清空、不打断渲染；之后的 delta 继续追加（内核中断续写时属同一段
+  /// 正文的下一条消息，历史到屏后前缀与本段会各自归位）。
+  void holdStreamText(int seq) {
+    _heldStreamSeq = seq;
+    _heldTextOffset = streamText.length;
+    _heldReasoningOffset = streamReasoning.length;
+  }
+
+  /// reloadHistory 换上 messages 后调用：历史里已经有这条 committed 正文
+  /// 才把已落库的前缀从流式缓冲里摘掉；没有（页被裁剪 / 404 / 只拿到更早
+  /// 的页）就继续攥着，宁可重复显示也不要凭空消失。
+  void settleStreamTextIfCommitted() {
+    final held = _heldStreamSeq;
+    if (held == null) return;
+    final onScreen = messages.any(
+      (m) => m.role == 'assistant' && m.seq >= held && m.text.trim().isNotEmpty,
+    );
+    if (!onScreen) return;
+    streamText = _tailAfter(streamText, _heldTextOffset);
+    streamReasoning = _tailAfter(streamReasoning, _heldReasoningOffset);
+    _heldStreamSeq = null;
+    _heldTextOffset = 0;
+    _heldReasoningOffset = 0;
+  }
+
+  /// 轮结束时调用：还没被历史接住的流式正文就地固化成一条本地消息。
+  ///
+  /// `streaming=false` 会让流式行整行消失，若此时正文还攥在 buffer 里
+  /// （历史没拉回来 / 页被裁剪 / 404），用户看到的就是「答完了，正文也没了」。
+  /// 固化时用已 committed 的 seq 作消息序号：下次历史真带上这条时，
+  /// `mergeRefreshedHistory` 按 seq 用服务端版本替换掉它，不会重复。
+  void flushHeldStreamText() {
+    final held = _heldStreamSeq;
+    if (held == null) return;
+    final text = streamText.trim();
+    final reasoning = streamReasoning.trim();
+    _heldStreamSeq = null;
+    _heldTextOffset = 0;
+    _heldReasoningOffset = 0;
+    if (text.isEmpty && reasoning.isEmpty) return;
+    streamText = '';
+    streamReasoning = '';
+    final exists = messages.any(
+      (m) => m.role == 'assistant' && m.seq == held && m.text.trim().isNotEmpty,
+    );
+    if (exists) return;
+    messages = [
+      ...messages,
+      ChatMessage(
+        role: 'assistant',
+        text: text,
+        reasoning: reasoning,
+        seq: held,
+        finishedAt: DateTime.now().millisecondsSinceEpoch,
+        localEcho: true,
+      ),
+    ];
+  }
+
+  /// 取 [s] 在 [offset] 之后的部分（offset 越界时从尾部截断，不抛）。
+  static String _tailAfter(String s, int offset) {
+    if (offset <= 0) return s;
+    if (offset >= s.length) return '';
+    return s.substring(offset);
   }
 
   /// reloadHistory 后按 callId 去掉已持久化的流式工具行，防止同一工具
@@ -901,6 +989,15 @@ class ChatState extends ChangeNotifier
   void _clearStream() {
     clearStreamText();
     _toolBuffer.clear();
+  }
+
+  /// 轮结束：先把还没被历史接住的正文固化成消息，再清流式缓冲。
+  ///
+  /// 直接 `_clearStream()` 会让「答完了正文也消失」（streaming=false 后
+  /// 流式行整行不再渲染，而历史可能还没拉回来）。
+  void endStream() {
+    flushHeldStreamText();
+    _clearStream();
   }
 
   /// 服务端统计投影（`session-stats` 帧：sessionStats/tokenUsage/contextPressure）。
