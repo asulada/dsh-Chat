@@ -26,11 +26,13 @@ import '../bridge/gateway.dart';
 import '../bridge/notify.dart';
 import '../bridge/platform.dart';
 import '../bridge/release_check.dart';
+import '../bridge/release_notes.dart';
 import '../design/app_settings.dart';
 import '../design/tokens.dart';
 import 'legal_data_control.dart';
 import 'legal_docs.dart';
 import 'legal_page.dart';
+import 'release_changes.dart';
 import 'window_class.dart';
 import 'notify_prefs.dart';
 

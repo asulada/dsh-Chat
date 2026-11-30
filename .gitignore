@@ -99,3 +99,4 @@ app/ohos/package-lock.json
 # 签名材料与配置（绝不入库）
 app/ohos/signing/
 app/ohos/entry/signing/
+artifacts/*.app

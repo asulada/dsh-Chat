@@ -16,6 +16,7 @@ class _UpdateCheckRowState extends State<_UpdateCheckRow> {
   bool _checking = false;
   String? _result; // 展示在 subtitle 的结果行
   ReleaseInfo? _latest; // 最近一次检查拿到的远端发布信息（有新版时用于下载）
+  List<String> _changes = const []; // 「本次更新」变更清单（取不到就是空）
   String? _version; // 本机版本（运行时读构建注入，与「关于」页同源）
   Timer? _silentTimer; // 静默检查延迟；dispose 时取消（测试断言无 pending timer）
 
@@ -45,7 +46,12 @@ class _UpdateCheckRowState extends State<_UpdateCheckRow> {
     final rel = await _fetchQuiet();
     if (!mounted || rel == null) return;
     if (isNewerVersion(rel.versionParts, cur)) {
-      setState(() => _result = '发现新版本 ${rel.tag}');
+      final changes = await fetchReleaseChanges(rel.tag);
+      if (!mounted) return;
+      setState(() {
+        _result = '发现新版本 ${rel.tag}';
+        _changes = changes;
+      });
     }
   }
 
@@ -76,6 +82,7 @@ class _UpdateCheckRowState extends State<_UpdateCheckRow> {
       _checking = true;
       _result = null;
       _latest = null;
+      _changes = const [];
     });
     try {
       final rel = await fetchLatestRelease();
@@ -84,10 +91,14 @@ class _UpdateCheckRowState extends State<_UpdateCheckRow> {
       if (cur == null) {
         setState(() => _result = '本机版本读取失败，无法比较');
       } else if (isNewerVersion(rel.versionParts, cur)) {
+        final changes = await fetchReleaseChanges(rel.tag);
+        if (!mounted) return;
         setState(() {
           _latest = rel;
+          _changes = changes;
           _result = '发现新版本 ${rel.tag}，点此下载';
         });
+        await _showChangesDialog(rel, changes);
       } else {
         setState(() => _result = '已是最新版本（远端 ${rel.tag}）');
       }
@@ -97,6 +108,55 @@ class _UpdateCheckRowState extends State<_UpdateCheckRow> {
     } finally {
       if (mounted) setState(() => _checking = false);
     }
+  }
+
+  /// 弹出「本次更新」变更清单：有新版时附「下载更新」按钮。
+  Future<void> _showChangesDialog(ReleaseInfo rel, List<String> changes) async {
+    final c = widget.colors;
+    final download = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: c.settingsSurface,
+        title: Text(
+          '发现新版本 ${rel.tag}',
+          style: DsTypography.h4.copyWith(color: c.labelPrimary),
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (changes.isEmpty)
+                Text(
+                  '本次更新的明细暂未取到，可在仓库提交记录里查看。',
+                  style: DsTypography.caption.copyWith(color: c.labelTertiary),
+                )
+              else
+                ReleaseChangesSection(colors: c, changes: changes),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(
+              '稍后',
+              style: DsTypography.small.copyWith(color: c.labelSecondary),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(
+              '下载更新',
+              style: DsTypography.smallStrong.copyWith(color: c.brand),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (download != true) return;
+    if (!mounted) return;
+    await _download(rel);
   }
 
   /// 下载新版 APK（系统下载器）+ 轮询进度 + 完成自动拉起安装
@@ -179,7 +239,7 @@ class _UpdateCheckRowState extends State<_UpdateCheckRow> {
       onTap: _checking
           ? () {}
           : hasNew && latest != null
-          ? () => _download(latest)
+          ? () => _showChangesDialog(latest, _changes)
           : _check,
     );
   }

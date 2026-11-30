@@ -15,7 +15,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../bridge/dlog.dart';
 import '../bridge/platform.dart';
 import '../bridge/release_check.dart';
+import '../bridge/release_notes.dart';
 import '../design/tokens.dart';
+import 'release_changes.dart';
 
 /// 用户点过「稍后」的版本 tag；同 tag 不再打扰。
 const updateSkippedKey = 'update.skippedVersion';
@@ -70,12 +72,15 @@ Future<void> checkUpdateOnLaunch(BuildContext context) async {
     return;
   }
   if (!context.mounted) return;
+  final changes = await fetchReleaseChanges(latest.tag);
+  if (!context.mounted) return;
   final ok = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => _UpdatePromptDialog(
       latest: latest,
       localVersion: local,
       colors: DsColors(Theme.of(dialogContext).brightness == Brightness.dark),
+      changes: changes,
     ),
   );
   if (ok != true) {
@@ -98,11 +103,15 @@ class _UpdatePromptDialog extends StatelessWidget {
     required this.latest,
     required this.localVersion,
     required this.colors,
+    this.changes = const [],
   });
 
   final ReleaseInfo latest;
   final String localVersion;
   final DsColors colors;
+
+  /// 「本次更新」变更清单（取不到就是空，不显示该区块）。
+  final List<String> changes;
 
   @override
   Widget build(BuildContext context) {
@@ -116,27 +125,33 @@ class _UpdatePromptDialog extends StatelessWidget {
         '发现新版本 ${latest.tag}',
         style: DsTypography.h4.copyWith(color: c.labelPrimary),
       ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '当前 ${localVersion.split('+').first} → ${latest.tag}$sizeText',
-            style: DsTypography.small.copyWith(color: c.labelSecondary),
-          ),
-          if (notes.isNotEmpty) ...[
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '当前 ${localVersion.split('+').first} → ${latest.tag}$sizeText',
+              style: DsTypography.small.copyWith(color: c.labelSecondary),
+            ),
+            if (notes.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text(
+                notes,
+                style: DsTypography.caption.copyWith(color: c.labelTertiary),
+              ),
+            ],
+            if (changes.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              ReleaseChangesSection(colors: c, changes: changes),
+            ],
             const SizedBox(height: 10),
             Text(
-              notes,
+              '下载后会自动拉起安装；也可以稍后到「设置 → 检查更新」里再来一次。',
               style: DsTypography.caption.copyWith(color: c.labelTertiary),
             ),
           ],
-          const SizedBox(height: 10),
-          Text(
-            '下载后会自动拉起安装；也可以稍后到「设置 → 检查更新」里再来一次。',
-            style: DsTypography.caption.copyWith(color: c.labelTertiary),
-          ),
-        ],
+        ),
       ),
       actions: [
         TextButton(
