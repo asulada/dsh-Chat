@@ -21,6 +21,29 @@
 library;
 
 /// 一条媒体块。
+/// 正文里 markdown 图片语法指向的目标（`![alt](D:\\a\\b.png)` 里的 `D:\\a\\b.png`）。
+///
+/// 为什么需要它：桥的媒体块只带「这条消息附了哪些媒体」，不带「在正文哪个位置」，
+/// 所以「原位显示」只能在渲染时把正文里的目标与块对上 —— 比的是归一后的路径
+/// （见 [normalizeMediaPath]）。**只认 markdown 图片语法**：裸路径没法可靠区分
+/// 「想显示」和「只是提到」。
+List<String> markdownImageTargets(String text) {
+  final targets = <String>[];
+  for (final match in _markdownImagePattern.allMatches(text)) {
+    final target = match.group(1)?.trim();
+    if (target == null || target.isEmpty) continue;
+    targets.add(target);
+  }
+  return targets;
+}
+
+final RegExp _markdownImagePattern = RegExp(
+  r'!\[[^\]]*\]\(\s*<?([^)\s>]+)>?\s*\)',
+);
+
+/// 路径比较口径：统一正斜杠（Windows 的 `D:\a` 与 wire 里的 `D:/a` 是同一路径）。
+String normalizeMediaPath(String path) => path.replaceAll('\\', '/');
+
 class ContentMediaRef {
   const ContentMediaRef({
     required this.mediaType,

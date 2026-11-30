@@ -12,6 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../design/tokens.dart';
 import 'md_code_block.dart';
 import 'md_table.dart';
+import 'chat_media.dart';
 
 /// 把 `- [x] foo` / `* [ ] foo` 规整成 `[x] foo`。
 ///
@@ -86,6 +87,7 @@ class DsMarkdownView extends StatelessWidget {
     this.small = false,
     this.onLinkTap,
     this.onOpenPath,
+    this.mediaFetcher,
   });
 
   final String text;
@@ -100,6 +102,13 @@ class DsMarkdownView extends StatelessWidget {
 
   /// 工作区文件路径出口：返回 true 表示已处理（不再交给系统浏览器）。
   final Future<bool> Function(String raw)? onOpenPath;
+
+  /// 正文里图片的取字节出口（为空时退回默认渲染）。
+  ///
+  /// 桥只把「这条消息附了哪些媒体」放在消息上（media 块），不带位置；
+  /// 正文里的 markdown 图片语法要原位出图，就得在这里把目标接住，
+  /// 走与尾部媒体列表同一套取字节路径（roots/resolve → content）。
+  final MediaBytesFetcher? mediaFetcher;
 
   @override
   Widget build(BuildContext context) {
@@ -195,6 +204,8 @@ class DsMarkdownView extends StatelessWidget {
         // 链接可点（真机反馈第四轮 5）：外接浏览器打开，失败静默
         // （desktop/无法处理 scheme 时 launchUrl 抛异常，不打断聊天）。
         onLinkTap: (url, _) => _openLink(url),
+        imageBuilder: (context, url, width, height) =>
+            _inlineImage(context, url),
         // 代码块自绘：官方是灰底 + 「python … 复制」纯文字 banner + 分隔线，
         // 内置 CodeField 的语言标签是 surfaceContainerHighest 粉色 pill，
         // 高亮主题也写死成 val_highlight 默认色，与官方 Atom One Light 不符。
@@ -225,6 +236,28 @@ class DsMarkdownView extends StatelessWidget {
       ),
     );
   }
+
+  /// 正文里的图片：本地绝对路径交给媒体取字节链，其余仍按 URL 处理。
+  Widget _inlineImage(BuildContext context, String url) {
+    final fetcher = mediaFetcher;
+    if (fetcher != null && _isLocalAbsolute(url)) {
+      return DsInlineMediaImage(path: url, colors: colors, fetcher: fetcher);
+    }
+    // 非本地路径（或没接取字节出口）：保持原行为，失败就留空，
+    // 不要让一张外链图把整条消息的渲染顶掉。
+    return Image.network(
+      url,
+      fit: BoxFit.contain,
+      errorBuilder: (context, error, stack) => const SizedBox.shrink(),
+    );
+  }
+
+  static bool _isLocalAbsolute(String path) {
+    if (path.startsWith('/')) return true;
+    return _drivePathPattern.hasMatch(path);
+  }
+
+  static final RegExp _drivePathPattern = RegExp(r"^[A-Za-z]:[\\/]");
 
   /// 链接出口：测试注入优先，否则外接浏览器（失败静默）。
   void _openLink(String url) {

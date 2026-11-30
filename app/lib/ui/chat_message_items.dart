@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../bridge/gateway.dart';
+import '../bridge/media.dart';
 import '../bridge/models.dart';
 import '../design/app_settings.dart';
 import '../design/tokens.dart';
@@ -48,6 +49,31 @@ class MessageItem extends StatelessWidget {
 
   /// 媒体块下载器（桥 media-blocks-v1；chat_page 与 [imageFetcher] 同批注入）。
   static MediaBytesFetcher? mediaFetcher;
+  /// 尾部媒体列表：正文里已经内联出图的图片不再重复出现（见 md_view 的 imageBuilder）。
+  static List<Widget> _trailingMediaTiles(ChatMessage message, DsColors colors) {
+    final inlined = markdownImageTargets(
+      message.text,
+    ).map(normalizeMediaPath).toSet();
+    final rest = inlined.isEmpty
+        ? message.media
+        : message.media
+              .where(
+                (block) => !inlined.contains(normalizeMediaPath(block.path)),
+              )
+              .toList();
+    if (rest.isEmpty) return const [];
+    return [
+      Padding(
+        padding: const EdgeInsets.only(top: DsSpacing.mediaGap),
+        child: DsMediaList(
+          blocks: rest,
+          colors: colors,
+          fetcher: mediaFetcher,
+          sourceResolver: mediaSourceResolver,
+        ),
+      ),
+    ];
+  }
 
   /// 视频流式播放的材料来源（ChatPage 注入 gateway）。为 null 或平台不支持 → 文件行。
   static MediaSourceResolver? mediaSourceResolver;
@@ -330,20 +356,12 @@ class MessageItem extends StatelessWidget {
                   raw,
                   colors: colors,
                 ),
+                mediaFetcher: mediaFetcher,
               ),
               // 助手正文里提到的媒体（桥 media-blocks-v1，2026-11-27）：
               // 图片出图、视频/音频出文件行；块里只有路径，字节走
               // roots/resolve → roots/{rootId}/content 两步取。
-              if (message.media.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: DsSpacing.mediaGap),
-                  child: DsMediaList(
-                    blocks: message.media,
-                    colors: colors,
-                    fetcher: mediaFetcher,
-                    sourceResolver: mediaSourceResolver,
-                  ),
-                ),
+              ..._trailingMediaTiles(message, colors),
               DsMessageActions(
                 colors: colors,
                 text: message.text,
