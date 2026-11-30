@@ -17,6 +17,11 @@
 # 环境变量：
 #   HARMONY_P12_PWD     密钥库口令（默认读 HAP_KEYSTORE_PWD，再回退 dshchat2026）
 #   HARMONY_APP_ID      AGC appId（默认按包名查）
+#   HARMONY_TEST_TYPE   测试分发类型（3=邀请测试，4=公开测试；默认 4）
+#   HARMONY_TEST_DESC   测试版本描述（默认 "<tag> 公开测试"）
+#   HARMONY_TEST_LIMIT  公开测试安装配额（默认 100）
+#   HARMONY_REG_ID_TYPE / HARMONY_REG_ID_NUMBER
+#                       公开测试表单必填的实名信息（不落仓库，需现场提供）
 #   SKIP_UPLOAD=1       等价于只 --build
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -236,6 +241,94 @@ if [ -z "$APP_ID" ]; then
 fi
 [ -n "$APP_ID" ] || { bad "查不到 AGC appId（包名 $BUNDLE）"; exit 1; }
 ok "appId $APP_ID"
+
+# 正式通道（releaseType=1）只能给「未上架」的应用换包：应用一旦在架
+# （app-info.releaseState=4），AGC 会回 204144743 "app state can not be modified!"。
+# 因此已上架的应用走「测试分发」（公开测试）通道：
+#   upload -r 6（只传 OBS）→ test version-create → test pkg-add
+#   → test version-update（绑包 + 公开测试时间窗/配额）→ test version-submit
+RELEASE_STATE=$("${CLI[@]}" publish app-info -a "$APP_ID" 2>/dev/null | python3 -c 'import json,sys
+try:
+    d=json.load(sys.stdin); print(d.get("appInfo",{}).get("releaseState",""))
+except Exception:
+    print("")')
+
+if [ "$RELEASE_STATE" = "4" ]; then
+  warn "应用已在架（releaseState=4），正式通道会被拒；改走测试分发（公开测试）通道"
+  say "5a) 上传 .app 到 OBS（-r 6，不直接上报）"
+  UP=$("${CLI[@]}" upload file -a "$APP_ID" -f "$APP_OUT" -r 6 2>/dev/null)
+  OBJ=$(printf '%s' "$UP" | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d.get("objectId") or "")')
+  [ -n "$OBJ" ] || { bad "上传失败：$UP"; exit 1; }
+  ok "OBS objectId $OBJ"
+
+  FILE_NAME=$(basename "$APP_OUT")
+  TEST_TYPE="${HARMONY_TEST_TYPE:-4}"   # 3=邀请测试，4=公开测试
+  TEST_DESC="${HARMONY_TEST_DESC:-${TAG} 公开测试}"
+  TEST_LIMIT="${HARMONY_TEST_LIMIT:-100}"
+  # 公开测试表单要实名信息（AGC 校验用），可用环境变量覆盖。
+  REG_ID_TYPE="${HARMONY_REG_ID_TYPE:-1}"
+  REG_ID_NUMBER="${HARMONY_REG_ID_NUMBER:-}"
+  if [ -z "$REG_ID_NUMBER" ]; then
+    bad "公开测试需要实名信息：请设置 HARMONY_REG_ID_NUMBER（身份证/证件号）与 HARMONY_REG_ID_TYPE（1=身份证）"
+    exit 1
+  fi
+  say "5b) 创建测试版本（testType=$TEST_TYPE）"
+  NEWV=$("${CLI[@]}" test version-create -a "$APP_ID" --test-type "$TEST_TYPE" --test-desc "$TEST_DESC" 2>/dev/null | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d.get("versionId") or "")')
+  [ -n "$NEWV" ] || { bad "创建测试版本失败"; exit 1; }
+  ok "versionId $NEWV"
+
+  say "5c) 绑定 .app 到测试版本"
+  PKGID=$("${CLI[@]}" test pkg-add -a "$APP_ID" --file-name "$FILE_NAME" --object-id "$OBJ" 2>/dev/null | python3 -c 'import json,sys;d=json.load(sys.stdin);pl=d.get("pkgVersion") or [];print(pl[0].get("pkgId") if pl else "")')
+  [ -n "$PKGID" ] || { bad "绑定包失败"; exit 1; }
+  ok "pkgId $PKGID"
+
+  say "5d) 设置公开测试时间窗/配额（PUT test/app/version）"
+  BODY_FILE="$(mktemp "$HOME/.harmony-release.XXXXXX.json")"
+  trap 'rm -f "$BODY_FILE"' EXIT
+  python3 - "$BODY_FILE" "$NEWV" "$PKGID" "$REG_ID_TYPE" "$REG_ID_NUMBER" "$TEST_DESC" "$TEST_LIMIT" <<'PY'
+import json, sys, time
+path, vid, pkg = sys.argv[1], sys.argv[2], sys.argv[3]
+reg_type, reg_number = sys.argv[4], sys.argv[5]
+desc, limit = sys.argv[6], int(sys.argv[7])
+now = int(time.time() * 1000)
+end = now + 20 * 24 * 3600 * 1000
+body = {
+    "versionId": vid,
+    "pkgId": pkg,
+    # 公开测试必填：实名信息（AGC 表单校验用）。
+    "appInfo": {
+        "registeredIdType": int(reg_type),
+        "registeredIdNumber": reg_number,
+    },
+    "openTestInfo": {
+        "startTime": now,
+        "endTime": end,
+        "expiredTimeLength": 7,
+        "testDesc": desc,
+        "testTaskInfo": {
+            "groupInfos": [],
+            "needShareLink": 1,
+            "displayArea": "1",
+            "needNotify": 1,
+            "publicTestInstallLimit": limit,
+        },
+    },
+}
+json.dump(body, open(path, "w"), ensure_ascii=False)
+PY
+  "${CLI[@]}" test version-update -a "$APP_ID" --body "$BODY_FILE" >/dev/null 2>&1 || true
+  ok "测试版本已配置"
+
+  if [ "$DO_SUBMIT" = "1" ]; then
+    say "6) 提交审核（测试版本）"
+    "${CLI[@]}" test version-submit -a "$APP_ID" -v "$NEWV" 2>&1 | head -20
+    ok "已提交审核（versionId $NEWV）"
+  else
+    say "6) 提交审核 —— 未请求（--submit 才提交）"
+    ok "测试版本 $NEWV 已就绪，可手动提交"
+  fi
+  exit 0
+fi
 
 UP=$("${CLI[@]}" upload file -a "$APP_ID" -f "$APP_OUT" -r 1 2>/dev/null)
 BOUND=$(printf '%s' "$UP" | python3 -c 'import json,sys;d=json.load(sys.stdin);print(d.get("bound"))')

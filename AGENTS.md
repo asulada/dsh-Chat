@@ -311,6 +311,13 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
   （明文 → `00303116 ... less than 32`）；`harmony/signing/material` 缺失 → `00308018 ENOENT`；
   skill CLI 要在**工作区根** `/media/wangke/OFFICE/workspace` 下跑（凭证在那儿）；
   `-p buildMode` 必须**驼峰** `release`。
+- `AGC 在架应用不能换包` —— 应用已上架（`app-info.releaseState == 4`）后，正式通道
+  `upload file -r 1` 会回 `204144743 app state can not be modified!`；只能走**测试分发
+  （公开测试）**：`upload -r 6`（只传 OBS）→ `test version-create --test-type 4`
+  → `test pkg-add` → `test version-update`（绑 `pkgId` + `appInfo.{registeredIdType,
+  registeredIdNumber}` 实名 + `openTestInfo.{startTime,endTime,testTaskInfo.publicTestInstallLimit}`）
+  → `test version-submit`。少给实名或配额会被 `204144692` 挡下（错误文案见
+  `docs/project/RELEASE.md` §5 的对照表）。
 - `上游 Flutter 编不过 ohos fork` —— `TargetPlatform.ohos` 只在 Flutter-OH SDK 里有；
   用上游 SDK 编 material_ui 的 ohos fork 会挂在 `case TargetPlatform.ohos:` → **三端必须统一用 `tools/flutter-oh`**。
 - `material_ui 穷尽 switch` —— pub.dev 的 material_ui 1.11.1 / cupertino_ui 1.1.7 有 62/90 处穷尽

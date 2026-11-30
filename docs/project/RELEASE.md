@@ -284,16 +284,42 @@ bash scripts/harmony-release.sh --upload --submit   # 打包 + 上传 + 提交�
    --mode project -p product=default -p buildMode=release --no-daemon`。
 6. **校验**：解包 `.app`（内层是 `.hap`，`module.json` 在 hap 里）断言 `app.buildMode == "release"`
    且 `app.debug == false`。
-7. **上传**：`upload file -a <appId> -f <file>.app -r 1`，要求 `bound == true`；
-   `publish compile-status` → `publish submit`（提交审核需用户明确同意）。
+7. **上传**：分两条通道，由脚本按应用是否在架自动选：
+   - **未上架**（`app-info.releaseState != 4`）：正式通道
+     `upload file -a <appId> -f <file>.app -r 1`（要求 `bound == true`）
+     → `publish compile-status` → `publish submit`。
+   - **已在架**（`releaseState == 4`）：正式通道会被 AGC 拒（`204144743 app state can not be
+     modified!`），脚本自动改走**测试分发（公开测试）**通道：
+     `upload file -r 6`（只传 OBS）→ `test version-create --test-type 4`
+     → `test pkg-add` → `test version-update`（绑包 + 时间窗 + 配额 + 实名信息）
+     → `test version-submit`（提交审核需用户明确同意）。
+     公开测试必填的实名信息（`HARMONY_REG_ID_TYPE` / `HARMONY_REG_ID_NUMBER`）从环境变量传入，
+     **不落仓库**。
 
 技能 CLI 必须在**工作区根** `/media/wangke/OFFICE/workspace` 下运行才有凭证
 （`.env` 与 `agc-sa-dev-120040937.json` 都在那里；在仓库目录里跑会报「Missing AGC credentials」）。
+
+公开测试提交成功的必要条件（少一个都会被 AGC 表单校验挡下，错误码 204144692）：
+
+| AGC 报错 | 缺什么 | 放哪个字段 |
+|---|---|---|
+| `appInfo is null or package list is empty` | 包没绑到版本 | `version-update` 的 `pkgId`（来自 `test pkg-add` 返回的 `pkgVersion[0].pkgId`） |
+| `open test time not exist!` | 测试时间窗 | `openTestInfo.startTime` / `endTime`（毫秒；跨度 ≤30 天） |
+| `publicTestInstallLimit is necessary for public test` | 安装配额 | `openTestInfo.testTaskInfo.publicTestInstallLimit` |
+| `registeredIdType and registeredIdNumber can not be null` | 实名信息 | `appInfo.registeredIdType` / `appInfo.registeredIdNumber`（**与 `publicTestInstallLimit` 一起给才过**） |
+| `displayArea is necessary for invite test` | 分组可见范围 | `openTestInfo.testTaskInfo.displayArea`（公开测试填 `"1"`） |
+
+即：`version-update` 的 body 至少要同时给 `versionId`、`pkgId`、
+`appInfo.{registeredIdType,registeredIdNumber}` 与
+`openTestInfo.{startTime,endTime,testTaskInfo.publicTestInstallLimit}`，
+否则会依次撞上上面这些报错。
 
 AGC 上架注意：
 
 - 上架用 **`.app` 不是 `.hap`**；
 - AGC 上架审核会拒收非 **1024×1024** 的应用图标；
+- 换新版本前建议先更新 AGC 上的应用描述（`languages[].newFeatures`），
+  否则会沿用上一版的「更新说明」文案；
 - 鸿蒙应用**只能 AppGallery 分发、不允许自更新** —— 应用内更新逻辑已按此口径写
   （`app/lib/bridge/platform.dart` 的 `supportsInAppUpdate` 只在 Android 为真，
   鸿蒙/iOS 会提示「请到应用市场搜索升级」）。
@@ -307,6 +333,9 @@ AGC 上架注意：
 | `Auto-signing: AGC login required` | HAP 构建默认要签名；本机一律 `--no-codesign`，要签名用 `scripts/sign-hap.sh` |
 | `00303116 ... storePassword or keyPassword ... less than 32` | `build-profile.json5` 里写了明文口令；用 skill 的 `provision encrypt-pwd` 换 hex（见 §5） |
 | `00308018 ENOENT ... /harmony/signing/material` | 缺 material 目录；`harmony/signing/material` 要链到 `$DEVECO_HOME/hvigor/hvigor-ohos-plugin/res/material` |
+| `204144743 app state can not be modified!` | 应用已在架，正式通道不能换包；走测试分发（公开测试）通道，见 §5 |
+| `204144692 ... publicTestInstallLimit is necessary for public test` | `version-update` 少字段；见 §5 的「公开测试提交成功的必要条件」表 |
+| `204144692 ... registeredIdType and registeredIdNumber can not be null` | 公开测试要实名信息；`appInfo` 里一起给实名与配额 |
 | skill CLI 报 `Missing AGC credentials` | 在工作区根 `/media/wangke/OFFICE/workspace` 下运行（`.env` 与 SA 凭据在那儿） |
 | `Invalid kernel binary format version (expected 130, found 141)` | `gen_snapshot` 与 patched SDK 的 Dart 版本不配；`scripts/ci/setup-flutter-oh.sh` 已把 `ohos-arm64-release/linux-x64.zip` 指向 CPF 的 Dart 3.14.0 工件，干净环境重跑该脚本即可 |
 | `dartaotruntime: Syntax error: Unterminated quoted string` | `bin/cache/dart-sdk-ohos/bin/dartaotruntime` 是 macOS Mach-O；要从 `bin/cache/dart-sdk/` 拷 Linux 版覆盖（同理 `frontend_server_aot.dart.snapshot`） |
