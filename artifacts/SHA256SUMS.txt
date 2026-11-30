@@ -1,3 +1,3 @@
-# dsh-Chat 产物校验（v1.0.42）
-713b75935f8bd2aae09be61c31796309431972b9904ff75993631fbac4cb4f0f  dsh-Chat-v1.0.42.apk
-4fecfe723e9363f56dbfb1a3ecc0dc204ea714067ee9585daab69ddcfa4aa435  dsh-Chat-v1.0.42-unsigned.hap
+# dsh-Chat 产物校验（v1.0.43）
+7701f07c89e349270ad2971fd21f3dca631169c1fbb4f96db66ba338495116c0  dsh-Chat-v1.0.43.apk
+87cc0c3212f17f650d3d6d79ca5cb55b505ee42574562389753b12a15170f79f  dsh-Chat-v1.0.43-unsigned.hap
