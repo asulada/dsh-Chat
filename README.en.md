@@ -97,9 +97,9 @@ Latest **v1.0.44** (Gitee primary; GitHub mirrors the same tag):
 
 | Artifact | Size | SHA-256 |
 |---|---|---|
-| [APK](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.44/dsh-Chat-v1.0.44.apk) | 27,796,930 bytes | `88f3b8db05745b1308826bc59489588e308344ce6eeeb27f9163253a15814dde` |
-| [HAP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.44/dsh-Chat-v1.0.44-unsigned.hap) | 35,387,456 bytes | `febc744b62190003d57a414cba1e887513b6f80e17c486072589fe9a7da4337a` (unsigned, for local verification) |
-| [APP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.44/dsh-Chat-v1.0.44-harmony.app) | 16,821,506 bytes | `183af19525be420e02fc9a1c26cd30b0078dbeb70c0901c4552b803fc7ada44d` |
+| [APK](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.44/dsh-Chat-v1.0.44.apk) | 27,796,930 bytes | `b775c29ba2c2170ffb512a3f18ed54627d9312a8900189a424d01932a9396d30` |
+| [HAP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.44/dsh-Chat-v1.0.44-unsigned.hap) | 35,387,456 bytes | `915cf59be34ceb2357c257e216b87e9a426110f3c72e976c18350e376de4275e` (unsigned, for local verification) |
+| [APP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.44/dsh-Chat-v1.0.44-harmony.app) | 16,821,508 bytes | `730a8feee4fa3cd3996b94d634493d960a238ca3b5c0a756cdb3fda1f90cf56a` |
 
 - Android: install the APK directly. Some Android builds show a risk-interception page; confirm and continue.
 - HarmonyOS: the `.app` is the store package (signed with the release cert, published on

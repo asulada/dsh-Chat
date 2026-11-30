@@ -96,9 +96,9 @@
 
 | 产物 | 大小 | SHA-256 |
 |---|---|---|
-| [APK](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.44/dsh-Chat-v1.0.44.apk) | 27,796,930 字节 | `88f3b8db05745b1308826bc59489588e308344ce6eeeb27f9163253a15814dde` |
-| [HAP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.44/dsh-Chat-v1.0.44-unsigned.hap) | 35,387,456 字节 | `febc744b62190003d57a414cba1e887513b6f80e17c486072589fe9a7da4337a`（未签名，本机验证用） |
-| [APP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.44/dsh-Chat-v1.0.44-harmony.app) | 16,821,506 字节 | `183af19525be420e02fc9a1c26cd30b0078dbeb70c0901c4552b803fc7ada44d` |
+| [APK](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.44/dsh-Chat-v1.0.44.apk) | 27,796,930 字节 | `b775c29ba2c2170ffb512a3f18ed54627d9312a8900189a424d01932a9396d30` |
+| [HAP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.44/dsh-Chat-v1.0.44-unsigned.hap) | 35,387,456 字节 | `915cf59be34ceb2357c257e216b87e9a426110f3c72e976c18350e376de4275e`（未签名，本机验证用） |
+| [APP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.44/dsh-Chat-v1.0.44-harmony.app) | 16,821,508 字节 | `730a8feee4fa3cd3996b94d634493d960a238ca3b5c0a756cdb3fda1f90cf56a` |
 
 - Android：直接安装 APK；部分机型会弹风险拦截页，勾选确认后继续。
 - HarmonyOS：`.app` 是上架包（发布证书签名，AppGallery 侧发布）；`.hap` 是安装包，
