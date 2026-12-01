@@ -9,6 +9,7 @@ import '../bridge/gateway.dart';
 import '../bridge/models.dart';
 import '../design/app_settings.dart';
 import '../design/tokens.dart';
+import 'ai_origin_mark.dart';
 import 'chat_expand_state.dart';
 import 'chat_image.dart';
 import 'chat_state.dart';
@@ -78,9 +79,15 @@ class MessageItem extends StatelessWidget {
 
   /// 双击复制整条消息（对照 companion ChatMessageItems.kt 的
   /// combinedClickable onDoubleClick + ClipboardManager）。
+  ///
+  /// 助手消息是 AI 生成内容：复制出去的文本按《人工智能生成合成内容标识
+  /// 办法》第四条须自带显式标识，故追加 [withAiExportMark]；用户消息不加。
   Future<void> _copyAll(BuildContext context) async {
     if (message.text.isEmpty) return;
-    await Clipboard.setData(ClipboardData(text: message.text));
+    final text = message.role == 'assistant'
+        ? withAiExportMark(message.text)
+        : message.text;
+    await Clipboard.setData(ClipboardData(text: text));
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('已复制整条消息')),
@@ -317,6 +324,18 @@ class MessageItem extends StatelessWidget {
                   // 粘性收起条：展开的思考全文滑出视口顶后，顶部留快捷收起。
                   stickyState: state,
                   stickyKey: 'think${message.seq}_$index',
+                ),
+              // 助手消息自带的图片块（桥把正文里的图片标记换成 {type:'image'}，
+              // 见 bridge chat/assistant-images.ts）。用户气泡早就渲染 message.images，
+              // 助手这一侧此前只认交接占位符 —— 于是「助手发图」在手机上永远看不见。
+              for (final ref in imageRefsOf(message.images))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: DsChatImage(
+                    ref: ref,
+                    colors: colors,
+                    fetcher: imageFetcher!,
+                  ),
                 ),
               // 纯文本模型的图片交接（反馈第 8 条手机端显示回路）：
               // 文本里的 [Image: source: .../<sha256>.<ext>] 占位换成取回的图。

@@ -393,9 +393,12 @@ class _ChatPageState extends State<ChatPage>
 
   Widget _buildChatScaffold(BuildContext context) {
     // 当前活动（dsh-go runActivityOf 的同口径本地版）：不在跑就是 null。
+    // 流式缓冲（工具行刚下发、还没进持久历史）也要一起看，否则工具在跑的
+    // 那几秒条子还停在「思考中」（2026-12-01 真机反馈）。
     final activity = liveActivityOf(
       messages: st.messages,
       streaming: st.streaming,
+      streamingProcess: st.streamingProcess,
     );
     // 任务条摘要（dsh-go TodoDock 同口径）：没有清单时为 null，不占位。
     final todoDock = TodoDockSummary.of(
@@ -565,8 +568,9 @@ class _ChatPageState extends State<ChatPage>
       case 'model':
         // 有会话 → 切当前会话的模型；没有会话 → 选一个「接下来要用的模型」
         // （存草稿，建会话后补应用，见 chat_setup.dart）。
-        final selection = await pickSessionModel(context, st, c);
-        if (selection) await st.reloadHistory();
+        // 切完不再重拉历史：pickSessionModel 已按服务端回传的 selected 更新
+        // 了输入条文案，切模型不改历史（2026-12-01 真机反馈「切换比较慢」）。
+        await pickSessionModel(context, st, c);
       case 'export':
         final body = sessionMarkdown(st);
         if (body.trim().isEmpty) return;

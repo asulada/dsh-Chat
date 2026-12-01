@@ -12,6 +12,7 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show HttpClient;
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -174,6 +175,10 @@ class GatewayClient {
   }
 
   WebSocketChannel? _ws;
+
+  /// 建连用的 HttpClient：探活同款「IPv4 优先」客户端（审核端无 IPv6 时
+  /// 隧道域名会解析到 AAAA 挂起，见 endpoint_select.dart 的 buildIpv4PreferredClient）。
+  HttpClient? _http;
   GatewayState _state = GatewayState.idle;
   int _deltaCount = 0;
   String? token;
@@ -327,10 +332,16 @@ class GatewayClient {
     _downHandled = false; // 新连接：掉线闸门复位
     _helloCompleter = null; // 每次连接都要等新的 hello，别复用已完成的旧 future
     try {
+      // 每次建连单独一个「IPv4 优先」客户端（隧道域名 A/AAAA 双栈，审核端
+      // 无 IPv6 时默认解析优先 AAAA 会挂起）；TLS 仍按域名做 SNI/证书校验。
+      _http?.close(force: true);
+      final http = buildIpv4PreferredClient(connectTimeout: connectTimeout);
+      _http = http;
       final ws = IOWebSocketChannel.connect(
         Uri.parse(_wsUrl),
         protocols: protocols,
         headers: headers,
+        customClient: http,
       );
       _ws = ws;
       await ws.ready.timeout(connectTimeout);
@@ -507,7 +518,15 @@ class GatewayClient {
                 0) {
           break;
         }
-        // 谁都没认领：上抛给 UI，别让服务端主动错误静默消失。
+        // 谁都没认领：先按「后进先出」认领最后一条在途请求——桥侧
+        // reportError() 的错误帧既不带 requestId 也不带 requestType，
+        // 不兜底就只能等 30 秒超时（select-model 失败在真机上表现为卡住）。
+        final last = _pending.takeLast();
+        if (last != null) {
+          PendingRegistry.fail(last, error);
+          break;
+        }
+        // 真的没有在途请求：上抛给 UI，别让服务端主动错误静默消失。
         _eventCtrl.add(GatewayErrorEvent(requestType, error));
       default:
         // 应答帧：requestId 回显关联（协议统一规则）。排除表见 bridge
@@ -760,6 +779,13 @@ class GatewayClient {
         await ws.sink
             .close(ws_status.normalClosure)
             .timeout(const Duration(seconds: 2));
+      } catch (_) {}
+    }
+    final http = _http;
+    _http = null;
+    if (http != null) {
+      try {
+        http.close(force: true);
       } catch (_) {}
     }
   }

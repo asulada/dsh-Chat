@@ -83,6 +83,9 @@ Future<ModelSelection?> showModelSheet(
   // 分组收缩状态（真机反馈第 4 项）：默认只展开当前供应商，其余折叠。
   final expanded = <String>{if (currentProvider.isNotEmpty) currentProvider};
 
+  // 切换在途：按钮置灰转圈。没有它时真机点完「确认切换」到服务端回包之间
+  // 一点反馈都没有，隧道链路下像没点中（2026-12-01 反馈「切换比较慢」）。
+  var switching = false;
   final selection = await showModalBottomSheet<ModelSelection>(
     context: context,
     constraints: modalSheetConstraints(context),
@@ -244,7 +247,9 @@ Future<ModelSelection?> showModelSheet(
                     foregroundColor: colors.onBrand,
                     minimumSize: const Size.fromHeight(48),
                   ),
-                  onPressed: pendingProvider == null || pendingModel == null
+                  onPressed: pendingProvider == null ||
+                          pendingModel == null ||
+                          switching
                       ? null
                       : () async {
                           final nav = Navigator.of(sheetContext);
@@ -260,6 +265,7 @@ Future<ModelSelection?> showModelSheet(
                             );
                             return;
                           }
+                          setSheetState(() => switching = true);
                           try {
                             final reply = await gateway.selectModel(
                               sessionId: sessionId,
@@ -269,6 +275,9 @@ Future<ModelSelection?> showModelSheet(
                             );
                             final selected = parseSelectModelReply(reply);
                             if (selected == null) {
+                              if (sheetContext.mounted) {
+                                setSheetState(() => switching = false);
+                              }
                               messenger.showSnackBar(const SnackBar(
                                 content: Text('切换失败：服务端应答异常'),
                               ));
@@ -277,12 +286,21 @@ Future<ModelSelection?> showModelSheet(
                             // 回服务端那份：界面显示与实际运行必须是同一个模型。
                             nav.pop(selected);
                           } on RequestException catch (e) {
+                            if (sheetContext.mounted) {
+                              setSheetState(() => switching = false);
+                            }
                             messenger.showSnackBar(
                               SnackBar(content: Text('切换失败：${e.message}')),
                             );
                           }
                         },
-                  child: Text(hasSession ? '确认切换' : '确认选择'),
+                  child: switching
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : Text(hasSession ? '确认切换' : '确认选择'),
                 ),
               ),
             ],

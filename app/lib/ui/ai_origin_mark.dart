@@ -26,6 +26,20 @@ const String kAiOriginTooltip = '内容由人工智能生成，请注意核实';
 /// 内容来自 AI，请注意甄别使用。
 const String kAiGeneratedNotice = '内容由AI生成，请注意甄别使用';
 
+/// 导出/复制文本的显式标识（《人工智能生成合成内容标识办法》第四条）。
+///
+/// 应用内角标只存在于渲染层，复制/导出后不随文本带走；第四条要求「服务提供者
+/// 提供下载、复制、导出等功能时，应当确保文件中含有满足要求的显式标识」，
+/// 故在导出/复制的文本末尾追加一条明确的 AI 生成提示，保证脱离界面仍带标识。
+const String kAiExportMark = '本内容由人工智能生成，请注意甄别使用';
+
+/// 给导出/复制的文本追加显式标识；空文本或已含标识则原样返回（避免重复）。
+String withAiExportMark(String text) {
+  final t = text.trim();
+  if (t.isEmpty || t.contains(kAiExportMark)) return text;
+  return '$text\n\n$kAiExportMark';
+}
+
 /// 哨兵段的开头/结尾（Private Use Area，模型不会自然产出）。
 ///
 /// 避开引擎自用的 `\u{E010}`–`\u{E013}`（指令与 pattern 的掩码哨兵，

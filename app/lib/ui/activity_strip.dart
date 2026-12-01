@@ -29,9 +29,17 @@ import 'tool_titles.dart';
 LiveActivity? liveActivityOf({
   required List<ChatMessage> messages,
   required bool streaming,
+  ChatMessage? streamingProcess,
 }) {
   if (!streaming) return null;
-  for (final m in messages.reversed) {
+  // 当前这一轮的工具行先落流式缓冲（ChatState.streamingProcess），等 committed
+  // 之后才并进持久 messages（chat_state.dart 的 dropPersisted）。只扫 messages
+  // 会让「工具正在跑」的那几秒什么都不显示——条子卡在「思考中」不跟内容走
+  // （2026-12-01 真机反馈）。缓冲是更新的那一组，排在末尾先被看到。
+  final all = streamingProcess == null
+      ? messages
+      : <ChatMessage>[...messages, streamingProcess];
+  for (final m in all.reversed) {
     if (!m.isProcess) continue;
     final rows = m.processRows.isNotEmpty
         ? m.processRows

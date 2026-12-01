@@ -139,6 +139,67 @@ void main() {
     });
   });
 
+  group('liveActivityOf 流式缓冲（2026-12-01 真机反馈「活动不跟随内容」）', () {
+    // 工具行先落 ChatState.streamingProcess，committed 之后才并进持久
+    // messages；只扫 messages 时工具正在跑的那几秒会一直显示「思考中」。
+    final streaming = _proc(
+      rows: const [
+        ToolCallInfo(
+          callId: 'live',
+          name: 'bash',
+          phrases: ['运行命令'],
+          summary: 'sleep 30',
+          rawArguments: '{"command":"sleep 30"}',
+        ),
+      ],
+      startedAt: 9000,
+    );
+
+    test('持久组已结束、缓冲组有 live 行时取缓冲那条', () {
+      final a = liveActivityOf(
+        messages: [
+          _proc(
+            rows: const [
+              ToolCallInfo(
+                callId: 'done',
+                name: 'bash',
+                phrases: ['运行命令'],
+                resultText: 'ok',
+              ),
+            ],
+            startedAt: 1000,
+          ),
+        ],
+        streaming: true,
+        streamingProcess: streaming,
+      );
+      expect(a, isNotNull);
+      expect(a!.label, '运行命令');
+      expect(a.detail, 'sleep 30');
+      expect(a.since, 9000);
+    });
+
+    test('没有缓冲组时行为不变（退化到思考中）', () {
+      final a = liveActivityOf(
+        messages: [
+          _proc(
+            rows: const [
+              ToolCallInfo(
+                callId: 'done',
+                name: 'bash',
+                phrases: ['运行命令'],
+                resultText: 'ok',
+              ),
+            ],
+            startedAt: 1000,
+          ),
+        ],
+        streaming: true,
+      );
+      expect(a!.label, '思考中');
+    });
+  });
+
   test('空闲提示文案是用户指定的那句', () {
     expect(kAiGeneratedNotice, '内容由AI生成，请注意甄别使用');
   });

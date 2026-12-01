@@ -67,6 +67,18 @@ mixin ChatSetupState on ChangeNotifier {
     }
   }
 
+  /// 切完模型就地把输入条文案换成服务端确认的那份（select-model 应答的
+  /// `selected`）。比再拉一次 `models` 帧省一次往返，也不会因为那次请求失败
+  /// 而让 chip 停在旧模型名上（2026-12-01 真机反馈）。
+  void applyModelSelection(ModelSelection selected) {
+    if (selected.provider.isNotEmpty) setup.model = selected;
+    final name = selected.model;
+    final next = name.isEmpty ? null : name;
+    if (modelLabel == next) return;
+    modelLabel = next;
+    notifyListeners();
+  }
+
   /// 当前会话的模式（Agent 预设）id。
   String? get currentAgentPresetId {
     final sid = sessionId;

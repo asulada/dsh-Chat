@@ -44,6 +44,18 @@ class PendingRegistry {
     return _map.remove(requestId);
   }
 
+  /// 取最后登记的一条在途请求并摘除。
+  ///
+  /// 给「error 帧既没 requestId 也没 requestType」兜底：桥侧
+  /// `reportError()` 只发 `{kind:'error',code,message}`，不等回显表，
+  /// 客户端按 id / 类型都认领不到，那条请求就得干等到超时。错误紧跟刚发出
+  /// 的请求到达时，按后进先出认领是唯一合理的猜测（Dart Map 保持插入序）。
+  PendingRequest? takeLast() {
+    if (_map.isEmpty) return null;
+    final key = _map.keys.last;
+    return _map.remove(key);
+  }
+
   /// 按帧类型失败所有同类型在途请求；返回结算条数（0 = 没人认领，
   /// 调用方据此把错误上抛成事件）。
   int failOfType(

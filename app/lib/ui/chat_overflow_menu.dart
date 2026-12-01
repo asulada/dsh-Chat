@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../bridge/platform.dart';
 import '../design/tokens.dart';
+import 'ai_origin_mark.dart';
 import 'chat_state.dart';
 import 'chat_setup.dart';
 import 'session_tabs_sheet.dart';
@@ -44,9 +45,9 @@ class ChatOverflowMenu extends StatelessWidget {
             await _export(context, share: true);
           case 'model':
             // 有会话 → 切当前会话的模型；没有会话 → 选一个「接下来要用的模型」
-            // （存草稿，建会话后补应用，见 chat_setup.dart）。
-            final picked = await pickSessionModel(context, state, c);
-            if (picked) await state.reloadHistory();
+            // （存草稿，建会话后补应用，见 chat_setup.dart）。切完不重拉历史
+            // （2026-12-01 真机反馈「切换比较慢」，理由同 chat_page 的斜杠命令）。
+            await pickSessionModel(context, state, c);
         }
       },
       itemBuilder: (context) => <PopupMenuEntry<String>>[
@@ -97,6 +98,10 @@ class ChatOverflowMenu extends StatelessWidget {
 
 /// 把当前会话导出成 Markdown：只用已落库/流式中的正文，跳过过程组、
 /// 错误行与命令回显（那些是运行痕迹，不是对话）。
+///
+/// 末尾追加 AI 显式标识（[withAiExportMark]）：导出的 Markdown 会脱离应用
+/// 界面被复制/分享，按《人工智能生成合成内容标识办法》第四条，导出的文本
+/// 须自带显式标识，不能只依赖界面里的角标。
 String sessionMarkdown(ChatState state) {
   final buf = StringBuffer();
   final title = state.sessions
@@ -124,5 +129,5 @@ String sessionMarkdown(ChatState state) {
           ..writeln();
     }
   }
-  return buf.toString();
+  return withAiExportMark(buf.toString());
 }

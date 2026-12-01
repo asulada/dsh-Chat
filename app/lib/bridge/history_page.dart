@@ -395,10 +395,12 @@ class HistoryPage {
           // 一条 assistant/message 可能同时含正文与工具调用（content 数组混排）。
           final parts = ContentParts.from(content);
           final calls = extractToolCalls(content);
-          if (parts.text.isEmpty && parts.reasoning.isEmpty && calls.isEmpty) {
+          if (parts.text.isEmpty && parts.reasoning.isEmpty && parts.images.isEmpty && calls.isEmpty) {
             break;
           }
-          if (parts.text.isEmpty) {
+          // 只有图没有字的助手消息（桥把正文里的图片标记换成图片块之后很常见）
+          // 必须走「消息」而不是「过程」，否则图会被当成过程组丢掉。
+          if (parts.text.isEmpty && parts.images.isEmpty) {
             // 没有正文：这是「过程」，不进消息流。推理段 + 工具调用都进当前过程组
             // （dsh-go 把「思考 · …」和工具行混排在同一条折叠列表里，2026-11-22）。
             final thought = parts.reasoning.trim();
@@ -442,6 +444,7 @@ class HistoryPage {
               role: 'assistant',
               text: parts.text,
               reasoning: parts.reasoning,
+              images: parts.images,
               seq: event.seq,
               startedAt: event.time,
             ),
