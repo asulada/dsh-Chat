@@ -20,10 +20,12 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart';
 
 import '../bridge/models.dart';
 import '../design/app_settings.dart';
 import '../design/tokens.dart';
+import 'chat_directory.dart';
 import 'chat_expand_state.dart';
 import 'chat_row_gap.dart';
 import 'window_class.dart';
@@ -124,6 +126,15 @@ class _ChatListState extends State<ChatList> {
   /// 内容不超一屏时 Flutter 仍会画一条占满整轨的实心条，看着像分隔线。
   bool _railVisible = false;
 
+  /// 行 → GlobalKey：目录跳转要拿目标行的真实位置。
+  /// 懒构建的行没有 element，只能先按比例估个位置把它滚进构建范围，
+  /// 再靠这个 key 量出准确偏移修正（见 [_jumpToRow]）。
+  final Map<String, GlobalKey> _rowKeys = {};
+
+  /// 目录条目缓存：按行序列指纹重算，别在流式帧里反复跑正则。
+  List<ChatDirectoryEntry> _dirEntries = const [];
+  Object? _dirSignature;
+
   @override
   void initState() {
     super.initState();
@@ -162,6 +173,8 @@ class _ChatListState extends State<ChatList> {
     _atBottom = true;
     _scrolling = false;
     _built.clear();
+    _rowKeys.clear();
+    _dirSignature = null;
     _previousKeys = const {};
     _scrollToBottomDeferred(animated: false);
   }
@@ -194,6 +207,59 @@ class _ChatListState extends State<ChatList> {
     if (next == _railVisible) return;
     setState(() => _railVisible = next);
   }
+  /// 目录条目（按行序列指纹缓存）。
+  ///
+  /// 每条要跑一次空白折叠正则；流式期间 build 每帧都来，不能每次现算。
+  List<ChatDirectoryEntry> _directoryEntries() {
+    if (_dirSignature != _rowsSignature) {
+      _dirSignature = _rowsSignature;
+      _dirEntries = chatDirectoryEntries(_rows);
+    }
+    return _dirEntries;
+  }
+
+  /// 点右侧边条：弹目录，选中后滚到那一行。
+  Future<void> _openDirectory() async {
+    final entries = _directoryEntries();
+    if (entries.isEmpty) return;
+    final picked = await showChatDirectory(
+      context,
+      colors: widget.colors,
+      entries: entries,
+    );
+    if (picked == null || !mounted) return;
+    await _jumpToRow(picked);
+  }
+
+  /// 滚到第 [index] 行。
+  ///
+  /// 行是懒构建的：看不见的行没有 element，也就量不到位置。所以先按
+  /// 「行数比例」估一个偏移把目标滚进构建范围，再按目标行的真实位置修正。
+  /// 每轮等一帧让新行布局完，最多四轮（估得再离谱，两三轮也该到了）。
+  Future<void> _jumpToRow(int index) async {
+    if (!_scroll.hasClients || index < 0 || index >= _rows.length) return;
+    // 用户主动跳到历史，就别再被新内容拽回底部。
+    _wantsBottom = false;
+
+    final span = _rows.length - 1;
+    final max = _scroll.position.maxScrollExtent;
+    final ratio = span <= 0 ? 0.0 : (_rows.length - 1 - index) / span;
+    _scroll.jumpTo((max * ratio).clamp(0.0, max));
+
+    for (var round = 0; round < 4; round++) {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || !_scroll.hasClients) return;
+      final box = _rowKeys[_rows[index].key]?.currentContext?.findRenderObject();
+      if (box is! RenderBox || !box.attached) continue;
+      // getOffsetToReveal 用的就是 Viewport 自己的几何（含 reverse / center
+      // 锚定），比自己拿 RenderBox 相减稳。对齐到视口上沿。
+      final offset = RenderAbstractViewport.of(box).getOffsetToReveal(box, 0.0);
+      final target = offset.offset.clamp(0.0, _scroll.position.maxScrollExtent);
+      if ((_scroll.position.pixels - target).abs() < 1) return;
+      _scroll.jumpTo(target);
+    }
+  }
+
   bool _onScrollNotification(ScrollNotification n) {
     // 只有 DragScrollActivity 发出的通知带 dragDetails（程序滚动为 null）。
     if (isUserScrollGesture(n)) {
@@ -342,9 +408,11 @@ class _ChatListState extends State<ChatList> {
     final prepended = didPrependHistory(previousMessages, state.messages);
     if (prepended) {
       _built.clear();
+      _rowKeys.clear();
     } else {
       // 行序列变了：只清掉已经不存在的行。
       _built.removeWhere((key, _) => !_index.containsKey(key));
+      _rowKeys.removeWhere((key, _) => !_index.containsKey(key));
     }
     // 新行集合：用来播入场动画。
     _freshKeys = {
@@ -392,6 +460,8 @@ class _ChatListState extends State<ChatList> {
         final anchor = _viewport <= 0
             ? 1.0
             : ((_viewport - bottomPad) / _viewport).clamp(0.0, 1.0);
+        // 目录条目：至少两轮才有「跳」的意义，一条都列不满就别开边条。
+        final entries = _directoryEntries();
 
         return Stack(
           children: [
@@ -469,6 +539,21 @@ class _ChatListState extends State<ChatList> {
                 ),
               ),
             ),
+            // 右侧边条：点一下弹「正文目录」（2026-12-01 用户要求：按轮次
+            // 列出、点一条直接跳过去）。只收 onTap，且 translucency 让指针
+            // 同时落到下层——拇指拖动照旧由 RawScrollbar 接。
+            if (entries.length > 1)
+              Positioned(
+                right: 0,
+                top: 0,
+                bottom: 0,
+                width: DsSpacing.chatDirectoryStripWidth,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onTap: _openDirectory,
+                  child: const SizedBox.expand(),
+                ),
+              ),
             // 跳转最新 FAB：!atBottom && !scrolling 时渐显，点击只滚到底。
             Positioned(
               right: DsSpacing.fabMargin,
@@ -525,8 +610,13 @@ class _ChatListState extends State<ChatList> {
 
     final body = _rowWidget(row, state);
     // 正文可读列（§4.16）：≤720 用满，更宽按 0.9 缩放；居中对齐。
+    // 行框挂 GlobalKey（原 ValueKey）：目录跳转要按它量目标行的真实位置。
+    // 一行一个 key、按 row.key 复用，身份语义与 ValueKey 相同。
     final keyed = KeyedSubtree(
-      key: ValueKey<String>(row.key),
+      key: _rowKeys.putIfAbsent(
+        row.key,
+        () => GlobalKey(debugLabel: 'chat-row:${row.key}'),
+      ),
       child: Center(
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: columnMax),

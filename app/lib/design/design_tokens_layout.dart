@@ -367,6 +367,14 @@ class DsSpacing {
   /// 滚动条距视口上下沿的留白，免得顶到顶栏/输入条上。
   static const chatRailMargin = 6.0;
 
+  /// 正文右侧「点开目录」的边条宽度（2026-12-01：按轮次跳转）。
+  /// 只覆盖最右边一条窄带：正文列右侧本来就有 screenPad 的留白，
+  /// 落在这里的点击多半是「想找位置」而不是「想点内容」。
+  static const chatDirectoryStripWidth = 20.0;
+
+  /// 目录行里轮次序号的列宽（两位数字还留一点呼吸）。
+  static const chatDirectoryTurnWidth = 20.0;
+
   /// FAB 内箭头图标尺寸。
   static const fabIconSize = 20.0;
 
