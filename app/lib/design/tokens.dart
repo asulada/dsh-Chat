@@ -79,6 +79,25 @@ class DsPalette {
 
   /// 浅色选中 chip 前景（官方实测 66,110,254）。
   static const chipSelectedFgLight = Color(0xFF426EFE);
+
+  // ---- AI 显式标识角标（docs/design-tokens.md §4.23）----
+  /// 浅色角标文字：浅浅的红，白底上可辨又不过艳。
+  static const aiMarkFgLight = Color(0xFFC0453F);
+
+  /// 深色角标文字：浅红，在深色底上不发闷。
+  static const aiMarkFgDark = Color(0xFFB08A84);
+
+  /// 浅色角标底色：极浅红，像一层淡染。
+  static const aiMarkBgLight = Color(0xFFFBEEEB);
+
+  /// 深色角标底色：深红淡染，与深色界面一致。
+  static const aiMarkBgDark = Color(0xFF3A2322);
+
+  /// 浅色角标描边：浅红极淡，让角标在底色上有轮廓。
+  static const aiMarkBorderLight = Color(0xFFF2C9C4);
+
+  /// 深色角标描边。
+  static const aiMarkBorderDark = Color(0xFF4A2E2C);
 }
 
 /// 语义别名（亮/暗两套，官方 alias 表）。
@@ -216,6 +235,17 @@ class DsColors {
   /// 思考行图形列的底色：品牌色淡染（浅 10% / 深 18%）。
   Color get thinkGlyphBg =>
       brand.withValues(alpha: dark ? 0.18 : 0.10);
+
+  // ---- AI 显式标识角标（docs/design-tokens.md §4.23）----
+  /// AI 角标文字色（浅红，浅/深各自取值，保证两主题都清晰可辨）。
+  Color get aiMarkFg => dark ? DsPalette.aiMarkFgDark : DsPalette.aiMarkFgLight;
+
+  /// AI 角标底色（浅红淡染，浅/深各自取值）。
+  Color get aiMarkBg => dark ? DsPalette.aiMarkBgDark : DsPalette.aiMarkBgLight;
+
+  /// AI 角标描边色（浅红极淡，浅/深各自取值，让角标在底色上略有轮廓）。
+  Color get aiMarkBorder =>
+      dark ? DsPalette.aiMarkBorderDark : DsPalette.aiMarkBorderLight;
 }
 
 /// 字号（官方 token，sp；行高随 dp 换算）。

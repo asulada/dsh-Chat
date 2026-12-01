@@ -778,23 +778,41 @@ dsh-Go 的「拍照」（本仓原生通道无相机 Intent）、「生成」「
 - **产物卡菜单**：底部 sheet 三项（打开/预览、复制路径、分享文件），行高 48dp，图标
   `labelSecondary`；「分享文件」失败回退路径分享时用 SnackBar 明说，不静默。
 
-## 4.23 AI 显式标识角标与首启同意页（2026-11-29 上架合规，复用既有 token，仅新增三个间距）
+## 4.23 AI 显式标识角标与首启同意页（2026-11-29 上架合规，2026-12-01 改为行内挂正文末尾）
 
 | token | 值 | 依据 |
 |---|---|---|
 | `DsSpacing.aiMarkPadH` | 4.0 | 字号 9 的「AI」两侧各 4，视觉像上标而不是按钮 |
 | `DsSpacing.aiMarkPadV` | 1.0 | 压到 1，不让角标撑高正文首行 |
 | `DsSpacing.aiMarkRadius` | 4.0 | 与 `inlineCodeRadius` 同档，小尺寸下不显生硬 |
+| `DsPalette.aiMarkFgLight` | `#C0453F` | **行内浅红**（2026-12-01）：白底上可辨又不过艳 |
+| `DsPalette.aiMarkFgDark` | `#B08A84` | 深色底上的浅红，不发闷 |
+| `DsPalette.aiMarkBgLight` | `#FBEEEB` | 浅红淡染底，像一层极浅的红 |
+| `DsPalette.aiMarkBgDark` | `#3A2322` | 深红淡染底，与深色界面一致 |
+| `DsPalette.aiMarkBorderLight` | `#F2C9C4` | 极淡红描边，让角标在底色上有轮廓 |
+| `DsPalette.aiMarkBorderDark` | `#4A2E2C` | 深色主题的描边 |
 
-- **位置**：助手消息正文右上角（`AiOriginMarkRow`），流式回复同样出角标；正文为空不出角标。
-- **字色/底色**：`labelTertiary` + `bgLayer1`，字号 `DsTypography.citation`（9）字重 w600、字距 0.5——
-  遵守 50104 §12.17「显式标识须可被用户明显感知」，同时不抢正文注意力。
+`DsColors` 侧三个语义别名：`aiMarkFg` / `aiMarkBg` / `aiMarkBorder`，按 `dark` 取上表两套值
+（UI 代码只许走这三个别名，不许裸写色值）。
+
+- **位置（2026-12-01 变更，用户要求）**：助手消息正文**最后一个字的后面**，行内跟随正文；
+  不再放右上角。实现走 `ui/ai_origin_mark.dart` 的 `injectAiMarkDirective()`——先在正文末尾
+  插入一段私有区哨兵 `\u{E020}\u{E021}`（避开引擎自用的 `\u{E010}`–`\u{E013}`），再由
+  `gpt_markdown` 的 `InlineDirective` 在渲染时换回角标控件（`inline_directive.dart` 的
+  mask/expand 两段式）。插入位置做围栏感知：**末尾停在未闭合的代码块里时不插**（哨兵会被
+  引擎当代码原样保留），等围栏闭合后再挂；**末尾是表格行 / 分隔线 / 围栏收尾行时另起一行**，
+  避免角标钻进单元格或代码块。流式回复同样出角标，正文为空不出。
+- **字色/底色**：`aiMarkFg` + `aiMarkBg` + `aiMarkBorder`，字号 `DsTypography.citation`（9）
+  字重 w600、字距 0.5——遵守 50104 §12.17「显式标识须可被用户明显感知」，同时不抢正文注意力。
+  用户要求「浅浅红色，不影响主题」，故两主题各取一套红，不随品牌色。
 - **无障碍**：`Semantics(label)` 与 `Tooltip` 均为「内容由人工智能生成，请注意核实」，读屏可读。
 - **首启同意页（`ui/consent_gate.dart`）**：全部复用既有 token——标题 `h2`、正文 `small`、
   链接按钮 `OutlinedButton`（边框 `inputBorder`、字色 `brand`、最小高 44）、
   主按钮 `FilledButton`（`brand` 底 + `onBrand` 字、最小高 48）；页面边距 `settingsPadH/V`，列宽 `readableColumnWidth`。
   不加新色值。
-- **用户协议第四条**写明「每条 AI 回复内容右上角显示 AI 角标」，改样式必须同步改 `ui/legal_docs.dart`。
+- **用户协议第四条**写明「每条 AI 回复正文的末尾、最后一个字的后面显示 AI 角标」，
+  改样式/改位置必须同步改 `ui/legal_docs.dart`（隐私政策第四节同源）。
+
 
 ## 5. 截图资产（ref/）
 - official-login-page.png 登录页（+86 152 1388 0002 / 验证码输入 / 发送验证码按钮）

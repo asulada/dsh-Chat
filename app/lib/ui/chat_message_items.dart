@@ -9,7 +9,6 @@ import '../bridge/gateway.dart';
 import '../bridge/models.dart';
 import '../design/app_settings.dart';
 import '../design/tokens.dart';
-import 'ai_origin_mark.dart';
 import 'chat_expand_state.dart';
 import 'chat_image.dart';
 import 'chat_state.dart';
@@ -330,14 +329,12 @@ class MessageItem extends StatelessWidget {
                     fetcher: imageFetcher!,
                   ),
                 ),
-              // AI 显式标识：角标放在正文右上角（鸿蒙 50104 §12.17）。
-              AiOriginMarkRow(
-                colors: colors,
-                visible: message.text.trim().isNotEmpty,
-              ),
+              // AI 显式标识：行内挂在正文最后一个字后面（鸿蒙 50104 §12.17），
+              // 见 ui/ai_origin_mark.dart 与 DsMarkdownView 的 aiMark。
               DsMarkdownView(
                 text: message.text,
                 colors: colors,
+                aiMark: true,
                 // 正文里的工作区路径（`/abs/x.md`、`docs/x.md`）点击进全屏查看；
                 // http/https 仍走系统浏览器（见 md_view 的兜底分支）。
                 onOpenPath: (raw) => openWorkspacePath(
@@ -388,15 +385,12 @@ class StreamingItem extends StatelessWidget {
             stickyState: state,
             stickyKey: 'thinkStream',
           ),
-        // 流式回复同样带 AI 显式标识（内容一边生成一边可读）。
-        AiOriginMarkRow(
-          colors: colors,
-          visible: state.streamText.trim().isNotEmpty,
-        ),
+        // 流式回复同样带行内 AI 显式标识（内容一边生成一边可读）。
         DsMarkdownView(
           text: state.streamText,
           colors: colors,
           streaming: true,
+          aiMark: true,
           onOpenPath: (raw) =>
               openWorkspacePath(context, state, raw, colors: colors),
         ),

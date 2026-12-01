@@ -336,6 +336,8 @@ class _StreamingText extends StatelessWidget {
           text: state.streamText,
           colors: colors,
           streaming: true,
+          // 流式正文同样带行内 AI 显式标识。
+          aiMark: true,
         ),
       ],
     );
