@@ -9,7 +9,6 @@ import 'package:flutter/foundation.dart';
 import '../bridge/device.dart';
 import '../bridge/dlog.dart';
 import '../bridge/gateway.dart';
-import '../bridge/gateway_rest.dart';
 import '../bridge/mobile_frames.dart';
 import '../bridge/models.dart';
 import '../bridge/queue.dart';

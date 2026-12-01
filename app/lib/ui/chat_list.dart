@@ -332,6 +332,14 @@ class _ChatListState extends State<ChatList> {
 
   // ---- 行派生与缓存 ----
 
+  /// 选区里当前的文字（由 `SelectionArea.onSelectionChanged` 记下来）。
+  ///
+  /// 不在菜单回调里读 `SelectableRegionState`：Flutter-OH 3.50 的
+  /// `SelectableRegionState` 没有 `getSelectedContent()`（CI 2026-12-01
+  /// 报 `undefined_method`），而 widget 层的 `onSelectionChanged` 是稳定
+  /// 契约，回调参数自带 `plainText`，不用碰内部状态。
+  String _selectedText = '';
+
   /// 长按选中正文时的系统菜单：在平台默认那几项后面补一条「引用」。
   ///
   /// 只追加、不重写：`contextMenuButtonItems` 就是当前平台的默认按钮
@@ -346,20 +354,18 @@ class _ChatListState extends State<ChatList> {
       anchors: selectableRegionState.contextMenuAnchors,
       buttonItems: [
         ...selectableRegionState.contextMenuButtonItems,
-        ContextMenuButtonItem(
-          label: '引用',
-          onPressed: () {
-            final picked =
-                selectableRegionState.getSelectedContent()?.plainText.trim() ??
-                '';
-            if (picked.isNotEmpty) {
-              widget.state.quoteFrom(QuoteTarget.selection(picked));
-            }
-            ContextMenuController.removeAny();
-          },
-        ),
+        ContextMenuButtonItem(label: '引用', onPressed: _quoteSelection),
       ],
     );
+  }
+
+  /// 把选中的文字挂到输入条上方（空选区什么都不做）。
+  void _quoteSelection() {
+    final picked = _selectedText.trim();
+    if (picked.isNotEmpty) {
+      widget.state.quoteFrom(QuoteTarget.selection(picked));
+    }
+    ContextMenuController.removeAny();
   }
 
   /// 重算行序列（输入指纹没变就不重算）。
@@ -456,6 +462,13 @@ class _ChatListState extends State<ChatList> {
               // 2026-12-01：菜单里补「引用」，选中片段挂到输入条上方追问。
               child: SelectionArea(
                 contextMenuBuilder: _buildSelectionMenu,
+                // 选区一变就把文字存下来：菜单回调触发时选区往往已经收起。
+                // 只记非空值——点菜单按钮可能先清空选区、再执行 onPressed，
+                // 若把空串也记进去，「引用」就拿到空文本了。
+                onSelectionChanged: (content) {
+                  final text = content?.plainText ?? '';
+                  if (text.isNotEmpty) _selectedText = text;
+                },
                 child: CustomScrollView(
                   controller: _scroll,
                   center: _centerKey,
