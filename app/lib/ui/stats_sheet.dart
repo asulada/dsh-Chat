@@ -105,17 +105,59 @@ void showChatStatsSheet(
   );
 }
 
-class StatsBody extends StatelessWidget {
+class StatsBody extends StatefulWidget {
   const StatsBody({super.key, required this.state, required this.colors});
 
   final ChatState state;
   final DsColors colors;
 
   @override
+  State<StatsBody> createState() => _StatsBodyState();
+}
+
+class _StatsBodyState extends State<StatsBody> {
+  /// 是否已经为 [_forId] 这个会话拉过 `session-stats`（只拉一次，别在 rebuild 里打转）。
+  bool _requested = false;
+
+  /// 上次拉取对应的会话 id：切了会话就允许重新拉。
+  String? _forId;
+
+  @override
+  void initState() {
+    super.initState();
+    _ensureStats();
+  }
+
+  @override
+  void didUpdateWidget(StatsBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _ensureStats();
+  }
+
+  /// 打开面板（或会话 id 迟到）时补一次拉取。
+  ///
+  /// 面板收进 TAB 容器后（`session_tabs_sheet` 直接建 `StatsBody`），原来那句
+  /// 「打开就拉一次」留在了已无调用方的 `showChatStatsSheet` 里，于是统计页
+  /// **从不发请求**，永远写「服务端统计不可用」。这里把拉取补回渲染路径，
+  /// 并且只在拿到非空 sessionId 之后才发，避免发一个必然失败的请求。
+  void _ensureStats() {
+    final id = widget.state.sessionId;
+    if (id != _forId) {
+      _forId = id;
+      _requested = false;
+    }
+    if (_requested || widget.state.serverStats != null) return;
+    if (id == null || id.isEmpty) return;
+    _requested = true;
+    unawaited(widget.state.loadServerStats());
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final c = colors;
-    final local = chatStatsOf(state.messages);
-    final server = serverStatGroups(state.serverStats);
+    _ensureStats();
+    final c = widget.colors;
+    final local = chatStatsOf(widget.state.messages);
+    final server = serverStatGroups(widget.state.serverStats);
     return SafeArea(
       child: SingleChildScrollView(
         child: Padding(
@@ -153,7 +195,7 @@ class StatsBody extends StatelessWidget {
                   value: '${entry.value}',
                   colors: c,
                 ),
-              if (state.serverStats == null)
+              if (widget.state.serverStats == null)
                 Padding(
                   padding: const EdgeInsets.only(top: DsSpacing.liGap),
                   child: Text(

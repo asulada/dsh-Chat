@@ -19,18 +19,30 @@ import '../design/tokens.dart';
 import 'chat_header_chips.dart';
 import 'tool_present.dart';
 import 'tool_titles.dart';
+import 'work_steps.dart';
 
 /// 从最新消息里找出「正在进行的活动」；没有就返回 null（条子不占位）。
 ///
-/// 取最后一条过程组里第一条 live 的调用；组里没有 live 调用、但这一轮还在
+/// **只看本轮**（最后一条 user 消息之后，与 `work_steps.turnsOf` 同口径）：
+/// 上一轮的过程组还留在消息列表里，但它的起点不属于这一轮。原先从列表末尾扫
+/// 过程组，新一轮还没生成自己的组时就会捡到上一轮的组，秒表一开口就是
+/// 「上一轮用时 + 中间的停顿」（真机 2026-11-30 反馈：会话结束后秒表消失，
+/// 再发一句，思考时间 = 上一次思考时间 + 停顿）。
+///
+/// 取本轮最后一条过程组里第一条 live 的调用；组里没有 live 调用、但这一轮还在
 /// 生成（`streaming`）时，退化成「思考」并把组起点当秒表起点——这正是
-/// dsh-go `runActivityOf` 在 waiting/thinking 两态做的事。
+/// host-go `runActivityOf` 在 waiting/thinking 两态做的事。本轮还没有过程组
+/// （刚发出、模型还在想）时秒表从这轮的 user 消息算起；拿不到时间就不显示
+/// 秒表，绝不假造。
 LiveActivity? liveActivityOf({
   required List<ChatMessage> messages,
   required bool streaming,
 }) {
   if (!streaming) return null;
-  for (final m in messages.reversed) {
+  final turn = lastTurnOf(messages);
+  final from = turn?.start ?? 0;
+  for (var i = messages.length - 1; i >= from; i--) {
+    final m = messages[i];
     if (!m.isProcess) continue;
     final rows = m.processRows.isNotEmpty
         ? m.processRows
@@ -58,7 +70,7 @@ LiveActivity? liveActivityOf({
     kind: ToolActivityKind.thinking,
     label: '思考中',
     detail: null,
-    since: null,
+    since: turn == null ? null : messages[turn.start].startedAt,
   );
 }
 

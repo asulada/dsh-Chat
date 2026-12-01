@@ -510,6 +510,8 @@ class ChatState extends ChangeNotifier with GroupExpandState, ChatSetupState {
     // 打开即视为已读（本地未读记账；随后的 notifyListeners 会刷新抽屉圆点）。
     unreadSessionIds.remove(s.id);
     sessionId = s.id;
+    // 服务端统计是会话级的投影：切会话必须清，否则统计页显示上一个会话的数字。
+    serverStats = null;
     // 旧会话的发送回执/事件还在路上：切走后一律不认。
     // 不这么做时，A 在执行的 delta/committed 仍会因为 _pendingSessionId
     // 指回 A 而写进 B 页；而历史重拉又会拿 B 的 fresh 和 A 的 messages

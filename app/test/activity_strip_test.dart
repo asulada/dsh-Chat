@@ -13,6 +13,9 @@ ChatMessage _proc({required List<ToolCallInfo> rows, int? startedAt}) =>
       startedAt: startedAt,
     );
 
+ChatMessage _user({required String text, int? startedAt}) =>
+    ChatMessage(role: 'user', text: text, startedAt: startedAt);
+
 void main() {
   group('liveActivityOf', () {
     test('不在生成时返回 null', () {
@@ -72,6 +75,37 @@ void main() {
       expect(a!.label, '思考中');
       expect(a.since, 2000);
       expect(a.kind, ToolActivityKind.thinking);
+    });
+    test('上一轮的过程组不算本轮起点', () {
+      final a = liveActivityOf(
+        messages: [
+          _user(text: '第一问', startedAt: 1000),
+          _proc(
+            rows: const [
+              ToolCallInfo(
+                callId: 'a',
+                name: 'bash',
+                phrases: ['运行命令'],
+                resultText: 'done',
+              ),
+            ],
+            startedAt: 2000,
+          ),
+          _user(text: '第二问', startedAt: 30000),
+        ],
+        streaming: true,
+      );
+      expect(a!.label, '思考中');
+      expect(a.since, 30000);
+    });
+
+    test('本轮 user 消息没有时间时不假造秒表', () {
+      final a = liveActivityOf(
+        messages: [_user(text: '刚发出')],
+        streaming: true,
+      );
+      expect(a!.label, '思考中');
+      expect(a.since, isNull);
     });
   });
 
