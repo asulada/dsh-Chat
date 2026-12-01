@@ -194,6 +194,13 @@ class DsSpacing {
   /// 会话行尾状态点直径（dsh-go SessionTile.dot = 7）。
   static const drawerStatusDot = 7.0;
 
+  /// 会话「进行中」行尾旋转环：直径 11、线宽 1.5（2026-12-01）。
+  ///
+  /// 圆点只留给「已结束但未读」：两者都用 7dp 圆点时，进行中和未读在手机上
+  /// 看不出差别（用户反馈「进行中只有一个蓝点」），所以进行中改成会转的环。
+  static const drawerRunningRing = 11.0;
+  static const drawerRunningRingStroke = 1.5;
+
   // ---- 侧边抽屉（官方 ref/official-drawer.png 实测，1080px/3=dp）----
   /// 抽屉宽度：右缘 x864px ≈ 288dp（屏宽 360dp 的 80%）。
   static const drawerWidth = 288.0;

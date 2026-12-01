@@ -95,36 +95,12 @@ class SessionOrgRow extends StatelessWidget {
       session: session,
       selected: selected,
       running: running,
+      unread: unread,
       badge: badge,
       colors: colors,
       onTap: onTap,
       onLongPress: onLongPress,
     );
-    if (unread) {
-      item = Stack(
-        children: [
-          item,
-          Positioned(
-            right: DsSpacing.drawerItemPadH - DsSpacing.drawerStatusDot,
-            top: 0,
-            bottom: 0,
-            child: Center(
-              child: Semantics(
-                label: '未读',
-                child: Container(
-                  width: DsSpacing.drawerStatusDot,
-                  height: DsSpacing.drawerStatusDot,
-                  decoration: BoxDecoration(
-                    color: colors.brand,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ],
-      );
-    }
     if (!selecting) return item;
     return Row(
       children: [
