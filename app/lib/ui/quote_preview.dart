@@ -16,7 +16,10 @@ import '../design/tokens.dart';
 /// 免得调用方各自写 '你' / 'user' 造成口径漂移。
 enum QuoteAuthor {
   you('你'),
-  assistant('助手');
+  assistant('助手'),
+
+  /// 正文里框选出来的片段（2026-12-01）：不归属某一条消息，只标「正文」。
+  body('正文');
 
   const QuoteAuthor(this.label);
 
@@ -55,6 +58,18 @@ class QuoteTarget {
     );
   }
 
+  /// 正文里框选的一段文字（长按选中 → 菜单「引用」）。
+  ///
+  /// 选段可能横跨多条消息，也可能只是半句，所以不归到某个 seq 上：
+  /// [messageSeq] 记 -1，横幅与发送文案都不写 `#seq`。
+  factory QuoteTarget.selection(String text) {
+    return QuoteTarget(
+      messageSeq: -1,
+      author: QuoteAuthor.body,
+      text: text,
+    );
+  }
+
   /// 横幅预览最多保留多少字（按 Unicode 码点算，不会切坏 emoji）。
   static const previewMaxChars = 280;
 
@@ -75,6 +90,16 @@ class QuoteTarget {
 
   /// 称呼（「你」/「助手」），给不 import 枚举的调用方用。
   String get authorLabel => author.label;
+
+  /// 横幅标题：「引用 #4 助手」；正文选段没有序号，显示「引用 正文」。
+  String get bannerLabel => messageSeq < 0
+      ? '引用 ${author.label}'
+      : '引用 #$messageSeq ${author.label}';
+
+  /// 发送文案里的引用头，比横幅多一对全角括号（与既有格式一致）。
+  String get composeLabel => messageSeq < 0
+      ? '引用（${author.label}）'
+      : '引用（#$messageSeq ${author.label}）';
 
   static String _clip(String raw) {
     final runes = raw.runes;
@@ -114,13 +139,14 @@ const _foldTail = 8;
 
 /// 把引用目标 + 用户输入拼成发给模型的文本。
 ///
-/// 格式：`> 引用（#seq 助手）：原文\n\n用户输入`；原文多行时每行补 `> `，
+/// 格式：`> 引用（#seq 助手）：原文\n\n用户输入`；正文里框选的片段没有 seq，
+/// 头写作 `> 引用（正文）：…`。原文多行时每行补 `> `，
 /// 超过 20 行折叠成「首 8 行 + … + 尾 8 行」。用户输入为空（含全空白）时
 /// 只回引用块——空发送由调用方拦，这里只负责格式。
 String composeQuotedMessage(QuoteTarget quote, String input) {
   final shown = _foldLines(quote.fullText);
   final buf = StringBuffer()
-    ..write('> 引用（#${quote.messageSeq} ${quote.author.label}）：')
+    ..write('> ${quote.composeLabel}：')
     ..write(shown.first);
   for (final line in shown.skip(1)) {
     buf
@@ -199,7 +225,7 @@ class QuotePreview extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            '引用 #${quote.messageSeq} ${quote.author.label}',
+                            quote.bannerLabel,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: DsTypography.smallStrong.copyWith(

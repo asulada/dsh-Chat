@@ -30,6 +30,7 @@ import 'window_class.dart';
 import 'chat_row_view.dart';
 import 'chat_rows.dart';
 import 'chat_state.dart';
+import 'quote_preview.dart';
 import 'scroll_follow.dart';
 import 'work_steps.dart';
 
@@ -265,6 +266,36 @@ class _ChatListState extends State<ChatList> {
 
   // ---- 行派生与缓存 ----
 
+  /// 长按选中正文时的系统菜单：在平台默认那几项后面补一条「引用」。
+  ///
+  /// 只追加、不重写：`contextMenuButtonItems` 就是当前平台的默认按钮
+  /// （复制 / 全选 / iOS 的翻译与检索…），这样系统菜单照旧，我们只多一项——
+  /// 用户 2026-12-01 反馈「app 端不能引用正文进行对话」，同时提醒过
+  /// 「别跟系统长按菜单冲突」，这就是不冲突的做法。
+  Widget _buildSelectionMenu(
+    BuildContext context,
+    SelectableRegionState selectableRegionState,
+  ) {
+    return AdaptiveTextSelectionToolbar.buttonItems(
+      anchors: selectableRegionState.contextMenuAnchors,
+      buttonItems: [
+        ...selectableRegionState.contextMenuButtonItems,
+        ContextMenuButtonItem(
+          label: '引用',
+          onPressed: () {
+            final picked =
+                selectableRegionState.getSelectedContent()?.plainText.trim() ??
+                '';
+            if (picked.isNotEmpty) {
+              widget.state.quoteFrom(QuoteTarget.selection(picked));
+            }
+            ContextMenuController.removeAny();
+          },
+        ),
+      ],
+    );
+  }
+
   /// 重算行序列（输入指纹没变就不重算）。
   void _deriveRows(ChatState state) {
     final input = ChatRowsInput(
@@ -352,7 +383,9 @@ class _ChatListState extends State<ChatList> {
               onNotification: _onScrollNotification,
               // SelectionArea（第二轮反馈 E）：长按可选字复制，assistant 的
               // gpt_markdown 内部 SelectableAdapter 注册到最近的 SelectionContainer。
+              // 2026-12-01：菜单里补「引用」，选中片段挂到输入条上方追问。
               child: SelectionArea(
+                contextMenuBuilder: _buildSelectionMenu,
                 child: CustomScrollView(
                   controller: _scroll,
                   center: _centerKey,
@@ -388,8 +421,17 @@ class _ChatListState extends State<ChatList> {
                     // 与 anchor 用同一个数，两处几何就自洽）。
                     // 正文流末尾的附加内容（HITL 提问/审批卡）：跟消息一起滚，
                     // 不钉在列表上方占屏（2026-11-28）。
+                    //
+                    // 外面套一层 SelectionContainer.disabled：卡里有 TextField，
+                    // 留在页面级 SelectionArea 里会跟选区抢手势/焦点——输入自定义
+                    // 回答时键盘反复弹起落下（2026-12-01 反馈）。输入框本身有自己
+                    // 的选区菜单，不需要页面级选区再管它。
                     if (widget.trailing != null)
-                      SliverToBoxAdapter(child: widget.trailing),
+                      SliverToBoxAdapter(
+                        child: SelectionContainer.disabled(
+                          child: widget.trailing!,
+                        ),
+                      ),
                     SliverToBoxAdapter(child: SizedBox(height: bottomPad)),
                   ],
                 ),

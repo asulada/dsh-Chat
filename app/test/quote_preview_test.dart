@@ -266,6 +266,44 @@ void main() {
     expect(find.byIcon(Icons.format_quote_outlined), findsNothing);
     expect(called, isFalse);
   });
+
+  group('正文框选的引用（QuoteTarget.selection）', () {
+    test('不带序号，作者标「正文」', () {
+      final t = QuoteTarget.selection('框选的半句话');
+      expect(t.messageSeq, -1);
+      expect(t.author, QuoteAuthor.body);
+      expect(t.authorLabel, '正文');
+      expect(t.bannerLabel, '引用 正文');
+      expect(t.fullText, '框选的半句话');
+    });
+
+    test('发送文案头是「引用（正文）」，正文照旧每行补 >', () {
+      final out = composeQuotedMessage(
+        QuoteTarget.selection('第一行\n第二行'),
+        '这段怎么理解？',
+      );
+      expect(out, '> 引用（正文）：第一行\n> 第二行\n\n这段怎么理解？');
+    });
+
+    test('带序号的引用头格式不变（回归）', () {
+      expect(_target(seq: 7).bannerLabel, '引用 #7 助手');
+      expect(_target(seq: 7).composeLabel, '引用（#7 助手）');
+    });
+
+    testWidgets('横幅显示「引用 正文」，不出现 #号', (tester) async {
+      await tester.pumpWidget(
+        _host(
+          QuotePreview(
+            quote: QuoteTarget.selection('框选的文字'),
+            colors: const DsColors(false),
+            onClear: () {},
+          ),
+        ),
+      );
+      expect(find.text('引用 正文'), findsOneWidget);
+      expect(find.textContaining('#-1'), findsNothing);
+    });
+  });
 }
 
 // 折叠规则与实现同源的本地常量（测试里直接引用数字，避免把私有实现暴露成 API）。
