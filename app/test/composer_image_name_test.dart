@@ -10,7 +10,7 @@
 /// `BoxFit.cover`），右上角一颗 `Icons.close` 删除键；文件名只挂在 `Tooltip`
 /// 里（长按可见、读屏可读），不进画面。
 ///
-/// 本用例走真实选图链路（mock host/platform 通道 + 真实临时文件）验证：
+/// 本用例走真实选图链路（mock dsh/platform 通道 + 真实临时文件）验证：
 /// ①无 RenderFlex 溢出异常；②缩略图边长就是 token 值；③发送钮仍在屏内可点；
 /// ④点右上角叉能清掉这张图。
 library;
@@ -55,7 +55,7 @@ void main() {
 
   tearDown(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(const MethodChannel('host/platform'), null);
+        .setMockMethodCallHandler(const MethodChannel('dsh/platform'), null);
     if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
   });
 
@@ -66,7 +66,7 @@ void main() {
 
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
-          const MethodChannel('host/platform'),
+          const MethodChannel('dsh/platform'),
           (method) => method.method == 'pickImage'
               ? Future<Map<String, Object>>.value(<String, Object>{
                   'path': imageFile.path,

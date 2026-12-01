@@ -39,7 +39,7 @@ void main() {
 
   tearDown(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(const MethodChannel('host/platform'), null);
+        .setMockMethodCallHandler(const MethodChannel('dsh/platform'), null);
     if (tmpDir.existsSync()) tmpDir.deleteSync(recursive: true);
   });
 
@@ -58,7 +58,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(const MethodChannel('host/platform'), (
+        .setMockMethodCallHandler(const MethodChannel('dsh/platform'), (
           method,
         ) {
           if (method.method != 'pickImage') return null;

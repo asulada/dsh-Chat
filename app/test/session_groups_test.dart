@@ -110,8 +110,9 @@ void main() {
         s('b', 20, ws: 'ws-b'),
         s('c', 30, ws: 'ws-a'),
       ]);
-      expect(groups.map((g) => g.label).toList(), ['ws-b', 'ws-a']);
-      expect(groups[1].rows.map((r) => r.session.id).toList(), ['c', 'a']);
+      // 组序仍按「组内最新会话」倒序：ws-a 的最新是 c(30)，压过 ws-b 的 b(20)。
+      expect(groups.map((g) => g.label).toList(), ['ws-a', 'ws-b']);
+      expect(groups[0].rows.map((r) => r.session.id).toList(), ['c', 'a']);
     });
 
     test('无根无工作区的会话落「未分组」', () {
