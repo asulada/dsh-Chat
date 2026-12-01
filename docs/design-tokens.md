@@ -803,6 +803,26 @@ dsh-Go 的「拍照」（本仓原生通道无相机 Intent）、「生成」「
 - **产物卡菜单**：底部 sheet 三项（打开/预览、复制路径、分享文件），行高 48dp，图标
   `labelSecondary`；「分享文件」失败回退路径分享时用 SnackBar 明说，不静默。
 
+## 4.25 正文右侧滚动条 · 长对话快速定位（2026-12-01）
+
+用户反馈「右侧没有历史消息的功能，无法快速定位历史消息」——长对话只能一屏屏往上滑。
+改成正文列表右沿常显一条细滚动条（内容超出视口才画），拖动拇指直接跳位置。
+
+| 项 | token | 值 | 说明 |
+|---|---|---|---|
+| 滚动条粗细 | `DsSpacing.chatRailThickness` | 4 | 移动端没有 hover，拇指要能摸到；4dp 是可拖下限 |
+| 上下留白 | `DsSpacing.chatRailMargin` | 6 | 不顶到顶栏与输入条 |
+| 拇指颜色 | `DsColors.labelTertiary.withValues(alpha: 0.45)` | — | 弱于正文，优先让位给内容 |
+
+行为三条：
+
+- **不足一屏不画**：`maxScrollExtent == 0` 时 Flutter 会把拇指画满整轨，看着像一条分隔线，
+  故用 `_railVisible` 显式关掉，帧后同步。
+- **拖动即定位**：`interactive: true`，拇指拖动走 `position.drag`，产生带 `dragDetails`
+  的滚动通知——与「用户上滑就停止贴底」同一口径，生成中拖上去看历史不会被新 token 拽回底部。
+- **与选区/FAB 共存**：拇指只占右沿一条细带，长按选字不受影响；右下角「回到最新」FAB 仍是
+  一键回底，两者分工不重叠。
+
 ## 5. 截图资产（ref/）
 - official-login-page.png 登录页（+86 152 1388 0002 / 验证码输入 / 发送验证码按钮）
 - official-welcome.png 欢迎引导页（开启对话主按钮）

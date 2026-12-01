@@ -120,6 +120,10 @@ class _ChatListState extends State<ChatList> {
   /// 视口高度（anchor 要用）。
   double _viewport = 0;
 
+  /// 右侧滚动条该不该显示：只有内容真的超出一屏才画。
+  /// 内容不超一屏时 Flutter 仍会画一条占满整轨的实心条，看着像分隔线。
+  bool _railVisible = false;
+
   @override
   void initState() {
     super.initState();
@@ -181,6 +185,15 @@ class _ChatListState extends State<ChatList> {
     }
   }
 
+  /// 内容高度变化（流式增长 / 翻页 prepend / 切会话）后同步滚动条可见性。
+  ///
+  /// 布局期读不到 maxScrollExtent，只能在帧后与滚动监听里取。
+  void _syncRail() {
+    if (!mounted || !_scroll.hasClients) return;
+    final next = _scroll.position.maxScrollExtent > 0;
+    if (next == _railVisible) return;
+    setState(() => _railVisible = next);
+  }
   bool _onScrollNotification(ScrollNotification n) {
     // 只有 DragScrollActivity 发出的通知带 dragDetails（程序滚动为 null）。
     if (isUserScrollGesture(n)) {
@@ -362,6 +375,9 @@ class _ChatListState extends State<ChatList> {
     final colors = widget.colors;
     _deriveRows(state);
 
+    // 帧后同步右侧滚动条的可见性（本帧布局期还没有 scroll extent）。
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncRail());
+
     final showFab = shouldShowFab(atBottom: _atBottom, scrolling: _scrolling);
 
     return LayoutBuilder(
@@ -384,56 +400,72 @@ class _ChatListState extends State<ChatList> {
               // SelectionArea（第二轮反馈 E）：长按可选字复制，assistant 的
               // gpt_markdown 内部 SelectableAdapter 注册到最近的 SelectionContainer。
               // 2026-12-01：菜单里补「引用」，选中片段挂到输入条上方追问。
-              child: SelectionArea(
-                contextMenuBuilder: _buildSelectionMenu,
-                child: CustomScrollView(
-                  controller: _scroll,
-                  center: _centerKey,
-                  anchor: anchor,
-                  keyboardDismissBehavior:
-                      ScrollViewKeyboardDismissBehavior.manual,
-                  slivers: [
-                    // 顶部呼吸空间：正文与顶栏下沿留一点空
-                    // （dsh-go 的 topInset + AppSpace.sm；这里顶栏已吃安全区，
-                    // 只留间距本身）。
-                    const SliverToBoxAdapter(
-                      child: SizedBox(height: DsSpacing.chatListTopGap),
-                    ),
-                    // before 段：反向生长。delegate 下标 i → rows[split-1-i]。
-                    SliverList(
-                      key: _beforeKey,
-                      delegate: SliverChildBuilderDelegate(
-                        (context, i) => _buildRow(_split - 1 - i, state, columnMax),
-                        childCount: _split,
+              child: RawScrollbar(
+                controller: _scroll,
+                // 长对话快速定位：右侧常显一条细滚动条，可拖动跳到任意位置
+                // （2026-12-01 反馈：只能靠一屏屏滑，找不到旧消息）。
+                // 拖动由 Flutter 自己走 position.drag，滚动手势带 dragDetails，
+                // 与 _onScrollNotification 里的「用户上滑就停止贴底」同一口径。
+                thumbVisibility: _railVisible,
+                interactive: true,
+                thickness: DsSpacing.chatRailThickness,
+                radius: const Radius.circular(DsSpacing.chatRailThickness / 2),
+                crossAxisMargin: DsSpacing.chatRailMargin,
+                mainAxisMargin: DsSpacing.chatRailMargin,
+                thumbColor: colors.labelTertiary.withValues(alpha: 0.45),
+                child: SelectionArea(
+                  contextMenuBuilder: _buildSelectionMenu,
+                  child: CustomScrollView(
+                    controller: _scroll,
+                    center: _centerKey,
+                    anchor: anchor,
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.manual,
+                    slivers: [
+                      // 顶部呼吸空间：正文与顶栏下沿留一点空
+                      // （dsh-go 的 topInset + AppSpace.sm；这里顶栏已吃安全区，
+                      // 只留间距本身）。
+                      const SliverToBoxAdapter(
+                        child: SizedBox(height: DsSpacing.chatListTopGap),
                       ),
-                    ),
-                    // center 段：正向生长，从零滚动线往下长。
-                    SliverList(
-                      key: _centerKey,
-                      delegate: SliverChildBuilderDelegate(
-                        (context, i) => _buildRow(_split + i, state, columnMax),
-                        childCount: _rows.length - _split,
-                      ),
-                    ),
-                    // 尾部留白：滚到底时最后一条消息停在渐隐带之上，不贴着
-                    // 输入条上沿被吃掉一截（dsh-go 的
-                    // `SliverToBoxAdapter(SizedBox(height: bottomPad))`；
-                    // 与 anchor 用同一个数，两处几何就自洽）。
-                    // 正文流末尾的附加内容（HITL 提问/审批卡）：跟消息一起滚，
-                    // 不钉在列表上方占屏（2026-11-28）。
-                    //
-                    // 外面套一层 SelectionContainer.disabled：卡里有 TextField，
-                    // 留在页面级 SelectionArea 里会跟选区抢手势/焦点——输入自定义
-                    // 回答时键盘反复弹起落下（2026-12-01 反馈）。输入框本身有自己
-                    // 的选区菜单，不需要页面级选区再管它。
-                    if (widget.trailing != null)
-                      SliverToBoxAdapter(
-                        child: SelectionContainer.disabled(
-                          child: widget.trailing!,
+                      // before 段：反向生长。delegate 下标 i → rows[split-1-i]。
+                      SliverList(
+                        key: _beforeKey,
+                        delegate: SliverChildBuilderDelegate(
+                          (context, i) =>
+                              _buildRow(_split - 1 - i, state, columnMax),
+                          childCount: _split,
                         ),
                       ),
-                    SliverToBoxAdapter(child: SizedBox(height: bottomPad)),
-                  ],
+                      // center 段：正向生长，从零滚动线往下长。
+                      SliverList(
+                        key: _centerKey,
+                        delegate: SliverChildBuilderDelegate(
+                          (context, i) =>
+                              _buildRow(_split + i, state, columnMax),
+                          childCount: _rows.length - _split,
+                        ),
+                      ),
+                      // 尾部留白：滚到底时最后一条消息停在渐隐带之上，不贴着
+                      // 输入条上沿被吃掉一截（dsh-go 的
+                      // `SliverToBoxAdapter(SizedBox(height: bottomPad))`；
+                      // 与 anchor 用同一个数，两处几何就自洽）。
+                      // 正文流末尾的附加内容（HITL 提问/审批卡）：跟消息一起滚，
+                      // 不钉在列表上方占屏（2026-11-28）。
+                      //
+                      // 外面套一层 SelectionContainer.disabled：卡里有 TextField，
+                      // 留在页面级 SelectionArea 里会跟选区抢手势/焦点——输入自定义
+                      // 回答时键盘反复弹起落下（2026-12-01 反馈）。输入框本身有自己
+                      // 的选区菜单，不需要页面级选区再管它。
+                      if (widget.trailing != null)
+                        SliverToBoxAdapter(
+                          child: SelectionContainer.disabled(
+                            child: widget.trailing!,
+                          ),
+                        ),
+                      SliverToBoxAdapter(child: SizedBox(height: bottomPad)),
+                    ],
+                  ),
                 ),
               ),
             ),

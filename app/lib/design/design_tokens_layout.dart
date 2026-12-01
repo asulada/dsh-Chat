@@ -360,6 +360,13 @@ class DsSpacing {
   /// FAB 到右下角的间距（仿 companion padding 16.dp）。
   static const fabMargin = 12.0;
 
+  /// 正文列表右侧滚动条的粗细（2026-12-01：长对话快速定位）。
+  /// 移动端没有 hover，靠拖这条 4dp 的拇指跳位置；再细就摸不准。
+  static const chatRailThickness = 4.0;
+
+  /// 滚动条距视口上下沿的留白，免得顶到顶栏/输入条上。
+  static const chatRailMargin = 6.0;
+
   /// FAB 内箭头图标尺寸。
   static const fabIconSize = 20.0;
 
