@@ -256,8 +256,15 @@ class _ChatListState extends State<ChatList> {
     _publishDirectory(_dirEntries);
     try {
       final turns = await scanSessionTurns(
-        fetch: (cursor) =>
-            state.gateway.history(id, maxMessages: 200, beforeSeq: cursor),
+        // compact:true（能力位 history-compact-v1）：超长字符串被桥压成
+        // 「首 512 + …truncated… + 尾 512」，一整段历史的字节数能小一个量级；
+        // 目录只要提问前 42 个字，摘要够用（2026-12-02 用户反馈翻全部轮次太慢）。
+        fetch: (cursor) => state.gateway.history(
+          id,
+          maxMessages: 200,
+          beforeSeq: cursor,
+          compact: true,
+        ),
         beforeSeq: before,
       );
       if (!mounted || state.sessionId != id) return;
