@@ -377,6 +377,9 @@ class DsSpacing {
   /// 原来只有一条透明的命中区，必须给个看得见的入口。
   static const chatDirectoryHandleHeight = 44.0;
 
+  /// 目录面板「正在加载更早的消息」那颗转圈的线宽（2026-12-02）。
+  static const chatDirectoryProgressStroke = 2.0;
+
   /// FAB 内箭头图标尺寸。
   static const fabIconSize = 20.0;
 

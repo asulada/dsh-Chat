@@ -131,6 +131,11 @@ class _ChatListState extends State<ChatList> {
   List<ChatDirectoryEntry> _dirEntries = const [];
   Object? _dirSignature;
 
+  /// 推给目录面板的快照：面板订阅它，翻页后就地刷新（不再关掉重开）。
+  final ValueNotifier<ChatDirectoryView> _dirFeed = ValueNotifier<ChatDirectoryView>(
+    const ChatDirectoryView(entries: [], hasOlder: false),
+  );
+
   @override
   void initState() {
     super.initState();
@@ -158,6 +163,7 @@ class _ChatListState extends State<ChatList> {
   void dispose() {
     _settleTimer?.cancel();
     widget.state.removeListener(_onStateChanged);
+    _dirFeed.dispose();
     _scroll.removeListener(_onScrollPosition);
     _scroll.dispose();
     super.dispose();
@@ -207,29 +213,41 @@ class _ChatListState extends State<ChatList> {
 
   /// 打开正文目录，点某条就跳过去。
   ///
-  /// 目录只列**已经加载出来的**提问；点顶部「加载更早的消息」就翻一页、再把
-  /// 面板重开一次（行序列变了，条目自然多出来）。最多翻五轮，别让用户在某条
-  /// 永远够不到的目标上无限翻。
+  /// 面板订阅 [_dirFeed]：点「加载更早的消息」就地翻页、条目自己长出来，
+  /// 不再关掉重开（2026-12-02）。
   Future<void> _openDirectory() async {
-    for (var round = 0; round < 5; round++) {
-      final entries = _directoryEntries();
-      if (entries.isEmpty) return;
-      final picked = await showChatDirectory(
-        context,
-        colors: widget.colors,
-        entries: entries,
-        hasOlder: widget.state.historyHasMore,
-      );
-      if (picked == null || !mounted) return;
-      if (picked == chatDirectoryLoadOlder) {
-        await widget.state.loadOlder();
-        if (!mounted) return;
-        await WidgetsBinding.instance.endOfFrame;
-        continue;
-      }
-      await _jumpToRow(picked);
+    if (_directoryEntries().isEmpty) return;
+    final picked = await showChatDirectory(
+      context,
+      colors: widget.colors,
+      feed: _dirFeed,
+      onLoadOlder: widget.state.loadOlder,
+    );
+    if (picked == null || !mounted) return;
+    await _jumpToRow(picked);
+  }
+
+  /// 把目录快照推给面板。
+  ///
+  /// 必须帧后再推：build 期间给 ValueNotifier 赋值会同步通知监听者，面板就得
+  /// 在自己的 build 里 markNeedsBuild——Flutter 不允许。晚一帧对目录无感。
+  void _publishDirectory(List<ChatDirectoryEntry> entries) {
+    final state = widget.state;
+    final view = ChatDirectoryView(
+      entries: entries,
+      hasOlder: state.historyHasMore,
+      loading: state.loadingOlder,
+    );
+    final old = _dirFeed.value;
+    if (identical(old.entries, view.entries) &&
+        old.hasOlder == view.hasOlder &&
+        old.loading == view.loading) {
       return;
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _dirFeed.value = view;
+    });
   }
 
   /// 滚到第 [index] 行，把它的上沿对到正文区上沿。
@@ -541,6 +559,7 @@ class _ChatListState extends State<ChatList> {
             : ((_viewport - bottomPad) / _viewport).clamp(0.0, 1.0);
         // 目录条目：至少两轮才有「跳」的意义，一条都列不满就别开边条。
         final entries = _directoryEntries();
+        _publishDirectory(entries);
 
         return Stack(
           children: [

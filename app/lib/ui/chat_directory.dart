@@ -12,8 +12,22 @@ import '../design/tokens.dart';
 import 'chat_rows.dart';
 import 'window_class.dart';
 
-/// 目录里「加载更早的消息」那一条的返回值：面板关掉、由调用方去翻页再重开。
-const String chatDirectoryLoadOlder = '::load-older';
+/// 目录面板订阅的一份快照：行序列一变，`ChatList` 推新值，面板原地刷新。
+class ChatDirectoryView {
+  const ChatDirectoryView({
+    required this.entries,
+    required this.hasOlder,
+    this.loading = false,
+  });
+
+  final List<ChatDirectoryEntry> entries;
+
+  /// 服务端还有更早的历史。
+  final bool hasOlder;
+
+  /// 正在翻页（`ChatState.loadingOlder`）。
+  final bool loading;
+}
 
 /// 目录里的一条：一轮提问在行序列里的位置。
 class ChatDirectoryEntry {
@@ -86,40 +100,81 @@ String chatDirectoryClock(int? epochMs, {DateTime? now}) {
 }
 
 /// 打开正文目录。返回被点中那条的行主键，取消为 null。
+/// 打开正文目录。返回被点中那条的行主键，取消为 null。
+///
+/// 面板是**活的**：订阅 [feed]，`loadOlder()` 之后行序列一变就原地刷新，
+/// 不再关掉重开（2026-12-02 用户问「为什么要多这一步」之后改的）。
 Future<String?> showChatDirectory(
   BuildContext context, {
   required DsColors colors,
-  required List<ChatDirectoryEntry> entries,
-  bool hasOlder = false,
+  required ValueNotifier<ChatDirectoryView> feed,
+  required Future<void> Function() onLoadOlder,
 }) {
   return showModalBottomSheet<String>(
     context: context,
     constraints: modalSheetConstraints(context),
     backgroundColor: colors.bgLayer1,
     isScrollControlled: true,
-    builder: (_) =>
-        ChatDirectorySheet(colors: colors, entries: entries, hasOlder: hasOlder),
+    builder: (_) => ChatDirectorySheet(
+      colors: colors,
+      feed: feed,
+      onLoadOlder: onLoadOlder,
+    ),
   );
 }
-
-/// 目录面板本体：标题行 + 可滚的轮次列表。
-class ChatDirectorySheet extends StatelessWidget {
+/// 目录面板本体：标题行 + 可滚的轮次列表（订阅 feed 原地刷新）。
+class ChatDirectorySheet extends StatefulWidget {
   const ChatDirectorySheet({
     super.key,
     required this.colors,
-    required this.entries,
-    this.hasOlder = false,
+    required this.feed,
+    required this.onLoadOlder,
   });
 
   final DsColors colors;
-  final List<ChatDirectoryEntry> entries;
+  final ValueNotifier<ChatDirectoryView> feed;
+  final Future<void> Function() onLoadOlder;
 
-  /// 服务端还有更早的历史：列表顶部多一条「加载更早的消息」。
-  final bool hasOlder;
+  @override
+  State<ChatDirectorySheet> createState() => _ChatDirectorySheetState();
+}
+
+class _ChatDirectorySheetState extends State<ChatDirectorySheet> {
+  final ScrollController _scroll = ScrollController();
+
+  /// 上一次看到的条目数：新条目插在最前面，靠它认出「刚加载了一页」。
+  int _count = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _count = widget.feed.value.entries.length;
+    widget.feed.addListener(_onFeed);
+  }
+
+  @override
+  void dispose() {
+    widget.feed.removeListener(_onFeed);
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _onFeed() {
+    final count = widget.feed.value.entries.length;
+    final grew = count > _count;
+    _count = count;
+    if (!grew) return;
+    // 新的一页插在列表最前面：滚回顶部，让刚加载的更早那几轮直接露出来。
+    // 必须等这一帧布局完——否则 minScrollExtent 还是旧列表的。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      _scroll.jumpTo(_scroll.position.minScrollExtent);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
-    final c = colors;
+    final c = widget.colors;
     // 高度取屏幕的 0.62：够看七八轮，又不至于把正文全盖住——
     // 关掉面板后还能看见刚才那条消息落在哪儿。
     final height = MediaQuery.sizeOf(context).height * 0.62;
@@ -127,66 +182,78 @@ class ChatDirectorySheet extends StatelessWidget {
       top: false,
       child: SizedBox(
         height: height,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                DsSpacing.screenPad,
-                DsSpacing.blockGap,
-                DsSpacing.screenPad,
-                DsSpacing.composerKeyGap,
-              ),
-              child: Row(
-                children: [
-                  Text(
-                    '正文目录',
-                    style: DsTypography.h4.copyWith(color: c.labelPrimary),
+        child: ValueListenableBuilder<ChatDirectoryView>(
+          valueListenable: widget.feed,
+          builder: (context, view, _) {
+            final entries = view.entries;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    DsSpacing.screenPad,
+                    DsSpacing.blockGap,
+                    DsSpacing.screenPad,
+                    DsSpacing.composerKeyGap,
                   ),
-                  const Spacer(),
-                  Text(
-                    '共 ${entries.length} 轮',
-                    style: DsTypography.caption.copyWith(
-                      color: c.labelTertiary,
-                    ),
+                  child: Row(
+                    children: [
+                      Text(
+                        '正文目录',
+                        style: DsTypography.h4.copyWith(color: c.labelPrimary),
+                      ),
+                      const Spacer(),
+                      Text(
+                        '共 ${entries.length} 轮',
+                        style: DsTypography.caption.copyWith(
+                          color: c.labelTertiary,
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: ListView.separated(
-                padding: const EdgeInsets.fromLTRB(
-                  DsSpacing.screenPad,
-                  0,
-                  DsSpacing.screenPad,
-                  DsSpacing.screenPad,
                 ),
-                itemCount: entries.length + (hasOlder ? 1 : 0),
-                separatorBuilder: (_, _) =>
-                    const SizedBox(height: DsSpacing.composerKeyGap),
-                itemBuilder: (context, i) {
-                  if (hasOlder && i == 0) {
-                    return _DirectoryLoadOlder(colors: c);
-                  }
-                  final entry = entries[hasOlder ? i - 1 : i];
-                  return _DirectoryTile(
-                    entry: entry,
-                    colors: c,
-                    onTap: () => Navigator.of(context).pop(entry.rowKey),
-                  );
-                },
-              ),
-            ),
-          ],
+                Expanded(
+                  child: ListView.separated(
+                    controller: _scroll,
+                    padding: const EdgeInsets.fromLTRB(
+                      DsSpacing.screenPad,
+                      0,
+                      DsSpacing.screenPad,
+                      DsSpacing.screenPad,
+                    ),
+                    itemCount: entries.length + (view.hasOlder ? 1 : 0),
+                    separatorBuilder: (_, _) =>
+                        const SizedBox(height: DsSpacing.composerKeyGap),
+                    itemBuilder: (context, i) {
+                      if (view.hasOlder && i == 0) {
+                        return _DirectoryLoadOlder(
+                          colors: c,
+                          loading: view.loading,
+                          onTap: widget.onLoadOlder,
+                        );
+                      }
+                      final entry = entries[view.hasOlder ? i - 1 : i];
+                      return _DirectoryTile(
+                        key: ValueKey<String>(entry.rowKey),
+                        entry: entry,
+                        colors: c,
+                        onTap: () => Navigator.of(context).pop(entry.rowKey),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            );
+          },
         ),
       ),
     );
   }
 }
-
 /// 目录里的一行：轮次序号 + 提问摘要 + 时间。
 class _DirectoryTile extends StatelessWidget {
   const _DirectoryTile({
+    super.key,
     required this.entry,
     required this.colors,
     required this.onTap,
@@ -257,14 +324,21 @@ class _DirectoryTile extends StatelessWidget {
   }
 }
 
-/// 目录顶部那条「加载更早的消息」：点它关掉面板、去翻一页，再重开目录。
+/// 目录顶部那条「加载更早的消息」：点它就地翻一页，面板不关。
 ///
 /// 目录只列已经加载出来的提问（它由行序列现算），更早的历史还在服务端时，
-/// 面板里得留一个出口，否则等于在说「你就这些了」。
+/// 面板里得留一个出口，否则等于在说「你就这些了」。翻页期间转圈并停用点击，
+/// 免得连点出好几页。
 class _DirectoryLoadOlder extends StatelessWidget {
-  const _DirectoryLoadOlder({required this.colors});
+  const _DirectoryLoadOlder({
+    required this.colors,
+    required this.loading,
+    required this.onTap,
+  });
 
   final DsColors colors;
+  final bool loading;
+  final Future<void> Function() onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -274,19 +348,29 @@ class _DirectoryLoadOlder extends StatelessWidget {
       borderRadius: BorderRadius.circular(DsSpacing.codeBlockRadius),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () => Navigator.of(context).pop(chatDirectoryLoadOlder),
+        onTap: loading ? null : () => onTap(),
         child: Padding(
           padding: const EdgeInsets.all(DsSpacing.composerKeyGap),
           child: Row(
             children: [
-              Icon(
-                Icons.history,
-                size: DsSpacing.chipIconSize,
-                color: c.labelTertiary,
-              ),
+              if (loading)
+                SizedBox(
+                  width: DsSpacing.chipIconSize,
+                  height: DsSpacing.chipIconSize,
+                  child: CircularProgressIndicator(
+                    strokeWidth: DsSpacing.chatDirectoryProgressStroke,
+                    color: c.labelTertiary,
+                  ),
+                )
+              else
+                Icon(
+                  Icons.history,
+                  size: DsSpacing.chipIconSize,
+                  color: c.labelTertiary,
+                ),
               const SizedBox(width: DsSpacing.composerKeyGap),
               Text(
-                '加载更早的消息',
+                loading ? '正在加载更早的消息…' : '加载更早的消息',
                 style: DsTypography.small.copyWith(color: c.labelTertiary),
               ),
             ],
