@@ -41,6 +41,17 @@ void main() {
     expect(chatDirectoryEntries(rows).single.rowIndex, 1);
   });
 
+  test('条目带行主键：跳转认它，下标漂了也指不错行', () {
+    final rows = <ChatRow>[
+      UserRow(_user('第一个问题', seq: 7), index: 0),
+      AssistantRow(_assistant('回答'), index: 1),
+    ];
+    final entry = chatDirectoryEntries(rows).single;
+    // ChatRow.key 对已落库消息是 'u<seq>'，临时消息是 'pu<identityHashCode>'。
+    expect(entry.rowKey, rows[0].key);
+    expect(entry.rowKey, 'u7');
+  });
+
   test('摘要：空白折叠成单个空格，超过 42 字截断加省略号', () {
     expect(chatDirectoryPreview(_user('  第一行\n\n第二行  ')), '第一行 第二行');
     final long = 'あ' * 50;

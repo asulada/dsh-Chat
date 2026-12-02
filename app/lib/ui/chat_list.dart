@@ -229,14 +229,14 @@ class _ChatListState extends State<ChatList> {
   ///
   /// 全程按「行主键」定位而非旧下标：流式追加会让 `_rows` 变长，旧下标会指到
   /// 别的行上去。
-  Future<void> _jumpToRow(int index) async {
-    if (!_scroll.hasClients || index < 0 || index >= _rows.length) return;
+  Future<void> _jumpToRow(String key) async {
+    final start = _index[key];
+    if (start == null || !_scroll.hasClients) return;
     // 用户主动跳到历史，就别再被新内容拽回底部。
     _wantsBottom = false;
-    final key = _rows[index].key;
 
     _scroll.position.jumpTo(
-      _estimateOffsetFor(index).clamp(
+      _estimateOffsetFor(start).clamp(
         _scroll.position.minScrollExtent,
         _scroll.position.maxScrollExtent,
       ),

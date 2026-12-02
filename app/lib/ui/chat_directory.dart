@@ -15,6 +15,7 @@ import 'window_class.dart';
 /// 目录里的一条：一轮提问在行序列里的位置。
 class ChatDirectoryEntry {
   const ChatDirectoryEntry({
+    required this.rowKey,
     required this.rowIndex,
     required this.turn,
     required this.preview,
@@ -24,6 +25,10 @@ class ChatDirectoryEntry {
   /// 该轮首行在行序列里的下标（跳转锚点，见 `ChatList` 里的行跳转）。
   final int rowIndex;
 
+
+  /// 该行的稳定主键（`ChatRow.key`）：目录面板开着的时候行序列可能变（流式
+  /// 追加、整轮折起），按下标跳会指到别的行上去，所以跳转认这个。
+  final String rowKey;
   /// 第几轮，从 1 起。
   final int turn;
 
@@ -45,6 +50,7 @@ List<ChatDirectoryEntry> chatDirectoryEntries(List<ChatRow> rows) {
     out.add(
       ChatDirectoryEntry(
         rowIndex: i,
+        rowKey: row.key,
         turn: out.length + 1,
         preview: chatDirectoryPreview(row.message),
         at: row.message.startedAt,
@@ -76,13 +82,13 @@ String chatDirectoryClock(int? epochMs, {DateTime? now}) {
   return sameDay ? clock : '${two(at.month)}-${two(at.day)} $clock';
 }
 
-/// 打开正文目录。返回被点中的那条的行下标，取消为 null。
-Future<int?> showChatDirectory(
+/// 打开正文目录。返回被点中那条的行主键，取消为 null。
+Future<String?> showChatDirectory(
   BuildContext context, {
   required DsColors colors,
   required List<ChatDirectoryEntry> entries,
 }) {
-  return showModalBottomSheet<int>(
+  return showModalBottomSheet<String>(
     context: context,
     constraints: modalSheetConstraints(context),
     backgroundColor: colors.bgLayer1,
@@ -152,7 +158,7 @@ class ChatDirectorySheet extends StatelessWidget {
                 itemBuilder: (context, i) => _DirectoryTile(
                   entry: entries[i],
                   colors: c,
-                  onTap: () => Navigator.of(context).pop(entries[i].rowIndex),
+                  onTap: () => Navigator.of(context).pop(entries[i].rowKey),
                 ),
               ),
             ),
