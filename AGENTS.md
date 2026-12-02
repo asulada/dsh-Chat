@@ -226,6 +226,9 @@ flutter build hap --debug --no-codesign    # 产物 app/build/ohos/hap/entry-def
   `ref/deepseek.apk`、`ref/apk-resources.txt` 已在 `.gitignore`（§3 的 ref/ 例外）。
 - **绝不提交凭证**：`ref/probe-token.json`、`ref/pairing.json`、`ref/math-session.txt`
   含真实 token/配对码/会话 id，已在 `.gitignore` 拉黑。往 git 历史里塞一次就得改写历史。
+- **绝不提交上架资质与主体材料**：《安全评估报告》、`DSH-CHAT自评估.pdf`、标识说明函、
+  `审核报告/` 等含**主体实名**与资质办理细节的材料，只在仓库外保管（`.gitignore` 已拉黑）。
+  这类文件一旦入库，光 `git rm` 治不了远端历史 —— 按 §11「历史里的隐私文件」清理。
 
 **CI 口径**（`.github/workflows/ci.yml`，三道闸门）：
 
@@ -292,6 +295,15 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
 - `外部写入不刷新` —— bridge 只在 `chat.session.event` 推 eventType（无事件体），且 `committed role=user` 分支容易漏：所有 session event 都要防抖重拉 history。
 - `正文出来又被收回去` —— 一轮可连续提交多条带正文的 `assistant/message`（工具前一句、工具后一句），`hasReplyContent` 为真时**不许当帧清 `streamText`**：接替它的 `reloadHistory` 是一次网络往返（真机实测空窗 11.4s），失败/裁剪/归档 404 时正文永远接不回来。口径是「攥住（`holdStreamText` 按段记 seq）→ 历史真含该 seq 才摘前缀；轮结束没接住就固化成 `localEcho` 消息」。回归用例 `app/test/stream_settle_test.dart`。
 - `鸿蒙发版版本未同步` —— `scripts/harmony-release.sh` 把 `AppScope/app.json5` 的 `versionCode`/`versionName` 与 `pubspec` 的一致性当**硬闸门**（AGC 会拒收同版本号），版本 bump 后忘了同步会直接报「AppScope/app.json5 版本(…) 与 pubspec(…) 不一致，先同步」并中止 `.app` 打包。**发版阶段 A 之前先同步 `app/ohos/AppScope/app.json5`**（上一个版本也是在发版提交里同步的）；跑 `scripts/release.sh` 前必须 `source tools/env.sh`，否则走系统 `/usr/lib/android-sdk` 报 `LicenceNotAcceptedException: ndk;28.2.13676358`。
+
+- `历史里的隐私文件` —— 含真名/资质的材料一旦进过库，`git rm` 只治 HEAD 不治历史，
+  而 GitHub 从站的 `push --mirror` 会把老 ref 原样搬过去。清理口径：仓库外备份（文件 + `git bundle --all`）
+  → `git filter-branch --prune-empty --tag-name-filter cat --index-filter 'git rm --cached --ignore-unmatch -q -- <路径>' -- --all`
+  → `rm -rf .git/refs/original` → `git reflog expire --expire=now --all` → `git gc --prune=now`
+  → 三个远端逐个 `--force-with-lease=<ref>:<远端旧SHA>` 强推（**改写会重写 tag 对象，不用裸 `--force`**）。
+  坑：`filter-branch` 前工作区必须干净（有 unstaged 改动会直接拒跑）；`git stash` 出来的改动要记得取回。
+  跑完用 `git log --all --find-object=<旧blob>` 与 `git cat-file -e <旧blob>` 双查是否真的没了；
+  fork 网络里旧对象仍可能被他人 fork 保留，只能删掉自仓引用、无法回收别人的。
 
 **Flutter-OH 构建坑位（`app/ohos/`，2026-11-25 实跑踩出，全部已修）**：
 
