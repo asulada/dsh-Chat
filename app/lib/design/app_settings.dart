@@ -158,6 +158,9 @@ class AppSettings extends ChangeNotifier {
   CollapseTiming _collapseTiming = CollapseTiming.completion;
   FoldedReplies _foldedReplies = FoldedReplies.all;
   bool _codeWorkView = false;
+  /// 更新检查与 APK 下载的代理（`socks5://host:port` / `http://host:port`，
+  /// 空串 = 直连）。dart:io 不读系统代理，必须 App 内自己给（2026-12-02）。
+  String _updateProxy = '';
 
   AppThemeMode get themeMode => _themeMode;
   double get fontScale => _fontScale;
@@ -168,6 +171,7 @@ class AppSettings extends ChangeNotifier {
   CollapseTiming get collapseTiming => _collapseTiming;
   FoldedReplies get foldedReplies => _foldedReplies;
   bool get codeWorkView => _codeWorkView;
+  String get updateProxy => _updateProxy;
 
   /// 与系统字号相乘的系数：跟随系统时为 1.0（即只用系统无障碍字号），
   /// 否则为应用内设定的缩放（对齐 AppPreferences.effectiveFontScale()）。
@@ -208,6 +212,8 @@ class AppSettings extends ChangeNotifier {
       final fr = j['foldedReplies'];
       _foldedReplies = FoldedReplies.fromJsonName(fr is String ? fr : null);
       _codeWorkView = j['codeWorkView'] == true;
+      final up = j['updateProxy'];
+      _updateProxy = up is String ? up.trim() : '';
     }
     notifyListeners();
   }
@@ -227,6 +233,7 @@ class AppSettings extends ChangeNotifier {
           'collapseTiming': _collapseTiming.jsonName,
           'foldedReplies': _foldedReplies.jsonName,
           'codeWorkView': _codeWorkView,
+          'updateProxy': _updateProxy,
         }),
       );
     } catch (_) {
@@ -294,6 +301,15 @@ class AppSettings extends ChangeNotifier {
   void setCodeWorkView(bool v) {
     if (_codeWorkView == v) return;
     _codeWorkView = v;
+    notifyListeners();
+    _save();
+  }
+
+  /// 存用户在设置里填的代理原文（带协议前缀）；传空串即恢复直连。
+  void setUpdateProxy(String v) {
+    final next = v.trim();
+    if (_updateProxy == next) return;
+    _updateProxy = next;
     notifyListeners();
     _save();
   }

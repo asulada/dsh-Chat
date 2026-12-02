@@ -5,16 +5,18 @@
 /// 这里把它提到启动路径：发现新版直接弹对话框，问「是否下载」。
 ///
 /// 打扰控制：同一版本点「稍后」后不再弹（`update.skippedVersion`），
-/// 下次发版（tag 变了）重新提示。下载走原生 DownloadManager（零权限），
-/// 完成后自动拉起安装（与设置页同一套平台通道）。
+/// 下次发版（tag 变了）重新提示。下载走 App 内 dart:io（2026-12-02 起，
+/// 与设置页共用「更新走代理」那一项），完成后经 FileProvider 拉起系统安装器。
 library;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../bridge/apk_download.dart';
 import '../bridge/dlog.dart';
 import '../bridge/platform.dart';
 import '../bridge/release_check.dart';
+import '../design/app_settings.dart';
 import '../design/tokens.dart';
 
 /// 用户点过「稍后」的版本 tag；同 tag 不再打扰。
@@ -200,58 +202,44 @@ class _UpdateDownloadDialogState extends State<UpdateDownloadDialog> {
   }
 
   Future<void> _run() async {
-    final id = await DshPlatform.downloadApk(
-      widget.release.apkUrl,
-      widget.release.apkName,
-    );
-    if (!mounted) return;
-    if (id <= 0) {
+    if (!DshPlatform.supportsInAppUpdate) {
       setState(() {
-        _status = '下载任务创建失败，可稍后到设置页重试';
+        _status = '请到${DshPlatform.updateStoreName}搜索「DSH Chat」升级';
         _failed = true;
       });
       return;
     }
     setState(() => _status = '下载中… 0%');
-    while (mounted) {
-      await Future<void>.delayed(const Duration(seconds: 1));
+    try {
+      final apk = await downloadApkTo(
+        url: widget.release.apkUrl,
+        fileName: widget.release.apkName,
+        proxy: appSettings.updateProxy,
+        onProgress: (got, total) {
+          if (!mounted) return;
+          setState(() {
+            _pct = total != null && total > 0 ? got / total : null;
+            _status = total != null && total > 0
+                ? '下载中… ${got * 100 ~/ total}%'
+                : '下载中… ${got ~/ 1024}KB';
+          });
+        },
+      );
       if (!mounted) return;
-      final st = await DshPlatform.downloadStatus(id);
+      final launched = await DshPlatform.installApkFile(apk.file.path);
       if (!mounted) return;
-      if (st == null) {
-        setState(() {
-          _status = '下载状态不可用（可在系统通知栏查看进度）';
-          _failed = true;
-        });
-        return;
-      }
-      final status = st['status'] ?? 0;
-      if (status == 8) {
-        final launched = await DshPlatform.installApk(id);
-        if (!mounted) return;
-        setState(() {
-          _status = launched
-              ? '下载完成，已拉起安装；若没弹出请点系统通知安装'
-              : '下载完成：可点系统通知安装';
-          _pct = 1;
-          _finished = true;
-        });
-        return;
-      }
-      if (status == 16) {
-        setState(() {
-          _status = '下载失败（网络或存储），可稍后重试';
-          _failed = true;
-        });
-        return;
-      }
-      final total = st['total'] ?? 0;
-      final done = st['bytes'] ?? 0;
       setState(() {
-        _pct = total > 0 ? (done / total).clamp(0.0, 1.0) : null;
-        _status = total > 0
-            ? '下载中… ${(done * 100 ~/ total)}%'
-            : '下载中… ${done ~/ 1024}KB';
+        _pct = 1;
+        _finished = true;
+        _status = launched
+            ? '下载完成，已拉起安装'
+            : '下载完成：${widget.release.apkName}，未找到安装器';
+      });
+    } on Exception catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _failed = true;
+        _status = '下载失败：$e';
       });
     }
   }

@@ -23,7 +23,9 @@
 /// `2.0.0-ohos.1` 的第三段会被解析成 0，自己反倒被算成 2.0.0，升级判定失效。
 /// 现在 tag 约定为 `<上游版本>-asulada.<N>`（见 docs/project/RELEASE.md §0.1），
 /// 后缀是版本语义的一部分，必须按 semver 比。
-/// 下载交给原生 DownloadManager（platform.dart 的 downloadApk，零权限）。
+/// 下载走 App 内的 dart:io HTTP（bridge/apk_download.dart），与检查更新共用
+/// 设置里那一个代理；2026-12-02 之前交给原生 DownloadManager，它没有
+/// per-request 代理 API，配了代理也下不动。
 library;
 
 import 'dart:convert';
@@ -31,6 +33,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'dlog.dart';
+import 'proxy.dart';
 
 /// 本仓（fork）的发布方。别改回 `westanke/dsh-Chat`，理由见文件头。
 const _repo = 'asulada/dsh-Chat';
@@ -68,14 +71,24 @@ class ReleaseInfo {
 
 /// 拉最新发布：GitHub 列表 → GitHub `latest`；都拿不到抛异常。
 /// [client] 仅供测试注入 MockClient，生产用默认 http.Client。
-Future<ReleaseInfo> fetchLatestRelease({http.Client? client}) async {
-  final c = client ?? http.Client();
-  final rel =
-      await _fetch(c, _listQuery) ?? await _fetch(c, 'releases/latest');
-  if (rel == null) {
-    throw Exception('release check failed (github)');
+/// [proxy] 是用户在设置里填的代理（`socks5://host:port` 之类），空串即直连；
+/// dart:io 不读系统代理，所以要显式给（见 bridge/proxy.dart）。
+Future<ReleaseInfo> fetchLatestRelease({
+  http.Client? client,
+  String? proxy,
+}) async {
+  final own = client == null;
+  final c = client ?? httpPackageClientFor(proxy, timeout: _timeout);
+  try {
+    final rel =
+        await _fetch(c, _listQuery) ?? await _fetch(c, 'releases/latest');
+    if (rel == null) {
+      throw Exception('release check failed (github)');
+    }
+    return rel;
+  } finally {
+    if (own) c.close();
   }
-  return rel;
 }
 
 /// 打一次请求。非 200、网络异常、超时、解析不出带 APK 的条目 —— 一律回 null，

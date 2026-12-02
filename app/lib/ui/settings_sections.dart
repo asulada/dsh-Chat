@@ -393,6 +393,7 @@ class _AboutSectionState extends State<_AboutSection> {
           subtitle: '自动读取构建注入的 app/pubspec.yaml version',
         ),
         _UpdateCheckRow(colors: c),
+        _UpdateProxyRow(colors: c),
         _InfoRow(
           colors: c,
           icon: Icons.cable_outlined,

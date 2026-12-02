@@ -52,7 +52,7 @@ class _UpdateCheckRowState extends State<_UpdateCheckRow> {
   /// 拉最新发布信息；失败回 null（静默检查不打扰）。
   Future<ReleaseInfo?> _fetchQuiet() async {
     try {
-      return await fetchLatestRelease();
+      return await fetchLatestRelease(proxy: appSettings.updateProxy);
     } on Exception {
       return null;
     }
@@ -66,7 +66,12 @@ class _UpdateCheckRowState extends State<_UpdateCheckRow> {
       _latest = null;
     });
     try {
-      final rel = await fetchLatestRelease();
+      final issue = proxyIssue(appSettings.updateProxy);
+      if (issue != null) {
+        setState(() => _result = issue);
+        return;
+      }
+      final rel = await fetchLatestRelease(proxy: appSettings.updateProxy);
       if (!mounted) return;
       final cur = _version;
       if (cur == null || cur.isEmpty) {
@@ -81,14 +86,21 @@ class _UpdateCheckRowState extends State<_UpdateCheckRow> {
       }
     } on Exception {
       if (!mounted) return;
-      setState(() => _result = '检查失败：连不上 GitHub（网络或代理）');
+      final proxy = appSettings.updateProxy;
+      setState(() => _result = proxy.isEmpty
+          ? '检查失败：连不上 GitHub（网络或代理）'
+          : '检查失败：经代理 $proxy 连不上 GitHub');
     } finally {
       if (mounted) setState(() => _checking = false);
     }
   }
 
-  /// 下载新版 APK（系统下载器）+ 轮询进度 + 完成自动拉起安装
-  /// （第二轮反馈 C：之前只回「已加入下载」，无进度、装不装成功无从判断）。
+  /// 下载新版 APK（App 内下载）+ 进度 + 完成自动拉起安装。
+  ///
+  /// 2026-12-02：从系统 `DownloadManager` 换成 Dart 侧下载（bridge/apk_download.dart）。
+  /// 原因：DownloadManager 跟着系统代理走、但没有 per-request 代理 API，App 内
+  /// 配了代理也下不动，于是「检查更新通了、下载依旧卡死」。现在两处共用设置里
+  /// 那一个代理（appSettings.updateProxy）。
   ///
   /// 2026-11-25 三端口径：只有 Android 能自更新。鸿蒙（应用市场审核制）
   /// 与 iOS（App Store）只能提示用户去对应商店升级 —— 在这里明确说清，
@@ -98,47 +110,37 @@ class _UpdateCheckRowState extends State<_UpdateCheckRow> {
       setState(() => _result = '请到${DshPlatform.updateStoreName}搜索「DSH Chat」升级');
       return;
     }
-    final id = await DshPlatform.downloadApk(rel.apkUrl, rel.apkName);
-    if (!mounted) return;
-    if (id <= 0) {
-      setState(() => _result = '下载任务创建失败');
+    final issue = proxyIssue(appSettings.updateProxy);
+    if (issue != null) {
+      setState(() => _result = issue);
       return;
     }
     setState(() => _result = '下载中… 0%');
-    // 轮询 DownloadManager 状态：1s 间隔，进度更新 subtitle；完成后自动安装。
-    // 不用 Timer.periodic 挂 dispose（测试断言无 pending timer），每轮 await
-    // 后检查 mounted，页面关掉轮询自然停止。
-    while (mounted) {
-      await Future<void>.delayed(const Duration(seconds: 1));
+    try {
+      final apk = await downloadApkTo(
+        url: rel.apkUrl,
+        fileName: rel.apkName,
+        proxy: appSettings.updateProxy,
+        onProgress: (got, total) {
+          if (!mounted) return;
+          setState(() {
+            _result = total != null && total > 0
+                ? '下载中… ${got * 100 ~/ total}%'
+                : '下载中… ${got ~/ 1024}KB';
+          });
+        },
+      );
       if (!mounted) return;
-      final st = await DshPlatform.downloadStatus(id);
+      final launched = await DshPlatform.installApkFile(apk.file.path);
       if (!mounted) return;
-      if (st == null) {
-        setState(() => _result = '下载状态不可用（可在系统通知栏查看）');
-        return;
-      }
-      final status = st['status'] ?? 0;
-      if (status == 8) {
-        // STATUS_SUCCESSFUL → 拉起安装
-        final launched = await DshPlatform.installApk(id);
-        if (!mounted) return;
-        setState(() {
-          _result = launched
-              ? '下载完成，已拉起安装；若未弹出，点系统通知安装'
-              : '下载完成：${rel.apkName}（点系统通知安装）';
-        });
-        return;
-      }
-      if (status == 16) {
-        setState(() => _result = '下载失败（网络或存储）；可回设置重试');
-        return;
-      }
-      final total = st['total'] ?? 0;
-      final done = st['bytes'] ?? 0;
-      final pct = total > 0 ? (done * 100 ~/ total) : null;
       setState(() {
-        _result = pct != null ? '下载中… $pct%' : '下载中… ${done ~/ 1024}KB';
+        _result = launched
+            ? '下载完成，已拉起安装'
+            : '下载完成：${rel.apkName}（${apk.bytes ~/ 1024}KB），未找到安装器';
       });
+    } on Exception catch (e) {
+      if (!mounted) return;
+      setState(() => _result = '下载失败：$e');
     }
   }
 
@@ -170,6 +172,116 @@ class _UpdateCheckRowState extends State<_UpdateCheckRow> {
           ? () => _download(latest)
           : _check,
     );
+  }
+}
+
+// ---------- 更新代理 ----------
+
+/// 更新检查与 APK 下载走哪个代理（2026-12-02）。
+///
+/// 为什么需要这一项：Dart 的 `HttpClient` 默认直连，既不读 Android 的
+/// Wi-Fi 代理，也不读 `http_proxy` 环境变量——手机开了代理，App 内照样连不上。
+class _UpdateProxyRow extends StatelessWidget {
+  const _UpdateProxyRow({required this.colors});
+
+  final DsColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = colors;
+    return ListenableBuilder(
+      listenable: appSettings,
+      builder: (context, _) => _ActionRow(
+        colors: c,
+        icon: Icons.route_outlined,
+        title: '更新走代理',
+        subtitle:
+            proxyIssue(appSettings.updateProxy) ??
+            proxySummary(appSettings.updateProxy),
+        onTap: () => _edit(context),
+      ),
+    );
+  }
+
+  Future<void> _edit(BuildContext context) async {
+    final saved = appSettings.updateProxy;
+    var scheme = saved.startsWith('socks5://') ? 'socks5://' : 'http://';
+    final controller = TextEditingController(
+      text: saved.replaceFirst(RegExp(r'^(https?|socks5)://'), ''),
+    );
+    final picked = await showDialog<String>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(
+        builder: (dialog, setLocal) => AlertDialog(
+          title: Text(
+            '更新走代理',
+            style: DsTypography.h4.copyWith(color: colors.labelPrimary),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '检查更新与下载 APK 都走这里；留空即直连。'
+                'Dart 的 HTTP 客户端不读手机系统代理，所以只能在这里配。',
+                style: DsTypography.caption.copyWith(color: colors.labelTertiary),
+              ),
+              if (scheme.startsWith('socks'))
+                Padding(
+                  padding: const EdgeInsets.only(top: DsSpacing.composerKeyGap),
+                  child: Text(
+                    'dart:io 只支持 http 代理：请填代理软件的 HTTP 端口（Clash 常见 7890）。',
+                    style: DsTypography.caption.copyWith(color: colors.danger),
+                  ),
+                ),
+              const SizedBox(height: DsSpacing.composerKeyGap),
+              Row(
+                children: [
+                  DropdownButton<String>(
+                    value: scheme,
+                    items: const [
+                      DropdownMenuItem(value: 'http://', child: Text('http://')),
+                      DropdownMenuItem(
+                        value: 'socks5://',
+                        child: Text('socks5://'),
+                      ),
+                    ],
+                    onChanged: (v) => setLocal(() => scheme = v ?? scheme),
+                  ),
+                  const SizedBox(width: DsSpacing.settingsIconGap),
+                  Expanded(
+                    child: TextField(
+                      controller: controller,
+                      decoration: const InputDecoration(hintText: '127.0.0.1:7890'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialog).pop(),
+              child: Text(
+                '取消',
+                style: DsTypography.small.copyWith(color: colors.labelPrimary),
+              ),
+            ),
+            TextButton(
+              onPressed: () {
+                final host = controller.text.trim();
+                Navigator.of(dialog).pop(host.isEmpty ? '' : '$scheme$host');
+              },
+              child: Text(
+                '保存',
+                style: DsTypography.smallStrong.copyWith(color: colors.brand),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (picked != null) appSettings.setUpdateProxy(picked);
   }
 }
 

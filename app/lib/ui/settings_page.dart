@@ -19,11 +19,13 @@ import 'package:flutter/services.dart';
 
 import 'dart:async';
 
+import '../bridge/apk_download.dart';
 import '../bridge/credentials.dart';
 import '../bridge/dlog.dart';
 import '../bridge/gateway.dart';
 import '../bridge/notify.dart';
 import '../bridge/platform.dart';
+import '../bridge/proxy.dart';
 import '../bridge/release_check.dart';
 import '../design/app_settings.dart';
 import '../design/tokens.dart';

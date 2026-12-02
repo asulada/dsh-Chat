@@ -59,6 +59,37 @@ object PlatformFile {
         }
     }
 
+    /**
+     * 拉起系统安装器装一个已下载到本机的 APK（2026-12-02）。
+     *
+     * 下载已由 Dart 侧带代理完成（bridge/apk_download.dart 落在应用
+     * cacheDir/update/），这里只把文件拷进 cacheDir/install/ 再经
+     * FileProvider 交给安装器：
+     * - 不写公共目录，所以不需要任何存储权限；
+     * - 「安装未知应用」授权由系统安装器向用户索取，App 不代劳；
+     * - 拷一份而不是直接共享原文件，是为了让 FileProvider 只暴露
+     *   install/ 这一个子目录（见 res/xml/file_paths.xml）。
+     */
+    fun installApk(activity: Activity, path: String): Boolean {
+        return try {
+            val source = File(path)
+            if (!source.isFile || source.length() <= 0L) return false
+            val target = cached(activity, "install", "update.apk", source.readBytes())
+            val uri = uriFor(activity, target)
+            val install = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            activity.startActivity(install)
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     /** 系统分享面板，接收方拿到文件本体。 */
     fun share(
         activity: Activity,
