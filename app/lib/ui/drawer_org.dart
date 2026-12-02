@@ -266,35 +266,33 @@ class _DrawerOrgBodyState extends State<DrawerOrgBody> {
   }
 
   /// 「展开其余 N 条 / 收起」：分组折叠唯一的手动入口。
+  ///
+  /// 2026-12-02 用户反馈：只有文字本身可点，点旁边没反应。整行做成一个
+  /// `SizedBox(width: double.infinity)` 包住的 TextButton，命中区和会话条
+  /// 一样占满抽屉宽度，文字仍左对齐到 `drawerItemPadH`。
   Widget _expandToggle({
     required String groupKey,
     required bool expanded,
     required int hidden,
   }) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        DsSpacing.drawerItemPadH,
-        0,
-        DsSpacing.drawerItemPadH,
-        DsSpacing.drawerItemPadV,
-      ),
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: TextButton(
-          style: TextButton.styleFrom(
-            minimumSize: Size.zero,
-            padding: const EdgeInsets.symmetric(
-              horizontal: DsSpacing.drawerSearchIconGap,
-              vertical: DsSpacing.drawerItemSubtitleGap,
-            ),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    return SizedBox(
+      width: double.infinity,
+      child: TextButton(
+        style: TextButton.styleFrom(
+          alignment: Alignment.centerLeft,
+          minimumSize: const Size(0, DsSpacing.drawerItemPadV * 3),
+          padding: const EdgeInsets.fromLTRB(
+            DsSpacing.drawerItemPadH,
+            DsSpacing.drawerItemSubtitleGap,
+            DsSpacing.drawerItemPadH,
+            DsSpacing.drawerItemPadV,
           ),
-          onPressed: () =>
-              setState(() => _openOverride[groupKey] = !expanded),
-          child: Text(
-            expanded ? '收起' : '展开其余 $hidden 条',
-            style: DsTypography.small.copyWith(color: colors.labelTertiary),
-          ),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        onPressed: () => setState(() => _openOverride[groupKey] = !expanded),
+        child: Text(
+          expanded ? '收起' : '展开其余 $hidden 条',
+          style: DsTypography.small.copyWith(color: colors.labelTertiary),
         ),
       ),
     );

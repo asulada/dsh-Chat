@@ -218,21 +218,22 @@ class _ChatListState extends State<ChatList> {
     await _jumpToRow(picked);
   }
 
-  /// 滚到第 [index] 行。
+  /// 滚到第 [index] 行，把它的上沿对到正文区上沿。
   ///
-  /// 行是懒构建的：看不见的行没有 element，量不到位置。所以先按「行号比例」
-  /// 在两极之间估一个偏移把目标滚进构建范围，再按目标行的真实位置修正，
-  /// 每轮等一帧，最多八轮；目标行一直没构建出来时，退而用最近的已构建行
-  /// 加平均行高外推，保证每轮都在往目标走。
+  /// **2026-12-02 二次修正**：用户反馈「跳到的位置在目标消息上方，还得再往上
+  /// 拉才能看到」。原因是懒加载列表里 `getOffsetToReveal` 给的偏移会偏——跳
+  /// 过去之后上方的行才陆续构建，内容高度一变，目标就被推到视口下方，而循环
+  /// 又因为「像素已经等于旧 want」提前退出。改成伺服：每轮直接量目标行与视口
+  /// 的全局坐标差，差多少补多少，行一挂上树就必然收敛（最多十轮）。
+  /// 行还没构建时，仍按最近已构建行 + 平均行高外推一段，保证每轮都在往目标走。
   ///
-  /// **2026-12-02 修正**：列表用 `center` 锚定，历史落在负方向，正方向可滚
-  /// 的只有底部那一小段（`maxScrollExtent` 常常只有几十像素）。旧写法
-  /// `jumpTo(maxScrollExtent * ratio)` 对任何一条都落回底部 —— 这正是用户
-  /// 反馈的「点哪条都跳到最后一条」。
+  /// 全程按「行主键」定位而非旧下标：流式追加会让 `_rows` 变长，旧下标会指到
+  /// 别的行上去。
   Future<void> _jumpToRow(int index) async {
     if (!_scroll.hasClients || index < 0 || index >= _rows.length) return;
     // 用户主动跳到历史，就别再被新内容拽回底部。
     _wantsBottom = false;
+    final key = _rows[index].key;
 
     _scroll.position.jumpTo(
       _estimateOffsetFor(index).clamp(
@@ -241,32 +242,44 @@ class _ChatListState extends State<ChatList> {
       ),
     );
 
-    for (var round = 0; round < 8; round++) {
+    for (var round = 0; round < 10; round++) {
       await WidgetsBinding.instance.endOfFrame;
       if (!mounted || !_scroll.hasClients) return;
       final pos = _scroll.position;
-      final box = _rowKeys[_rows[index].key]?.currentContext?.findRenderObject();
-      if (box is RenderBox && box.attached) {
-        // getOffsetToReveal 用的就是 Viewport 自己的几何（含 reverse / center
-        // 锚定），比自己拿 RenderBox 相减稳。对齐到视口上沿。
-        final want = RenderAbstractViewport.of(box)
-            .getOffsetToReveal(box, 0.0)
-            .offset
-            .clamp(pos.minScrollExtent, pos.maxScrollExtent);
-        if ((pos.pixels - want).abs() < 1) return;
-        pos.jumpTo(want);
+      final row = _index[key];
+      if (row == null) return; // 这一行没了（会话被清空/被折叠）
+
+      final box = _rowKeys[key]?.currentContext?.findRenderObject();
+      final viewport = box is RenderBox && box.attached
+          ? RenderAbstractViewport.of(box)
+          : null;
+      if (box is RenderBox && box.attached && viewport is RenderBox) {
+        // 目标行上沿离视口上沿还有多远：正数 = 在下方（要往下滚），负数反之。
+        final gap =
+            box.localToGlobal(Offset.zero).dy -
+            viewport.localToGlobal(Offset.zero).dy;
+        if (gap.abs() < 1) return;
+        pos.jumpTo(
+          (pos.pixels + gap).clamp(pos.minScrollExtent, pos.maxScrollExtent),
+        );
         continue;
       }
+
+      // 正在前插更早的历史：这一帧别按估值外推（行缓存刚被清空、行还在重建，
+      // 目标行的 box 可能暂时为空），等它落定再量。锚定不变量保证前插本身
+      // 不会让可见内容跳位（before 段下标不变），所以原地等一帧是安全的。
+      if (widget.state.loadingOlder) continue;
+
       // 目标行这一帧还没构建：拿最近的已构建行 + 平均行高外推一段。
-      final nearest = _nearestBuiltIndex(index);
-      if (nearest == null || nearest == index) return;
+      final nearest = _nearestBuiltIndex(row);
+      if (nearest == null) return;
       final nearBox =
           _rowKeys[_rows[nearest].key]?.currentContext?.findRenderObject();
       if (nearBox is! RenderBox || !nearBox.attached) return;
       final nearOffset = RenderAbstractViewport.of(nearBox)
           .getOffsetToReveal(nearBox, 0.0)
           .offset;
-      final step = nearOffset + (index - nearest) * _averageRowExtent();
+      final step = nearOffset + (row - nearest) * _averageRowExtent();
       pos.jumpTo(step.clamp(pos.minScrollExtent, pos.maxScrollExtent));
     }
   }
