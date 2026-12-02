@@ -131,6 +131,30 @@ void main() {
       expect(s.effectiveFontScale, 1.0);
     });
 
+    test('代理：填了地址也不启用，开关单独一项（2026-12-02）', () async {
+      SharedPreferences.setMockInitialValues({
+        'dsh.settings': jsonEncode({
+          'updateProxy': 'http://127.0.0.1:7890',
+          'updateProxyEnabled': true,
+        }),
+      });
+      final s = AppSettings();
+      await s.load();
+      expect(s.updateProxy, 'http://127.0.0.1:7890');
+      expect(s.updateProxyEnabled, isTrue);
+      expect(s.updateProxyInUse, 'http://127.0.0.1:7890');
+
+      // 关掉开关：地址留着，但真正要用的代理变空串（回到直连）。
+      s.setUpdateProxyEnabled(false);
+      expect(s.updateProxy, 'http://127.0.0.1:7890');
+      expect(s.updateProxyInUse, '');
+
+      // 老存档没有这个键 → 默认关（不会因为填过地址就偷偷走代理）。
+      final old = AppSettings();
+      expect(old.updateProxyEnabled, isFalse);
+      expect(old.updateProxyInUse, '');
+    });
+
     test('new general-settings enums round-trip through their jsonName', () async {
       // 存读走官方 token 字符串（workStepsDetail/collapseTiming/foldedReplies），
       // 未知名与缺键回默认；setX 即时 _save 可被再次 load 读回。

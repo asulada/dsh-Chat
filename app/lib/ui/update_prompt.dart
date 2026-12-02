@@ -214,7 +214,7 @@ class _UpdateDownloadDialogState extends State<UpdateDownloadDialog> {
       final apk = await downloadApkTo(
         url: widget.release.apkUrl,
         fileName: widget.release.apkName,
-        proxy: appSettings.updateProxy,
+        proxy: appSettings.updateProxyInUse,
         onProgress: (got, total) {
           if (!mounted) return;
           setState(() {

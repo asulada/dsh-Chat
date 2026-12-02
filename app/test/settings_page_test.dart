@@ -24,6 +24,8 @@ void main() {
     appSettings.setCollapseTiming(CollapseTiming.completion);
     appSettings.setFoldedReplies(FoldedReplies.all);
     appSettings.setCodeWorkView(false);
+    appSettings.setUpdateProxy('');
+    appSettings.setUpdateProxyEnabled(false);
   });
 
   Future<void> pump(WidgetTester tester, {GatewayClient? gateway}) async {
@@ -96,13 +98,40 @@ void main() {
 
   testWidgets('diagnostics switch is wired', (tester) async {
     await pump(tester);
-    // 三个 Switch：字号跟随系统、显示代码工作视图（通用）、记录诊断日志；取后者。
-    final switches = find.byType(Switch);
-    expect(switches, findsNWidgets(3));
-    final diag = tester.widget<Switch>(switches.at(2));
+    // 四个 Switch：字号跟随系统、显示代码工作视图（通用）、更新走代理（关于）、
+    // 记录诊断日志。按所在行取而不是按下标取——再往设置页加开关就会错位。
+    expect(find.byType(Switch), findsNWidgets(4));
+    final diagRow = find
+        .ancestor(of: find.text('记录诊断日志'), matching: find.byType(Row))
+        .first;
+    final diag = tester.widget<Switch>(
+      find.descendant(of: diagRow, matching: find.byType(Switch)),
+    );
     expect(diag.value, isTrue);
     diag.onChanged!(false);
     expect(appSettings.diagLog, isFalse);
+  });
+
+  testWidgets('更新走代理：开关与地址分离，关着时不用代理', (tester) async {
+    await pump(tester);
+    final proxyRow = find
+        .ancestor(of: find.text('更新走代理'), matching: find.byType(Row))
+        .first;
+    final toggle = tester.widget<Switch>(
+      find.descendant(of: proxyRow, matching: find.byType(Switch)),
+    );
+    // 默认关，且说明里写清「直连」。
+    expect(toggle.value, isFalse);
+    expect(find.textContaining('直连'), findsWidgets);
+
+    // 直接开开关：地址为空，会弹编辑框而不是静默变成「走代理但没地址」。
+    toggle.onChanged!(true);
+    await tester.pumpAndSettle();
+    expect(find.text('更新走代理'), findsWidgets);
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(appSettings.updateProxyEnabled, isFalse);
   });
 
   testWidgets('general section rows are wired to the new settings',

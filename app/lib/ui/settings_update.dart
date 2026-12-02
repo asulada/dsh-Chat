@@ -52,7 +52,7 @@ class _UpdateCheckRowState extends State<_UpdateCheckRow> {
   /// 拉最新发布信息；失败回 null（静默检查不打扰）。
   Future<ReleaseInfo?> _fetchQuiet() async {
     try {
-      return await fetchLatestRelease(proxy: appSettings.updateProxy);
+      return await fetchLatestRelease(proxy: appSettings.updateProxyInUse);
     } on Exception {
       return null;
     }
@@ -66,12 +66,12 @@ class _UpdateCheckRowState extends State<_UpdateCheckRow> {
       _latest = null;
     });
     try {
-      final issue = proxyIssue(appSettings.updateProxy);
+      final issue = proxyIssue(appSettings.updateProxyInUse);
       if (issue != null) {
         setState(() => _result = issue);
         return;
       }
-      final rel = await fetchLatestRelease(proxy: appSettings.updateProxy);
+      final rel = await fetchLatestRelease(proxy: appSettings.updateProxyInUse);
       if (!mounted) return;
       final cur = _version;
       if (cur == null || cur.isEmpty) {
@@ -86,7 +86,7 @@ class _UpdateCheckRowState extends State<_UpdateCheckRow> {
       }
     } on Exception {
       if (!mounted) return;
-      final proxy = appSettings.updateProxy;
+      final proxy = appSettings.updateProxyInUse;
       setState(() => _result = proxy.isEmpty
           ? '检查失败：连不上 GitHub（网络或代理）'
           : '检查失败：经代理 $proxy 连不上 GitHub');
@@ -110,7 +110,7 @@ class _UpdateCheckRowState extends State<_UpdateCheckRow> {
       setState(() => _result = '请到${DshPlatform.updateStoreName}搜索「DSH Chat」升级');
       return;
     }
-    final issue = proxyIssue(appSettings.updateProxy);
+    final issue = proxyIssue(appSettings.updateProxyInUse);
     if (issue != null) {
       setState(() => _result = issue);
       return;
@@ -120,7 +120,7 @@ class _UpdateCheckRowState extends State<_UpdateCheckRow> {
       final apk = await downloadApkTo(
         url: rel.apkUrl,
         fileName: rel.apkName,
-        proxy: appSettings.updateProxy,
+        proxy: appSettings.updateProxyInUse,
         onProgress: (got, total) {
           if (!mounted) return;
           setState(() {
@@ -191,16 +191,71 @@ class _UpdateProxyRow extends StatelessWidget {
     final c = colors;
     return ListenableBuilder(
       listenable: appSettings,
-      builder: (context, _) => _ActionRow(
-        colors: c,
-        icon: Icons.route_outlined,
-        title: '更新走代理',
-        subtitle:
-            proxyIssue(appSettings.updateProxy) ??
-            proxySummary(appSettings.updateProxy),
-        onTap: () => _edit(context),
-      ),
+      builder: (context, _) {
+        final on = appSettings.updateProxyEnabled;
+        final saved = appSettings.updateProxy;
+        final issue = proxyIssue(saved);
+        return InkWell(
+          onTap: () => _edit(context),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: DsSpacing.settingsCardPadH,
+              vertical: DsSpacing.settingsCardPadV,
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.route_outlined, size: 20, color: c.brand),
+                const SizedBox(width: DsSpacing.settingsIconGap),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '更新走代理',
+                        style: DsTypography.base.copyWith(color: c.labelPrimary),
+                      ),
+                      Text(
+                        _summary(on: on, saved: saved, issue: issue),
+                        style: DsTypography.small.copyWith(
+                          color: issue != null ? c.danger : c.labelTertiary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Switch(
+                  value: on,
+                  onChanged: (v) => _toggle(context, v),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
+  }
+
+  /// 一行说明：关着的时候说清「现在是直连」，别让用户以为填了就在走代理。
+  String _summary({required bool on, required String saved, String? issue}) {
+    if (!on) {
+      return saved.isEmpty ? '关闭 · 检查更新与下载直连' : '关闭 · 已填 $saved';
+    }
+    return issue ?? proxySummary(saved);
+  }
+
+  /// 开开关时地址必须可用：没填或填了 socks 就先弹编辑框，填好再开。
+  Future<void> _toggle(BuildContext context, bool on) async {
+    if (!on) {
+      appSettings.setUpdateProxyEnabled(false);
+      return;
+    }
+    final saved = appSettings.updateProxy.trim();
+    if (saved.isEmpty || proxyIssue(saved) != null) {
+      await _edit(context);
+      final now = appSettings.updateProxy.trim();
+      if (now.isEmpty || proxyIssue(now) != null) return;
+    }
+    appSettings.setUpdateProxyEnabled(true);
   }
 
   Future<void> _edit(BuildContext context) async {

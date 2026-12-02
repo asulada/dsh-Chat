@@ -162,6 +162,10 @@ class AppSettings extends ChangeNotifier {
   /// 空串 = 直连）。dart:io 不读系统代理，必须 App 内自己给（2026-12-02）。
   String _updateProxy = '';
 
+  /// 代理开关（2026-12-02 用户要求）：**填了地址不等于启用**。关着时检查
+  /// 更新与下载一律直连，地址留着——下次打开开关就直接用，不用重填。
+  bool _updateProxyEnabled = false;
+
   AppThemeMode get themeMode => _themeMode;
   double get fontScale => _fontScale;
   bool get fontFollowsSystem => _fontFollowsSystem;
@@ -172,6 +176,10 @@ class AppSettings extends ChangeNotifier {
   FoldedReplies get foldedReplies => _foldedReplies;
   bool get codeWorkView => _codeWorkView;
   String get updateProxy => _updateProxy;
+  bool get updateProxyEnabled => _updateProxyEnabled;
+
+  /// 真正要用的代理：开关没开就是空串（各调用点只认这一个）。
+  String get updateProxyInUse => _updateProxyEnabled ? _updateProxy : '';
 
   /// 与系统字号相乘的系数：跟随系统时为 1.0（即只用系统无障碍字号），
   /// 否则为应用内设定的缩放（对齐 AppPreferences.effectiveFontScale()）。
@@ -214,6 +222,7 @@ class AppSettings extends ChangeNotifier {
       _codeWorkView = j['codeWorkView'] == true;
       final up = j['updateProxy'];
       _updateProxy = up is String ? up.trim() : '';
+      _updateProxyEnabled = j['updateProxyEnabled'] == true;
     }
     notifyListeners();
   }
@@ -234,6 +243,7 @@ class AppSettings extends ChangeNotifier {
           'foldedReplies': _foldedReplies.jsonName,
           'codeWorkView': _codeWorkView,
           'updateProxy': _updateProxy,
+          'updateProxyEnabled': _updateProxyEnabled,
         }),
       );
     } catch (_) {
@@ -305,11 +315,22 @@ class AppSettings extends ChangeNotifier {
     _save();
   }
 
-  /// 存用户在设置里填的代理原文（带协议前缀）；传空串即恢复直连。
+  /// 存用户在设置里填的代理原文（带协议前缀）；传空串即清掉地址。
+  ///
+  /// 只改地址，不动开关：填了不启用就是备着，用户 2026-12-02 明确要求
+  /// 「设置不等于启用」。
   void setUpdateProxy(String v) {
     final next = v.trim();
     if (_updateProxy == next) return;
     _updateProxy = next;
+    notifyListeners();
+    _save();
+  }
+
+  /// 开关代理。关掉后立刻恢复直连（地址保留）。
+  void setUpdateProxyEnabled(bool v) {
+    if (_updateProxyEnabled == v) return;
+    _updateProxyEnabled = v;
     notifyListeners();
     _save();
   }
