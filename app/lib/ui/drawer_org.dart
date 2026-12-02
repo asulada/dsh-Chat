@@ -19,8 +19,9 @@ import 'session_groups.dart';
 ///
 /// `pendingIds` = 待回答 ∪ 待审批；`unreadIds` = ChatState 的本地未读记账。
 /// `scope` = 抽屉「工作区」筛选项，口径与分组一致（[sessionGroupKeyOf]：
-/// 授权根 rootId，退回工作区名，`''`/null = 全部）。
-/// 置顶分组与根分组、归档区共用这一口径，避免三处各写一份 switch。
+/// 工作区名（带 [workspaceKeyPrefix] 前缀），没有工作区名时退回授权根 rootId，
+/// `''`/null = 全部）。
+/// 置顶分组、工作区分组、归档区共用这一口径，避免三处各写一份 switch。
 bool drawerSessionVisible(
   DshSession session, {
   required DrawerFilter filter,

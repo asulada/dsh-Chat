@@ -206,7 +206,7 @@ void main() {
           filter: DrawerFilter.all,
           pendingIds: const {},
           unreadIds: const {},
-          scope: '工作区B',
+          scope: 'ws:工作区B',
         ),
         isFalse,
       );
@@ -216,7 +216,7 @@ void main() {
           filter: DrawerFilter.all,
           pendingIds: const {},
           unreadIds: const {},
-          scope: '工作区A',
+          scope: 'ws:工作区A',
         ),
         isTrue,
       );
@@ -270,7 +270,7 @@ void main() {
         filterArchivedSessions(
           archived,
           query: '',
-          scope: '工作区B',
+          scope: 'ws:工作区B',
           filter: DrawerFilter.all,
           pendingIds: const {},
           unreadIds: const {},
