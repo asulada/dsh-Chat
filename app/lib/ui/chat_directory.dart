@@ -18,6 +18,8 @@ class ChatDirectoryView {
     required this.entries,
     required this.hasOlder,
     this.loading = false,
+    this.scanning = false,
+    this.full = false,
   });
 
   final List<ChatDirectoryEntry> entries;
@@ -27,6 +29,12 @@ class ChatDirectoryView {
 
   /// 正在翻页（`ChatState.loadingOlder`）。
   final bool loading;
+
+  /// 目录顶部那一行跑着的时候：正在向服务端读全部轮次。
+  final bool scanning;
+
+  /// 服务端全部轮次已经读完：不再显示「读取全部轮次」那一行。
+  final bool full;
 }
 
 /// 目录里的一条：一轮提问在行序列里的位置。
@@ -37,6 +45,7 @@ class ChatDirectoryEntry {
     required this.turn,
     required this.preview,
     this.at,
+    this.seq = -1,
   });
 
   /// 该轮首行在行序列里的下标（跳转锚点，见 `ChatList` 里的行跳转）。
@@ -54,6 +63,12 @@ class ChatDirectoryEntry {
 
   /// 提问时间（epoch ms）；流式中的临时消息没有时间，为 null。
   final int? at;
+
+  /// 该轮提问在服务端的事件序号：≥0 = 服务端记录，-1 = 本地回执（未提交）。
+  final int seq;
+
+  /// 这条有服务端的事件序号（目录里据此标「服务端 / 本地」）。
+  bool get fromServer => seq >= 0;
 }
 
 /// 从行序列抽目录条目（纯函数，便于单测）。
@@ -71,6 +86,7 @@ List<ChatDirectoryEntry> chatDirectoryEntries(List<ChatRow> rows) {
         turn: out.length + 1,
         preview: chatDirectoryPreview(row.message),
         at: row.message.startedAt,
+        seq: row.message.seq,
       ),
     );
   }
@@ -100,7 +116,6 @@ String chatDirectoryClock(int? epochMs, {DateTime? now}) {
 }
 
 /// 打开正文目录。返回被点中那条的行主键，取消为 null。
-/// 打开正文目录。返回被点中那条的行主键，取消为 null。
 ///
 /// 面板是**活的**：订阅 [feed]，`loadOlder()` 之后行序列一变就原地刷新，
 /// 不再关掉重开（2026-12-02 用户问「为什么要多这一步」之后改的）。
@@ -108,7 +123,7 @@ Future<String?> showChatDirectory(
   BuildContext context, {
   required DsColors colors,
   required ValueNotifier<ChatDirectoryView> feed,
-  required Future<void> Function() onLoadOlder,
+  required Future<void> Function() onScan,
 }) {
   return showModalBottomSheet<String>(
     context: context,
@@ -118,7 +133,7 @@ Future<String?> showChatDirectory(
     builder: (_) => ChatDirectorySheet(
       colors: colors,
       feed: feed,
-      onLoadOlder: onLoadOlder,
+      onScan: onScan,
     ),
   );
 }
@@ -128,12 +143,14 @@ class ChatDirectorySheet extends StatefulWidget {
     super.key,
     required this.colors,
     required this.feed,
-    required this.onLoadOlder,
+    required this.onScan,
   });
 
   final DsColors colors;
   final ValueNotifier<ChatDirectoryView> feed;
-  final Future<void> Function() onLoadOlder;
+
+  /// 点「读取全部轮次」时调：向服务端把这一会话的全部提问读一遍。
+  final Future<void> Function() onScan;
 
   @override
   State<ChatDirectorySheet> createState() => _ChatDirectorySheetState();
@@ -204,7 +221,9 @@ class _ChatDirectorySheetState extends State<ChatDirectorySheet> {
                       ),
                       const Spacer(),
                       Text(
-                        '共 ${entries.length} 轮',
+                        view.full
+                            ? '共 ${entries.length} 轮'
+                            : '已加载 ${entries.length} 轮',
                         style: DsTypography.caption.copyWith(
                           color: c.labelTertiary,
                         ),
@@ -221,18 +240,20 @@ class _ChatDirectorySheetState extends State<ChatDirectorySheet> {
                       DsSpacing.screenPad,
                       DsSpacing.screenPad,
                     ),
-                    itemCount: entries.length + (view.hasOlder ? 1 : 0),
+                    itemCount:
+                        entries.length + (view.hasOlder && !view.full ? 1 : 0),
                     separatorBuilder: (_, _) =>
                         const SizedBox(height: DsSpacing.composerKeyGap),
                     itemBuilder: (context, i) {
-                      if (view.hasOlder && i == 0) {
-                        return _DirectoryLoadOlder(
+                      final head = view.hasOlder && !view.full;
+                      if (head && i == 0) {
+                        return _DirectoryScanTile(
                           colors: c,
-                          loading: view.loading,
-                          onTap: widget.onLoadOlder,
+                          scanning: view.scanning,
+                          onTap: widget.onScan,
                         );
                       }
-                      final entry = entries[view.hasOlder ? i - 1 : i];
+                      final entry = entries[head ? i - 1 : i];
                       return _DirectoryTile(
                         key: ValueKey<String>(entry.rowKey),
                         entry: entry,
@@ -316,6 +337,13 @@ class _DirectoryTile extends StatelessWidget {
                   ],
                 ),
               ),
+              Padding(
+                padding: const EdgeInsets.only(left: DsSpacing.chipIconGap),
+                child: Text(
+                  entry.fromServer ? '服务端' : '本地',
+                  style: DsTypography.caption.copyWith(color: c.labelTertiary),
+                ),
+              ),
             ],
           ),
         ),
@@ -324,20 +352,20 @@ class _DirectoryTile extends StatelessWidget {
   }
 }
 
-/// 目录顶部那条「加载更早的消息」：点它就地翻一页，面板不关。
+/// 目录顶部那条「读取全部轮次」：点它把服务端的历史整段扫一遍，目录从此覆盖
+/// 全部提问，而不是只有已经加载进正文的那一页。
 ///
-/// 目录只列已经加载出来的提问（它由行序列现算），更早的历史还在服务端时，
-/// 面板里得留一个出口，否则等于在说「你就这些了」。翻页期间转圈并停用点击，
-/// 免得连点出好几页。
-class _DirectoryLoadOlder extends StatelessWidget {
-  const _DirectoryLoadOlder({
+/// 2026-12-02 用户反馈：目录只列已加载窗口，等于「更早的轮次根本看不见」。
+/// 扫描只读、不动正文列表；点某一轮时再按需把那一段翻进列表。
+class _DirectoryScanTile extends StatelessWidget {
+  const _DirectoryScanTile({
     required this.colors,
-    required this.loading,
+    required this.scanning,
     required this.onTap,
   });
 
   final DsColors colors;
-  final bool loading;
+  final bool scanning;
   final Future<void> Function() onTap;
 
   @override
@@ -348,12 +376,12 @@ class _DirectoryLoadOlder extends StatelessWidget {
       borderRadius: BorderRadius.circular(DsSpacing.codeBlockRadius),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: loading ? null : () => onTap(),
+        onTap: scanning ? null : () => onTap(),
         child: Padding(
           padding: const EdgeInsets.all(DsSpacing.composerKeyGap),
           child: Row(
             children: [
-              if (loading)
+              if (scanning)
                 SizedBox(
                   width: DsSpacing.chipIconSize,
                   height: DsSpacing.chipIconSize,
@@ -370,7 +398,7 @@ class _DirectoryLoadOlder extends StatelessWidget {
                 ),
               const SizedBox(width: DsSpacing.composerKeyGap),
               Text(
-                loading ? '正在加载更早的消息…' : '加载更早的消息',
+                scanning ? '正在读取全部轮次…' : '读取全部轮次（服务端）',
                 style: DsTypography.small.copyWith(color: c.labelTertiary),
               ),
             ],

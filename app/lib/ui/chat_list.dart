@@ -22,10 +22,12 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 
+import '../bridge/dlog.dart';
 import '../bridge/models.dart';
 import '../design/app_settings.dart';
 import '../design/tokens.dart';
 import 'chat_directory.dart';
+import 'chat_directory_scan.dart';
 import 'chat_expand_state.dart';
 import 'chat_row_gap.dart';
 import 'window_class.dart';
@@ -131,6 +133,13 @@ class _ChatListState extends State<ChatList> {
   List<ChatDirectoryEntry> _dirEntries = const [];
   Object? _dirSignature;
 
+  /// 「读取全部轮次」扫回来的服务端提问骨架（2026-12-02）：目录因此不再只
+  /// 覆盖已加载窗口。切会话即清空。
+  List<ChatDirectoryEntry> _scannedTurns = const [];
+
+  /// 正在扫（目录顶部那一行转圈、停用点击）。
+  bool _scanning = false;
+
   /// 推给目录面板的快照：面板订阅它，翻页后就地刷新（不再关掉重开）。
   final ValueNotifier<ChatDirectoryView> _dirFeed = ValueNotifier<ChatDirectoryView>(
     const ChatDirectoryView(entries: [], hasOlder: false),
@@ -177,6 +186,8 @@ class _ChatListState extends State<ChatList> {
     _built.clear();
     _rowKeys.clear();
     _dirSignature = null;
+    _scannedTurns = const [];
+    _scanning = false;
     _previousKeys = const {};
     _scrollToBottomDeferred(animated: false);
   }
@@ -204,9 +215,13 @@ class _ChatListState extends State<ChatList> {
   ///
   /// 每条要跑一次空白折叠正则；流式期间 build 每帧都来，不能每次现算。
   List<ChatDirectoryEntry> _directoryEntries() {
-    if (_dirSignature != _rowsSignature) {
-      _dirSignature = _rowsSignature;
-      _dirEntries = chatDirectoryEntries(_rows);
+    final signature = '$_rowsSignature|${_scannedTurns.length}';
+    if (_dirSignature != signature) {
+      _dirSignature = signature;
+      final loaded = chatDirectoryEntries(_rows);
+      _dirEntries = _scannedTurns.isEmpty
+          ? loaded
+          : mergeDirectoryEntries(loaded, _scannedTurns);
     }
     return _dirEntries;
   }
@@ -221,10 +236,63 @@ class _ChatListState extends State<ChatList> {
       context,
       colors: widget.colors,
       feed: _dirFeed,
-      onLoadOlder: widget.state.loadOlder,
+      onScan: _scanAllTurns,
     );
     if (picked == null || !mounted) return;
-    await _jumpToRow(picked);
+    await _jumpToEntry(picked);
+  }
+
+  /// 向服务端把这一会话的全部提问读一遍（目录顶部「读取全部轮次」）。
+  ///
+  /// 只读：不往正文里塞消息，点某一轮时才由 [_jumpToEntry] 按需翻页。
+  Future<void> _scanAllTurns() async {
+    final state = widget.state;
+    final id = state.sessionId;
+    if (id == null || id.isEmpty || _scanning) return;
+    final before = _oldestSeq(state);
+    if (before == null) return;
+    setState(() => _scanning = true);
+    _publishDirectory(_dirEntries);
+    try {
+      final turns = await scanSessionTurns(
+        fetch: (cursor) =>
+            state.gateway.history(id, maxMessages: 200, beforeSeq: cursor),
+        beforeSeq: before,
+      );
+      if (!mounted || state.sessionId != id) return;
+      _scannedTurns = turns;
+      DshLog.w('ui directory scan id=$id turns=${turns.length}');
+    } catch (e) {
+      DshLog.w('ui directory scan failed id=$id $e');
+    } finally {
+      if (mounted && state.sessionId == id) {
+        setState(() => _scanning = false);
+        _publishDirectory(_directoryEntries());
+      }
+    }
+  }
+
+  /// 已加载消息里最老的 seq（扫描起点）。
+  int? _oldestSeq(ChatState state) {
+    int? oldest;
+    for (final m in state.messages) {
+      final seq = m.seq;
+      if (seq < 0) continue;
+      if (oldest == null || seq < oldest) oldest = seq;
+    }
+    return oldest;
+  }
+
+  /// 跳到目录点中的那一轮：目标行还没进正文时先往前翻页，翻到了再跳。
+  Future<void> _jumpToEntry(String key) async {
+    var round = 0;
+    while (!_index.containsKey(key) &&
+        widget.state.historyHasMore &&
+        round++ < 12) {
+      await widget.state.loadOlder();
+      if (!mounted) return;
+    }
+    await _jumpToRow(key);
   }
 
   /// 把目录快照推给面板。
@@ -237,11 +305,15 @@ class _ChatListState extends State<ChatList> {
       entries: entries,
       hasOlder: state.historyHasMore,
       loading: state.loadingOlder,
+      scanning: _scanning,
+      full: _scannedTurns.isNotEmpty,
     );
     final old = _dirFeed.value;
     if (identical(old.entries, view.entries) &&
         old.hasOlder == view.hasOlder &&
-        old.loading == view.loading) {
+        old.loading == view.loading &&
+        old.scanning == view.scanning &&
+        old.full == view.full) {
       return;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -282,14 +354,12 @@ class _ChatListState extends State<ChatList> {
       if (row == null) return; // 这一行没了（会话被清空/被折叠）
 
       final box = _rowKeys[key]?.currentContext?.findRenderObject();
-      final viewport = box is RenderBox && box.attached
-          ? RenderAbstractViewport.of(box)
-          : null;
-      if (box is RenderBox && box.attached && viewport is RenderBox) {
+      if (box is RenderBox && box.attached) {
         // 目标行上沿离视口上沿还有多远：正数 = 在下方（要往下滚），负数反之。
-        final gap =
-            box.localToGlobal(Offset.zero).dy -
-            viewport.localToGlobal(Offset.zero).dy;
+        // 以视口为坐标系原点量，避开 RenderAbstractViewport 与 RenderBox
+        // 无继承关系、不能相互类型提升的坑（CI 曾报 unchecked_use_of_nullable_value）。
+        final viewport = RenderAbstractViewport.of(box);
+        final gap = box.localToGlobal(Offset.zero, ancestor: viewport).dy;
         if (gap.abs() < 1) return;
         pos.jumpTo(
           (pos.pixels + gap).clamp(pos.minScrollExtent, pos.maxScrollExtent),

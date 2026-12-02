@@ -6,6 +6,7 @@ library;
 
 import 'package:dshchat/bridge/models.dart';
 import 'package:dshchat/ui/chat_directory.dart';
+import 'package:dshchat/ui/chat_directory_scan.dart';
 import 'package:dshchat/ui/chat_rows.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -115,5 +116,70 @@ void main() {
       estimateRowOffset(index: 2, rowCount: 3, minExtent: -1000, maxExtent: 40),
       40,
     );
+  });
+
+  test('条目带来源：服务端有 seq，本地回执 seq 为 -1', () {
+    final rows = <ChatRow>[
+      UserRow(_user('远端提问', seq: 7), index: 0),
+      UserRow(_user('本地回执'), index: 1),
+    ];
+    final entries = chatDirectoryEntries(rows);
+    expect(entries.map((e) => e.seq).toList(), [7, -1]);
+    expect(entries[0].fromServer, isTrue);
+    expect(entries[1].fromServer, isFalse);
+  });
+
+  test('合并扫描结果：按 seq 去重升序重排轮次，本地回执留在最后', () {
+    final loaded = <ChatDirectoryEntry>[
+      ChatDirectoryEntry(
+        rowKey: 'u9',
+        rowIndex: 0,
+        turn: 1,
+        preview: '第九轮',
+        seq: 9,
+      ),
+      ChatDirectoryEntry(
+        rowKey: 'pu1',
+        rowIndex: 1,
+        turn: 2,
+        preview: '本地回执',
+        seq: -1,
+      ),
+    ];
+    final scanned = <ChatDirectoryEntry>[
+      ChatDirectoryEntry(
+        rowKey: 'u9',
+        rowIndex: -1,
+        turn: 0,
+        preview: '第九轮（扫描）',
+        seq: 9,
+      ),
+      ChatDirectoryEntry(
+        rowKey: 'u3',
+        rowIndex: -1,
+        turn: 0,
+        preview: '第三轮',
+        seq: 3,
+      ),
+    ];
+    final merged = mergeDirectoryEntries(loaded, scanned);
+    expect(merged.map((e) => e.seq).toList(), [3, 9, -1]);
+    expect(merged.map((e) => e.turn).toList(), [1, 2, 3]);
+    // 已加载那条优先（它带真的行主键）
+    expect(merged[1].rowKey, 'u9');
+    expect(merged[1].preview, '第九轮');
+  });
+
+  test('合并：没扫过就原样返回', () {
+    final loaded = <ChatDirectoryEntry>[
+      ChatDirectoryEntry(
+        rowKey: 'u1',
+        rowIndex: 0,
+        turn: 1,
+        preview: 'x',
+        seq: 1,
+      ),
+    ];
+    expect(identical(mergeDirectoryEntries(loaded, const []), loaded), isTrue);
   });
 }
