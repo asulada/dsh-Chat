@@ -24,6 +24,8 @@ import 'package:flutter/rendering.dart';
 
 import '../bridge/dlog.dart';
 import '../bridge/gateway_api.dart';
+import '../bridge/gateway_events.dart';
+import '../bridge/history_questions.dart';
 import '../bridge/models.dart';
 import '../design/app_settings.dart';
 import '../design/tokens.dart';
@@ -255,18 +257,7 @@ class _ChatListState extends State<ChatList> {
     setState(() => _scanning = true);
     _publishDirectory(_dirEntries);
     try {
-      final turns = await scanSessionTurns(
-        // compact:true（能力位 history-compact-v1）：超长字符串被桥压成
-        // 「首 512 + …truncated… + 尾 512」，一整段历史的字节数能小一个量级；
-        // 目录只要提问前 42 个字，摘要够用（2026-12-02 用户反馈翻全部轮次太慢）。
-        fetch: (cursor) => state.gateway.history(
-          id,
-          maxMessages: 200,
-          beforeSeq: cursor,
-          compact: true,
-        ),
-        beforeSeq: before,
-      );
+      final turns = await _scanTurns(state, id, before);
       if (!mounted || state.sessionId != id) return;
       _scannedTurns = turns;
       DshLog.w('ui directory scan id=$id turns=${turns.length}');
@@ -278,6 +269,43 @@ class _ChatListState extends State<ChatList> {
         _publishDirectory(_directoryEntries());
       }
     }
+  }
+
+  /// 扫这一会话更早的提问：优先窄口帧，被拒就退回逐页 history。
+  ///
+  /// `history-questions`（能力位 `history-questions-v1`）由服务端自己翻页、
+  /// 只回每轮那句提问，比逐页拉全文便宜一个量级；只有老桥**在帧上回
+  /// `UNKNOWN_TYPE` / `NOT_IMPLEMENTED`** 时才回到逐页那条路（宪法「客户端
+  /// 先帧、后回落」，且回落原因要说得清）。
+  Future<List<ChatDirectoryEntry>> _scanTurns(
+    ChatState state,
+    String id,
+    int before,
+  ) async {
+    final gateway = state.gateway;
+    if (gateway.hasFrame(historyQuestionsFrame)) {
+      try {
+        return await scanSessionQuestions(
+          fetch: (cursor) => gateway.historyQuestions(id, beforeSeq: cursor),
+          beforeSeq: before,
+        );
+      } on RequestException catch (e) {
+        if (e.code != 'UNKNOWN_TYPE' && e.code != 'NOT_IMPLEMENTED') rethrow;
+        DshLog.w('ui directory scan 帧被拒 ${e.code}，回退逐页 history');
+      }
+    }
+    return scanSessionTurns(
+      // compact:true（能力位 history-compact-v1）：超长字符串被桥压成
+      // 「首 512 + …truncated… + 尾 512」，一整段历史的字节数能小一个量级；
+      // 目录只要提问前 42 个字，摘要够用（2026-12-02 用户反馈翻全部轮次太慢）。
+      fetch: (cursor) => gateway.history(
+        id,
+        maxMessages: 200,
+        beforeSeq: cursor,
+        compact: true,
+      ),
+      beforeSeq: before,
+    );
   }
 
   /// 已加载消息里最老的 seq（扫描起点）。

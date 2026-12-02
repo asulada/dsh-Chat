@@ -94,13 +94,29 @@ List<ChatDirectoryEntry> chatDirectoryEntries(List<ChatRow> rows) {
 }
 
 /// 一条消息在目录里的摘要：有正文取首段，只有图时写图数。
-String chatDirectoryPreview(ChatMessage message, {int max = 42}) {
-  final text = message.text.replaceAll(RegExp(r'\s+'), ' ').trim();
-  if (text.isEmpty) {
-    final count = message.images.length;
-    return count > 0 ? '［图片 ×$count］' : '（空消息）';
+String chatDirectoryPreview(ChatMessage message, {int max = 42}) =>
+    chatDirectorySummary(
+      text: message.text,
+      images: message.images.length,
+      max: max,
+    );
+
+/// 摘要规则的唯一实现：空白折叠成单空格、只有图写「［图片 ×N］」、
+/// 全空写「（空消息）」、超过 [max] 字截断加省略号。
+///
+/// 抽出来的原因是目录有两个来源：正文里已加载的行（有 [ChatMessage]）与
+/// `history-questions` 帧扫回来的提问（只有 text + 图数）。规则留一处，
+/// 两条路的摘要才不会长得不一样。
+String chatDirectorySummary({
+  required String text,
+  int images = 0,
+  int max = 42,
+}) {
+  final collapsed = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (collapsed.isEmpty) {
+    return images > 0 ? '［图片 ×$images］' : '（空消息）';
   }
-  return text.length <= max ? text : '${text.substring(0, max)}…';
+  return collapsed.length <= max ? collapsed : '${collapsed.substring(0, max)}…';
 }
 
 /// 目录里的时间：当天只写时:分，跨天补上月-日。
