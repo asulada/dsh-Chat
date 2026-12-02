@@ -281,6 +281,7 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
 - `gpt_markdown 任务列表溢出` —— 1.4.0 把 Material Checkbox 塞进 WidgetSpan，中文行高算出 ~10 万像素宽 → RenderFlex 溢出（debug 红底黄黑斜纹）：必须传 `checkboxBuilder` 自绘。
 - `gpt_markdown 任务列表圆点` —— 源码 `- [x] foo` 会先被 listMarker 吃掉成无序列表项：渲染前用 `normalizeTaskLists()` 去掉列表符号。
 - `外部写入不刷新` —— bridge 只在 `chat.session.event` 推 eventType（无事件体），且 `committed role=user` 分支容易漏：所有 session event 都要防抖重拉 history。
+- `markdown 吃掉 Windows 路径的反斜杠` —— CommonMark 会把 `\` 当转义符，`D:\…\data\.tmp\…png` 解析成 `data.tmp`，客户端拿不存在的路径去取字节、桥回 404、界面报「不在授权目录内」——看着像授权问题。已在 vendor 的 `plusparse` 打补丁（`looksLikeWindowsPath()` / `unescapeDestination()`，见 `vendor/gpt_markdown/README.dsh.md` 第 2 条），回归 `test/md_destination_test.dart`；改 `plusparse` 后要顺手确认这条用例仍绿。
 
 **Flutter-OH 构建坑位（`app/ohos/`，2026-11-25 实跑踩出，全部已修）**：
 

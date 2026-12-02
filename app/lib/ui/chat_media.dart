@@ -6,8 +6,8 @@
 /// 手机端必须先问「这个路径落在哪个授权根里」再取字节：
 /// `GET /api/v1/roots/resolve?path=<绝对路径>` → `GET /api/v1/roots/{rootId}/content?path=<相对路径>`
 /// （openapi.yaml 的 resolveAbsolutePath / readContent，都需 files.read）。
-/// 路径在授权根外 → resolve 回 404，界面显示「不在授权目录内」，**不重试**：
-/// 那不是网络抖动，重试一万次也一样。
+/// 路径在授权根外（或文件根本不存在）→ resolve 回 404，界面显示
+/// 「文件不存在或不在授权目录内」，**不重试**：那不是网络抖动，重试一万次也一样。
 ///
 /// ## 为什么视频/音频只给文件行
 ///

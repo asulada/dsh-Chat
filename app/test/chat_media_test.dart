@@ -197,7 +197,7 @@ void main() {
     testWidgets('图片块取不到时显示原因，不当成加载中转圈', (tester) async {
       Future<Uint8List> deny(ContentMediaRef ref) async {
         // 根外路径：桥的 roots/resolve 回 404，客户端翻成 FILE_404。
-        throw RequestException('FILE_404', '文件不在授权目录内');
+        throw RequestException('FILE_404', '文件不存在或不在授权目录内');
       }
 
       await tester.pumpWidget(
@@ -216,7 +216,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('文件不在授权目录内'), findsOneWidget);
+      expect(find.text('文件不存在或不在授权目录内'), findsOneWidget);
     });
   });
   group(

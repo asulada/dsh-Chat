@@ -155,7 +155,8 @@ Future<void> gatewaySendMessage(
 /// REST GET /api/v1/roots/resolve?path=<绝对路径>（openapi.yaml:151-177，
 /// resolveAbsolutePath；files.read scope）：把 deliverables 事件里的服务器
 /// 绝对路径映射进授权根。应答 ResolvedPath{rootId, path(WirePath), kind,
-/// size, modifiedAt, contentType}；404=不在授权根（FILE_404）。
+/// size, modifiedAt, contentType}；404=文件不存在或不在授权根（FILE_404，
+/// 桥对这两种情况都回 404，见 `routes/files.ts` 的 `PATH_OUTSIDE_ROOTS`）。
 Future<ResolvedFile> gatewayResolvePath(
   GatewayClient gateway,
   String absolutePath,
@@ -176,7 +177,9 @@ Future<ResolvedFile> gatewayResolvePath(
     if (resp.statusCode != 200) {
       throw RequestException(
         resp.statusCode == 404 ? 'FILE_404' : 'HTTP_${resp.statusCode}',
-        resp.statusCode == 404 ? '文件不在授权目录内' : '路径解析失败（HTTP ${resp.statusCode}）',
+        resp.statusCode == 404
+            ? '文件不存在或不在授权目录内'
+            : '路径解析失败（HTTP ${resp.statusCode}）',
       );
     }
     final j = jsonDecode(resp.body) as Map<String, dynamic>;
