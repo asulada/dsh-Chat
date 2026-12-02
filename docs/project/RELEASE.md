@@ -196,16 +196,28 @@ bash scripts/release.sh --publish
 
 ### 阶段 D · GitHub Release + CI 绿检查
 
-GitHub Release 对象**不随 mirror**，必须用 API 补建：
+**Release 对象已随 `mirror-sync.yml` 自动同步**，本机不再手工建：
 
-```sh
-curl -X POST https://api.github.com/repos/westanke/dsh-Chat/releases \
-  -H "Authorization: Bearer <github token>" -d '{"tag_name":"v<ver>", …}'
-```
+- `mirror-sync.yml` 的 `releases` job 在 `mirror` job 之后 `checkout ref: main`，
+  跑 `scripts/ci/sync-releases.py` —— 拉 Gitee Release 列表，GitHub 缺 Release 就建、
+  缺资产就补（幂等；源码包 `v<ver>.zip`/`.tar.gz` 不搬，GitHub 同 tag 会自动生成）。
+- 想立刻补一次：`POST /actions/workflows/mirror-sync.yml/dispatches -d '{"ref":"main"}'`
+  （阶段 C 第 1 步已经会触发，正常情况下无需额外动作）；或本机直接跑同一脚本：
 
-附件：APK / SHA256SUMS /（可选）HAP 从 `artifacts/` 上传，IPA 从 Gitee Release
-下载后上传（`uploads.github.com`）。最后查 Actions 全绿（`ci.yml` 三道闸门 +
-`release.yml` 的 Android / iOS job；HAP job 若启用也要绿）。
+  ```sh
+  GH_TOKEN=<~/.git-credentials 里的 github token> \
+  GITHUB_REPOSITORY=westanke/dsh-Chat python3 scripts/ci/sync-releases.py
+  # 加 DRY_RUN=1 只打印不写
+  ```
+
+- ⚠️ **GitHub Release 资产的扩展名白名单不收 `.app`**（`uploads.github.com` 直接回
+  `422 name has a file extension that is not allowed`）。脚本把上架包以
+  `dsh-Chat-v<ver>-harmony.app.zip` 的名字上传，**只改名、字节未动**（`.app` 本身就是
+  zip 容器），并在 Release 正文补一句说明；`SHA256SUMS.txt` 里的哈希是对未改名文件的，
+  下载后把名字还原即可直接校验。
+
+最后查 Actions 全绿（`ci.yml` 三道闸门 + `release.yml` 的 Android / iOS job；
+HAP job 若启用也要绿）。
 
 ---
 
@@ -239,7 +251,7 @@ curl -X POST https://api.github.com/repos/westanke/dsh-Chat/releases \
 |---|---|---|
 | Gitee | **主站**，Release 产物落这里 | `~/.config/dsh-git/tokens.conf` 的 `gitee.com` 行 |
 | AtomGit | **备站**：CI 自动构建 APK 并建 Release/传附件；本机脚本兜底（幂等，见 §3.5） | 同上的 `atomgit.com` 行 |
-| GitHub | **镜像从站**，由 `mirror-sync.yml` 每 3 小时从 Gitee `push --mirror` 同步 | `~/.git-credentials` 里的 token（`tokens.conf` 的 github 行已 401 失效，勿用） |
+| GitHub | **镜像从站**：`mirror-sync.yml` 每 3 小时镜像 refs（`push --mirror`）**并回填 Release 与资产**（`scripts/ci/sync-releases.py`） | `~/.git-credentials` 里的 token（`tokens.conf` 的 github 行已 401 失效，勿用） |
 
 - 本机到 `github.com:443` 长期被阻断，`api.github.com` 可达；
 - `tokens.conf` 可能读不到（构建期 `HOME` 常被覆盖到 `tools/dsh-home`），

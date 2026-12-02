@@ -195,9 +195,14 @@ flutter build hap --debug --no-codesign    # 产物 app/build/ohos/hap/entry-def
 | `atomgit` | AtomGit | `git@atomgit.com:westanke163/dsh-Chat.git` | **备站**，与主站同批推 |
 | `origin` | GitHub | `git@github.com:westanke/dsh-Chat.git` | **从站**，不手工推 |
 
-- GitHub 是**镜像从站**：由 `.github/workflows/mirror-sync.yml` 每 3 小时从 Gitee
-  `push --mirror`（含 tag）单向同步。本机到 github.com:443 长期被阻断，所以
-  默认不推 GitHub；确有需要手工补推用 `INCLUDE_GITHUB=1 bash scripts/push-all.sh`。
+- GitHub 是**镜像从站**：由 `.github/workflows/mirror-sync.yml` 每 3 小时从 Gitee 单向同步，
+  **refs（`push --mirror`，含 tag）与 Release 对象/资产都同步** —— 后者由仓库脚本
+  `scripts/ci/sync-releases.py` 回填（幂等：Release 缺则建、资产缺则补，源码包交给 GitHub 自动生成）。
+  本机到 github.com:443 长期被阻断，所以默认不推 GitHub；确有需要手工补推用
+  `INCLUDE_GITHUB=1 bash scripts/push-all.sh`。
+- 本机也可手工跑同一脚本回填（`api.github.com` / `uploads.github.com` 本机可达）：
+  `GH_TOKEN=<~/.git-credentials 里的 github token> GITHUB_REPOSITORY=westanke/dsh-Chat \
+   python3 scripts/ci/sync-releases.py`（加 `DRY_RUN=1` 只打印）。
 - 三远端一律走 **SSH**（`~/.ssh/id_ed25519_{gitee,atomgit,github}`），本机没有
   PAT（`~/.config/dsh-git/tokens.conf` 为空），不要改成 HTTPS —— 那会要求 token。
 - 首次配远端：`bash scripts/setup-remotes.sh`（幂等，可反复跑）。
@@ -253,10 +258,14 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
   3. `bash scripts/sync-gitee-release.sh v<ver> <run-id> ios-ipa` 把 IPA 传上 Gitee Release。
   4. ⚠️ 该脚本会删 Gitee release 旧附件再传——APK/SHA256SUMS 会被删，须用
      `POST /repos/westanke/dsh-Chat/releases/<id>/attach_files -F file=@…` 重传。
-- 阶段 D（GitHub Release + CI 绿检查）：GitHub Release 对象**不随 mirror**，必须 API 补建：
-  `POST /releases -d '{"tag_name":"v<ver>",…}'`；附件 APK/SHA 从 artifacts/ 上传、IPA 从 Gitee
-  Release 下载后上传（uploads.github.com）。最后查 Actions 全绿（ci.yml 门禁 +
-  release.yml 的 Android / iOS job；HAP job 启用时也要绿）。
+- 阶段 D（GitHub Release + CI 绿检查）：**Release 对象已随 mirror-sync 自动同步**
+  （`mirror-sync.yml` 的 `releases` job 调 `scripts/ci/sync-releases.py`；每次 `workflow_dispatch`
+  或 3h cron 都会补齐 Gitee 上已有、GitHub 上缺的 Release 与资产，幂等）。
+  要立刻补一次就 `POST /actions/workflows/mirror-sync.yml/dispatches -d '{"ref":"main"}'`，或本机直接跑同一脚本
+  （命令见 §10）。历史上需手工 `POST /releases` 的那段已废弃，保留本机脚本仅作兜底。
+  ⚠️ GitHub Release 资产的扩展名白名单**不收 `.app`**：上架包以 `…-harmony.app.zip` 名上传
+  （**只改名不改字节**，脚本已在正文注明），`SHA256SUMS.txt` 的哈希是对未改名文件的。
+  最后查 Actions 全绿（ci.yml 门禁 + release.yml 的 Android / iOS job；HAP job 启用时也要绿）。
   release.yml Android job 曾因 runner 走阿里云 maven 镜像超时失败——gradle 仓库段已改为
   `GITHUB_ACTIONS=true`（GitHub 自动注入）时跳过国内镜像直连官方源；本机与 AtomGit 国内
   runner 仍走阿里云镜像（settings.gradle.kts / build.gradle.kts）。
