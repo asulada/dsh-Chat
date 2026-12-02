@@ -64,7 +64,7 @@ app/android/build/
 artifacts/*.apk
 artifacts/.verify-*
 ref/dsh1-*.txt
-scripts/__pycache__/
+__pycache__/
 tools/dsh-home/
 
 # ── HarmonyOS 签名材料 ───────────────────────────────────────────────────
