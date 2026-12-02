@@ -815,6 +815,7 @@ dsh-Go 的「拍照」（本仓原生通道无相机 Intent）、「生成」「
 | 目录入口边条宽 | `DsSpacing.chatDirectoryStripWidth` | 20 | 只覆盖最右一条窄带；落在正文列右侧留白上 |
 | 目录把手（2026-12-02 反馈：右侧没有提示，不知道有这个功能） | `DsSpacing.chatDirectoryHandleHeight` | 44 | 贴右缘一颗窄胶囊（宽=边条宽 20、高 44），底色 `bgOverlay` + `borderL1` 描边，左角圆、图标 `Icons.format_list_bulleted` 染 `labelTertiary` |
 | 目录轮次序号列宽 | `DsSpacing.chatDirectoryTurnWidth` | 20 | 两位数字 + 一点呼吸 |
+| 目录翻页转圈线宽（2026-12-02） | `DsSpacing.chatDirectoryProgressStroke` | 2 | 「加载更早的消息」翻页时的 `CircularProgressIndicator` 线宽，尺寸沿用 `chipIconSize` 14 |
 | 目录面板高度 | `MediaQuery.sizeOf(context).height * 0.62` | 62% | 够看七八轮，又不把正文全盖住 |
 
 行为四条：
