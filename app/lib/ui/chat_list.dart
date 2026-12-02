@@ -205,7 +205,6 @@ class _ChatListState extends State<ChatList> {
     return _dirEntries;
   }
 
-  /// 点右侧边条：弹目录，选中后滚到那一行。
   /// 打开正文目录，点某条就跳过去。
   ///
   /// 目录只列**已经加载出来的**提问；点顶部「加载更早的消息」就翻一页、再把
