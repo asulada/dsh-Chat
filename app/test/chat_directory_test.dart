@@ -70,4 +70,39 @@ void main() {
     expect(chatDirectoryClock(older, now: now), '11-28 21:07');
     expect(chatDirectoryClock(null, now: now), '');
   });
+
+  test('估值：center 锚定的列表里，越旧的行越往负方向（2026-12-02 修「点哪条都跳底部」）', () {
+    // 历史在负方向，maxScrollExtent 只有底部那一小段（这里取 0 模拟「正好在底」）。
+    expect(
+      estimateRowOffset(index: 0, rowCount: 3, minExtent: -1000, maxExtent: 0),
+      -1000,
+    );
+    expect(
+      estimateRowOffset(index: 1, rowCount: 3, minExtent: -1000, maxExtent: 0),
+      -500,
+    );
+    expect(
+      estimateRowOffset(index: 2, rowCount: 3, minExtent: -1000, maxExtent: 0),
+      0,
+    );
+  });
+
+  test('估值：单行/空列表直接落到底部', () {
+    expect(
+      estimateRowOffset(index: 0, rowCount: 1, minExtent: -120, maxExtent: 0),
+      0,
+    );
+    expect(
+      estimateRowOffset(index: 0, rowCount: 0, minExtent: -120, maxExtent: 0),
+      0,
+    );
+  });
+
+  test('估值：底部还能往下滚时，最新一条落到 maxExtent', () {
+    // 跟 bot 打招呼 / 输入区上方留白会让底部也有可滚余量，最新一条应在最底。
+    expect(
+      estimateRowOffset(index: 2, rowCount: 3, minExtent: -1000, maxExtent: 40),
+      40,
+    );
+  });
 }

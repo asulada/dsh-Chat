@@ -235,3 +235,56 @@ class _DirectoryTile extends StatelessWidget {
     );
   }
 }
+
+/// 右侧的目录把手：贴右缘的一颗窄胶囊。
+///
+/// 2026-12-02 用户反馈「右侧没有提示，完全不知道有这个功能」——边条本身只是
+/// 一条透明的命中区，必须再给一个看得见的入口，否则等于没有。
+class ChatDirectoryHandle extends StatelessWidget {
+  const ChatDirectoryHandle({super.key, required this.colors});
+
+  final DsColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: '正文目录',
+      button: true,
+      child: Container(
+        width: DsSpacing.chatDirectoryStripWidth,
+        height: DsSpacing.chatDirectoryHandleHeight,
+        decoration: BoxDecoration(
+          color: colors.bgOverlay,
+          borderRadius: const BorderRadius.horizontal(
+            left: Radius.circular(DsSpacing.chatDirectoryStripWidth),
+          ),
+          border: Border.all(color: colors.borderL1),
+        ),
+        child: Icon(
+          Icons.format_list_bulleted,
+          size: DsSpacing.chipIconSize,
+          color: colors.labelTertiary,
+        ),
+      ),
+    );
+  }
+}
+
+/// 目录跳转的初始估值（纯函数）：按行号在 [minExtent]（最旧，负方向）与
+/// [maxExtent]（最新）之间线性插值。
+///
+/// 注意这个列表用 `center` 锚定：历史落在负方向，正方向可滚的只有底部那一
+/// 小段（`maxScrollExtent` 常常只有几十像素）。所以**不能**写成
+/// `maxExtent * 行号比例` —— 那样任何一条都落在底部，也就是 2026-12-02
+/// 用户反馈的「点哪条都跳到最后一条」。
+double estimateRowOffset({
+  required int index,
+  required int rowCount,
+  required double minExtent,
+  required double maxExtent,
+}) {
+  final span = rowCount - 1;
+  if (span <= 0) return maxExtent;
+  final fromBottom = (span - index) / span;
+  return maxExtent - (maxExtent - minExtent) * fromBottom;
+}

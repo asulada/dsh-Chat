@@ -220,31 +220,93 @@ class _ChatListState extends State<ChatList> {
 
   /// 滚到第 [index] 行。
   ///
-  /// 行是懒构建的：看不见的行没有 element，也就量不到位置。所以先按
-  /// 「行数比例」估一个偏移把目标滚进构建范围，再按目标行的真实位置修正。
-  /// 每轮等一帧让新行布局完，最多四轮（估得再离谱，两三轮也该到了）。
+  /// 行是懒构建的：看不见的行没有 element，量不到位置。所以先按「行号比例」
+  /// 在两极之间估一个偏移把目标滚进构建范围，再按目标行的真实位置修正，
+  /// 每轮等一帧，最多八轮；目标行一直没构建出来时，退而用最近的已构建行
+  /// 加平均行高外推，保证每轮都在往目标走。
+  ///
+  /// **2026-12-02 修正**：列表用 `center` 锚定，历史落在负方向，正方向可滚
+  /// 的只有底部那一小段（`maxScrollExtent` 常常只有几十像素）。旧写法
+  /// `jumpTo(maxScrollExtent * ratio)` 对任何一条都落回底部 —— 这正是用户
+  /// 反馈的「点哪条都跳到最后一条」。
   Future<void> _jumpToRow(int index) async {
     if (!_scroll.hasClients || index < 0 || index >= _rows.length) return;
     // 用户主动跳到历史，就别再被新内容拽回底部。
     _wantsBottom = false;
 
-    final span = _rows.length - 1;
-    final max = _scroll.position.maxScrollExtent;
-    final ratio = span <= 0 ? 0.0 : (_rows.length - 1 - index) / span;
-    _scroll.jumpTo((max * ratio).clamp(0.0, max));
+    _scroll.position.jumpTo(
+      _estimateOffsetFor(index).clamp(
+        _scroll.position.minScrollExtent,
+        _scroll.position.maxScrollExtent,
+      ),
+    );
 
-    for (var round = 0; round < 4; round++) {
+    for (var round = 0; round < 8; round++) {
       await WidgetsBinding.instance.endOfFrame;
       if (!mounted || !_scroll.hasClients) return;
+      final pos = _scroll.position;
       final box = _rowKeys[_rows[index].key]?.currentContext?.findRenderObject();
-      if (box is! RenderBox || !box.attached) continue;
-      // getOffsetToReveal 用的就是 Viewport 自己的几何（含 reverse / center
-      // 锚定），比自己拿 RenderBox 相减稳。对齐到视口上沿。
-      final offset = RenderAbstractViewport.of(box).getOffsetToReveal(box, 0.0);
-      final target = offset.offset.clamp(0.0, _scroll.position.maxScrollExtent);
-      if ((_scroll.position.pixels - target).abs() < 1) return;
-      _scroll.jumpTo(target);
+      if (box is RenderBox && box.attached) {
+        // getOffsetToReveal 用的就是 Viewport 自己的几何（含 reverse / center
+        // 锚定），比自己拿 RenderBox 相减稳。对齐到视口上沿。
+        final want = RenderAbstractViewport.of(box)
+            .getOffsetToReveal(box, 0.0)
+            .offset
+            .clamp(pos.minScrollExtent, pos.maxScrollExtent);
+        if ((pos.pixels - want).abs() < 1) return;
+        pos.jumpTo(want);
+        continue;
+      }
+      // 目标行这一帧还没构建：拿最近的已构建行 + 平均行高外推一段。
+      final nearest = _nearestBuiltIndex(index);
+      if (nearest == null || nearest == index) return;
+      final nearBox =
+          _rowKeys[_rows[nearest].key]?.currentContext?.findRenderObject();
+      if (nearBox is! RenderBox || !nearBox.attached) return;
+      final nearOffset = RenderAbstractViewport.of(nearBox)
+          .getOffsetToReveal(nearBox, 0.0)
+          .offset;
+      final step = nearOffset + (index - nearest) * _averageRowExtent();
+      pos.jumpTo(step.clamp(pos.minScrollExtent, pos.maxScrollExtent));
     }
+  }
+
+  /// 按行号在两极之间线性插值：0 → 最旧（`minScrollExtent`，负方向），
+  /// 末行 → 最新（`maxScrollExtent`）。只是估值，用来把目标行滚进构建范围。
+  double _estimateOffsetFor(int index) => estimateRowOffset(
+    index: index,
+    rowCount: _rows.length,
+    minExtent: _scroll.position.minScrollExtent,
+    maxExtent: _scroll.position.maxScrollExtent,
+  );
+
+  /// 离 [index] 最近、且这一帧挂在树上的行下标。
+  ///
+  /// `_rowKeys` 里可能留着已被回收的 key（缓存不随 element 消失而清），
+  /// 所以必须看 `currentContext` 是否非空。
+  int? _nearestBuiltIndex(int index) {
+    int? best;
+    var bestGap = 1 << 30;
+    for (final entry in _rowKeys.entries) {
+      if (entry.value.currentContext == null) continue;
+      final i = _index[entry.key];
+      if (i == null) continue;
+      final gap = (i - index).abs();
+      if (gap < bestGap) {
+        bestGap = gap;
+        best = i;
+      }
+    }
+    return best;
+  }
+
+  /// 平均行高（整段可滚区域 / 行数），只当外推步长用。
+  double _averageRowExtent() {
+    if (_rows.isEmpty) return 0;
+    final pos = _scroll.position;
+    final total = pos.maxScrollExtent - pos.minScrollExtent;
+    if (total <= 0) return 0;
+    return total / _rows.length;
   }
 
   bool _onScrollNotification(ScrollNotification n) {
@@ -522,9 +584,10 @@ class _ChatListState extends State<ChatList> {
                 ),
               ),
             ),
-            // 右侧边条：点一下弹「正文目录」（2026-12-01 用户要求：按轮次
-            // 列出、点一条直接跳过去）。只收 onTap，且 translucency 让指针
-            // 同时落到下层——拖动照旧落到下面的滚动视图。
+            // 右侧把手：点一下弹「正文目录」（按轮次列出、点一条跳过去）。
+            // 2026-12-02 用户反馈「右侧完全没有提示」——原来只有一条透明的
+            // 命中区，等于没有入口；现在挂一颗看得见的小胶囊，命中区覆盖
+            // 整条右缘（translucent 让拖动照旧落到下层滚动视图）。
             if (entries.length > 1)
               Positioned(
                 right: 0,
@@ -534,7 +597,10 @@ class _ChatListState extends State<ChatList> {
                 child: GestureDetector(
                   behavior: HitTestBehavior.translucent,
                   onTap: _openDirectory,
-                  child: const SizedBox.expand(),
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: ChatDirectoryHandle(colors: colors),
+                  ),
                 ),
               ),
             // 跳转最新 FAB：!atBottom && !scrolling 时渐显，点击只滚到底。

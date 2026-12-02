@@ -154,6 +154,7 @@ App 实测墨迹高（density 3.0）：H1 71px、H2 61px、H3 57px、正文 45px
 | 搜索占位文字 | 墨 x156..451、墨高 13dp（14sp） | `DsTypography.small` + `drawerGroupLabel` |
 | 分组标题 | 「昨天」墨 y310..344、x64..136；右侧 tune 图标右距 22.7dp | `drawerGroupPadH = 21`、`drawerGroupPadV = 15`、`Icons.tune size: 16` |
 | 会话条目 | 墨 y415..448（顶 138.3dp）、x65..、纯文字无 card | `drawerItemPadH = 20`、`drawerItemPadV = 12`、`DsTypography.base` + 行高 `drawerLineHeight = 24` |
+| 分组折叠（2026-12-02 反馈：一个项目会话太多，要翻很久才看到下一个项目） | 每个分组默认只露前 3 条，其余折叠；折叠态末尾一行「展开其余 N 条」，展开后同一位置变「收起」；搜索中全摊开（组内按 `updatedAt` 倒序，当前会话本就在前三条内，不再为它单独展开）；置顶分组与已归档组共用同一规则 | `drawerGroupCollapsedRows = 3`，按钮文案 `DsTypography.small` 染 `labelTertiary`，左右距沿用 `drawerItemPadH`、上下用 `drawerItemSubtitleGap`/`drawerItemPadV` |
 | 会话行尾状态（2026-12-01） | 进行中 = 会转的环（270° 弧，直径 11dp、线宽 1.5dp）；已结束但未读 = 7dp 实心圆点；待回答/待审批 = 橙色小字，优先于前两者 | `drawerRunningRing = 11`、`drawerRunningRingStroke = 1.5`、`drawerStatusDot = 7`，颜色取 `DsColors.brand`；系统关掉动画时环停在第一帧（不转，但与圆点形状可区分） |
 | 工作区小节标题（2026-11-16 反馈：时间优先分组） | 桶内同工作区聚簇、首个会话上方显示工作区名（「未分组」兜底），左距复用条目左距 | `drawerSectionPadTop = 8`、`drawerSectionPadBottom = 2` + `DsTypography.caption` 染 `drawerGroupLabel`（安卓用 12sp caption，鸿蒙 11 号，PORT-MAP 记差异） |
 | 「更早」折叠组标题（2026-11-16 反馈：超 2 天收缩） | 标题右侧「N 条 · 展开/收起」，整行可点切换；搜索时该组自动展开 | `DsTypography.caption` 染 `DsColors.labelTertiary`，padding 沿用 `drawerGroupPadH/PadV/Gap` |
@@ -812,15 +813,18 @@ dsh-Go 的「拍照」（本仓原生通道无相机 Intent）、「生成」「
 | 项 | token | 值 | 说明 |
 |---|---|---|---|
 | 目录入口边条宽 | `DsSpacing.chatDirectoryStripWidth` | 20 | 只覆盖最右一条窄带；落在正文列右侧留白上 |
+| 目录把手（2026-12-02 反馈：右侧没有提示，不知道有这个功能） | `DsSpacing.chatDirectoryHandleHeight` | 44 | 贴右缘一颗窄胶囊（宽=边条宽 20、高 44），底色 `bgOverlay` + `borderL1` 描边，左角圆、图标 `Icons.format_list_bulleted` 染 `labelTertiary` |
 | 目录轮次序号列宽 | `DsSpacing.chatDirectoryTurnWidth` | 20 | 两位数字 + 一点呼吸 |
 | 目录面板高度 | `MediaQuery.sizeOf(context).height * 0.62` | 62% | 够看七八轮，又不把正文全盖住 |
 
 行为四条：
 
-- **点右沿开目录**：边条 `HitTestBehavior.translucent` 且只收 `onTap`，拖动照旧落到下层滚动视图；
-  至少两轮才出现（一轮没有「跳」的意义）。目录只列用户提问，助手正文与过程行跟着轮走、不单列。
+- **点右缘开目录**：整条右缘 20dp 是透明命中区（`HitTestBehavior.translucent`、只收 `onTap`，拖动照旧落到下层滚动视图），
+  正中挂一颗看得见的把手（2026-12-02 之前只有透明命中区，用户完全不知道有这功能）。至少两轮才出现
+  （一轮没有「跳」的意义）。目录只列用户提问，助手正文与过程行跟着轮走、不单列。
 - **跳转靠「估 + 量」**：行是懒构建的，看不见的行量不到位置。先按行数比例估一个偏移把目标
-  滚进构建范围，再用 `RenderAbstractViewport.getOffsetToReveal` 量出的真实位置修正，每轮等一帧、最多四轮。
+  滚进构建范围，再用 `RenderAbstractViewport.getOffsetToReveal` 量出的真实位置修正，每轮等一帧、最多八轮；
+  目标还没进构建范围时，按「最近一条已构建行」的位置 + 平均行高往目标方向推一步，避免空转。
 - **跳转不被拽回**：跳之前把 `_wantsBottom` 置 false，生成中的新内容不会把视口拉回底部。
 - **与选区/FAB 共存**：边条只覆盖右沿 20dp，长按选字不受影响；右下角「回到最新」FAB 仍是一键回底。
 

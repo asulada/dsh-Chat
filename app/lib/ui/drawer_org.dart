@@ -96,7 +96,12 @@ Set<String> toggledSelection(Set<String> selected, String sessionId) {
 ///
 /// 状态（筛选/范围/未读/多选）由 SessionsDrawerState 持有，这里只读快照、
 /// 把动作回传；这样单测可以绕开整棵树，直接测上面的纯函数。
-class DrawerOrgBody extends StatelessWidget {
+///
+/// 2026-12-02：分组默认只露前 [DsSpacing.drawerGroupCollapsedRows] 条，
+/// 其余折进「展开其余 N 条」——用户反馈一个项目的会话太多，要把抽屉翻
+/// 很久才看得见下一个项目。搜索时全摊开（否则搜到了也看不见），其余
+/// 一律按折叠算——组内按 updatedAt 倒序，刚聊过的那条本来就在前三条里。
+class DrawerOrgBody extends StatefulWidget {
   const DrawerOrgBody({
     super.key,
     required this.state,
@@ -132,6 +137,32 @@ class DrawerOrgBody extends StatelessWidget {
   final ValueChanged<DshSession> onLongPress;
   final ValueChanged<String> onToggleSelected;
 
+  @override
+  State<DrawerOrgBody> createState() => _DrawerOrgBodyState();
+}
+
+/// 折叠口径（纯函数，便于单测）：条数超过 [limit] 才需要收起。
+bool groupNeedsCollapse(int rows, {required int limit}) => rows > limit;
+
+/// 组内实际露出的条数：摊开时全给，收起时只给前 [limit] 条。
+int visibleGroupRows(int rows, {required bool expanded, required int limit}) {
+  if (expanded || rows <= limit) return rows;
+  return limit;
+}
+
+class _DrawerOrgBodyState extends State<DrawerOrgBody> {
+  /// 用户手动展开/收起过的分组（分组 key → 是否摊开）。
+  ///
+  /// 只记手动那一次；默认口径按 [_groupExpanded] 现算，这样搜索、切会话之后
+  /// 不用清理状态。
+  final Map<String, bool> _openOverride = {};
+
+  /// 已归档区的折叠键（归档区不是 SessionGroup，借用同一个映射）。
+  static const String _archivedKey = '::archived';
+
+  ChatState get state => widget.state;
+  DsColors get colors => widget.colors;
+
   Set<String> get _pendingIds => {
     ...state.hitlState.pendingQuestionSessionIds,
     ...state.hitlState.pendingApprovalSessionIds,
@@ -140,32 +171,41 @@ class DrawerOrgBody extends StatelessWidget {
   bool _visible(DshSession s) {
     // 置顶行由顶部「置顶」分组单独渲染，根分组里不再重复。
     if (state.pinnedSessionIds.contains(s.id)) return false;
-    if (query.isNotEmpty && !s.displayTitle.toLowerCase().contains(query)) {
+    if (widget.query.isNotEmpty &&
+        !s.displayTitle.toLowerCase().contains(widget.query)) {
       return false;
     }
     return drawerSessionVisible(
       s,
-      filter: filter,
+      filter: widget.filter,
       pendingIds: _pendingIds,
       unreadIds: state.unreadSessionIds,
-      scope: scope,
+      scope: widget.scope,
       rootLabels: state.rootLabels,
     );
   }
 
   bool _pinnedVisible(DshSession s) {
-    if (query.isNotEmpty && !s.displayTitle.toLowerCase().contains(query)) {
+    if (widget.query.isNotEmpty &&
+        !s.displayTitle.toLowerCase().contains(widget.query)) {
       return false;
     }
     return drawerSessionVisible(
       s,
-      filter: filter,
+      filter: widget.filter,
       pendingIds: _pendingIds,
       unreadIds: state.unreadSessionIds,
-      scope: scope,
+      scope: widget.scope,
       rootLabels: state.rootLabels,
     );
   }
+
+  /// 只在搜索时全摊开：组内按 updatedAt 倒序、刚聊过的那条就在前三条里，
+  /// 不需要为「当前会话」额外展开（2026-12-02 用户质疑后删掉，那会让整组占屏）。
+  bool get _searching => widget.query.isNotEmpty;
+
+  bool _expandedFor(String key, {required bool fallback}) =>
+      _openOverride[key] ?? fallback;
 
   @override
   Widget build(BuildContext context) {
@@ -173,12 +213,12 @@ class DrawerOrgBody extends StatelessWidget {
       state.sessions,
       state.pinnedSessionIds,
     ).where(_pinnedVisible).toList();
-    final visibleArchived = showArchived
+    final visibleArchived = widget.showArchived
         ? filterArchivedSessions(
-            archived,
-            query: query,
-            scope: scope,
-            filter: filter,
+            widget.archived,
+            query: widget.query,
+            scope: widget.scope,
+            filter: widget.filter,
             pendingIds: _pendingIds,
             unreadIds: state.unreadSessionIds,
             rootLabels: state.rootLabels,
@@ -189,7 +229,7 @@ class DrawerOrgBody extends StatelessWidget {
       children: [
         // 正文命中（内容搜索）排在根分组之前：用户敲的是正文里的词时，
         // 最想要的往往是「跳到那个会话」，而不是先看标题过滤结果。
-        ...leading,
+        ...widget.leading,
         if (pinned.isNotEmpty) ...[
           DrawerOrgHeader(
             label: '置顶',
@@ -199,24 +239,75 @@ class DrawerOrgBody extends StatelessWidget {
           ),
           for (final s in pinned) _row(s, selectable: true),
         ],
-        for (final g in groups) ..._groupWidgets(g),
-        if (showArchived) ..._archivedWidgets(visibleArchived),
+        for (final g in widget.groups) ..._groupWidgets(g),
+        if (widget.showArchived) ..._archivedWidgets(visibleArchived),
       ],
     );
   }
 
-  /// 一个授权根分组：标题（根名，右侧条数）+ 过滤后的行。
+  /// 一个工作区分组：标题（组名，右侧条数）+ 过滤后的行（默认折叠）。
   /// 标题条数按过滤/置顶后的实际行数算（置顶行已经移到顶部，不重复计）。
   List<Widget> _groupWidgets(SessionGroup g) {
     final rows = g.rows.where((r) => _visible(r.session)).toList();
     if (rows.isEmpty) return const [];
+    final limit = DsSpacing.drawerGroupCollapsedRows;
+    final expanded = _expandedFor(g.key, fallback: _searching);
+    final shown = visibleGroupRows(rows.length, expanded: expanded, limit: limit);
     return [
       DrawerOrgHeader(label: g.label, count: rows.length, colors: colors),
-      for (final r in rows) _row(r.session, selectable: true),
+      for (final r in rows.take(shown)) _row(r.session, selectable: true),
+      if (groupNeedsCollapse(rows.length, limit: limit))
+        _expandToggle(
+          groupKey: g.key,
+          expanded: expanded,
+          hidden: rows.length - limit,
+        ),
     ];
   }
 
+  /// 「展开其余 N 条 / 收起」：分组折叠唯一的手动入口。
+  Widget _expandToggle({
+    required String groupKey,
+    required bool expanded,
+    required int hidden,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        DsSpacing.drawerItemPadH,
+        0,
+        DsSpacing.drawerItemPadH,
+        DsSpacing.drawerItemPadV,
+      ),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton(
+          style: TextButton.styleFrom(
+            minimumSize: Size.zero,
+            padding: const EdgeInsets.symmetric(
+              horizontal: DsSpacing.drawerSearchIconGap,
+              vertical: DsSpacing.drawerItemSubtitleGap,
+            ),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          onPressed: () =>
+              setState(() => _openOverride[groupKey] = !expanded),
+          child: Text(
+            expanded ? '收起' : '展开其余 $hidden 条',
+            style: DsTypography.small.copyWith(color: colors.labelTertiary),
+          ),
+        ),
+      ),
+    );
+  }
+
   List<Widget> _archivedWidgets(List<DshSession> visible) {
+    final limit = DsSpacing.drawerGroupCollapsedRows;
+    final expanded = _expandedFor(_archivedKey, fallback: false);
+    final shown = visibleGroupRows(
+      visible.length,
+      expanded: expanded,
+      limit: limit,
+    );
     return [
       DrawerOrgHeader(label: '已归档', count: visible.length, colors: colors),
       if (state.loadingArchived)
@@ -248,8 +339,15 @@ class DrawerOrgBody extends StatelessWidget {
             style: DsTypography.small.copyWith(color: colors.drawerGroupLabel),
           ),
         )
-      else
-        for (final s in visible) _row(s, selectable: false),
+      else ...[
+        for (final s in visible.take(shown)) _row(s, selectable: false),
+        if (groupNeedsCollapse(visible.length, limit: limit))
+          _expandToggle(
+            groupKey: _archivedKey,
+            expanded: expanded,
+            hidden: visible.length - limit,
+          ),
+      ],
     ];
   }
 
@@ -260,26 +358,27 @@ class DrawerOrgBody extends StatelessWidget {
     final badge = hitl.pendingQuestionSessionIds.contains(s.id)
         ? '待回答'
         : (hitl.pendingApprovalSessionIds.contains(s.id) ? '待审批' : null);
-    final selectingHere = selecting && selectable;
+    final selectingHere = widget.selecting && selectable;
     return SessionOrgRow(
       session: s,
       selected: s.id == state.sessionId,
       running: s.running,
       badge: badge,
       // 未读圆点优先级最低：有角标或正在运行时行尾已经被占用，不再叠一个点。
-      unread:
-          badge == null && !s.running && state.unreadSessionIds.contains(s.id),
+      unread: badge == null &&
+          !s.running &&
+          state.unreadSessionIds.contains(s.id),
       colors: colors,
       selecting: selectingHere,
-      checked: selectingHere && selected.contains(s.id),
+      checked: selectingHere && widget.selected.contains(s.id),
       onTap: () {
         if (selectingHere) {
-          onToggleSelected(s.id);
+          widget.onToggleSelected(s.id);
           return;
         }
-        onOpen(s);
+        widget.onOpen(s);
       },
-      onLongPress: selecting ? null : () => onLongPress(s),
+      onLongPress: widget.selecting ? null : () => widget.onLongPress(s),
     );
   }
 }

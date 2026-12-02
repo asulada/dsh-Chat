@@ -274,6 +274,10 @@ class DsSpacing {
   /// 会话条目上下内边距（行高约 96px ≈ 32dp）。
   static const drawerItemPadV = 12.0;
 
+  /// 单个分组默认露出的会话条数（2026-12-02 用户反馈：一个项目的会话
+  /// 太多时，要把抽屉翻很久才能看到下一个项目）。
+  static const drawerGroupCollapsedRows = 3;
+
   /// 抽屉内文字行高（官方会话条目墨高 33px，行高约 24dp）。
   static const drawerLineHeight = 24.0;
 
@@ -367,6 +371,11 @@ class DsSpacing {
 
   /// 目录行里轮次序号的列宽（两位数字还留一点呼吸）。
   static const chatDirectoryTurnWidth = 20.0;
+
+  /// 右侧目录把手（看得见的那颗窄胶囊）的高度。
+  /// 2026-12-02 用户反馈「右侧没有提示，完全不知道有这个功能」：
+  /// 原来只有一条透明的命中区，必须给个看得见的入口。
+  static const chatDirectoryHandleHeight = 44.0;
 
   /// FAB 内箭头图标尺寸。
   static const fabIconSize = 20.0;
