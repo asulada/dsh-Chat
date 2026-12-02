@@ -206,16 +206,31 @@ class _ChatListState extends State<ChatList> {
   }
 
   /// 点右侧边条：弹目录，选中后滚到那一行。
+  /// 打开正文目录，点某条就跳过去。
+  ///
+  /// 目录只列**已经加载出来的**提问；点顶部「加载更早的消息」就翻一页、再把
+  /// 面板重开一次（行序列变了，条目自然多出来）。最多翻五轮，别让用户在某条
+  /// 永远够不到的目标上无限翻。
   Future<void> _openDirectory() async {
-    final entries = _directoryEntries();
-    if (entries.isEmpty) return;
-    final picked = await showChatDirectory(
-      context,
-      colors: widget.colors,
-      entries: entries,
-    );
-    if (picked == null || !mounted) return;
-    await _jumpToRow(picked);
+    for (var round = 0; round < 5; round++) {
+      final entries = _directoryEntries();
+      if (entries.isEmpty) return;
+      final picked = await showChatDirectory(
+        context,
+        colors: widget.colors,
+        entries: entries,
+        hasOlder: widget.state.historyHasMore,
+      );
+      if (picked == null || !mounted) return;
+      if (picked == chatDirectoryLoadOlder) {
+        await widget.state.loadOlder();
+        if (!mounted) return;
+        await WidgetsBinding.instance.endOfFrame;
+        continue;
+      }
+      await _jumpToRow(picked);
+      return;
+    }
   }
 
   /// 滚到第 [index] 行，把它的上沿对到正文区上沿。

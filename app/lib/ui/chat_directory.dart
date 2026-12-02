@@ -12,6 +12,9 @@ import '../design/tokens.dart';
 import 'chat_rows.dart';
 import 'window_class.dart';
 
+/// 目录里「加载更早的消息」那一条的返回值：面板关掉、由调用方去翻页再重开。
+const String chatDirectoryLoadOlder = '::load-older';
+
 /// 目录里的一条：一轮提问在行序列里的位置。
 class ChatDirectoryEntry {
   const ChatDirectoryEntry({
@@ -87,13 +90,15 @@ Future<String?> showChatDirectory(
   BuildContext context, {
   required DsColors colors,
   required List<ChatDirectoryEntry> entries,
+  bool hasOlder = false,
 }) {
   return showModalBottomSheet<String>(
     context: context,
     constraints: modalSheetConstraints(context),
     backgroundColor: colors.bgLayer1,
     isScrollControlled: true,
-    builder: (_) => ChatDirectorySheet(colors: colors, entries: entries),
+    builder: (_) =>
+        ChatDirectorySheet(colors: colors, entries: entries, hasOlder: hasOlder),
   );
 }
 
@@ -103,10 +108,14 @@ class ChatDirectorySheet extends StatelessWidget {
     super.key,
     required this.colors,
     required this.entries,
+    this.hasOlder = false,
   });
 
   final DsColors colors;
   final List<ChatDirectoryEntry> entries;
+
+  /// 服务端还有更早的历史：列表顶部多一条「加载更早的消息」。
+  final bool hasOlder;
 
   @override
   Widget build(BuildContext context) {
@@ -152,14 +161,20 @@ class ChatDirectorySheet extends StatelessWidget {
                   DsSpacing.screenPad,
                   DsSpacing.screenPad,
                 ),
-                itemCount: entries.length,
+                itemCount: entries.length + (hasOlder ? 1 : 0),
                 separatorBuilder: (_, _) =>
                     const SizedBox(height: DsSpacing.composerKeyGap),
-                itemBuilder: (context, i) => _DirectoryTile(
-                  entry: entries[i],
-                  colors: c,
-                  onTap: () => Navigator.of(context).pop(entries[i].rowKey),
-                ),
+                itemBuilder: (context, i) {
+                  if (hasOlder && i == 0) {
+                    return _DirectoryLoadOlder(colors: c);
+                  }
+                  final entry = entries[hasOlder ? i - 1 : i];
+                  return _DirectoryTile(
+                    entry: entry,
+                    colors: c,
+                    onTap: () => Navigator.of(context).pop(entry.rowKey),
+                  );
+                },
               ),
             ),
           ],
@@ -233,6 +248,46 @@ class _DirectoryTile extends StatelessWidget {
                       ),
                   ],
                 ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 目录顶部那条「加载更早的消息」：点它关掉面板、去翻一页，再重开目录。
+///
+/// 目录只列已经加载出来的提问（它由行序列现算），更早的历史还在服务端时，
+/// 面板里得留一个出口，否则等于在说「你就这些了」。
+class _DirectoryLoadOlder extends StatelessWidget {
+  const _DirectoryLoadOlder({required this.colors});
+
+  final DsColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = colors;
+    return Material(
+      color: c.bgOverlay,
+      borderRadius: BorderRadius.circular(DsSpacing.codeBlockRadius),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => Navigator.of(context).pop(chatDirectoryLoadOlder),
+        child: Padding(
+          padding: const EdgeInsets.all(DsSpacing.composerKeyGap),
+          child: Row(
+            children: [
+              Icon(
+                Icons.history,
+                size: DsSpacing.chipIconSize,
+                color: c.labelTertiary,
+              ),
+              const SizedBox(width: DsSpacing.composerKeyGap),
+              Text(
+                '加载更早的消息',
+                style: DsTypography.small.copyWith(color: c.labelTertiary),
               ),
             ],
           ),
