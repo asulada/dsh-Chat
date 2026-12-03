@@ -1,0 +1,360 @@
+/// 运行时能力位门控（bridge 缺口清单 §2）。
+///
+/// 客户端早就在发这些帧，但过去只看「发完有没有报错」，不看 hello 的能力位：
+/// 老桥上入口照样显示，点了才 404 或被一直等应答（静默挂起）。本文件把
+/// 「位 → 中文功能名 → 门控的 UI 入口」登记成 [kCapabilityFeatures]，
+/// 并提供 [CapabilityGate] 的位 + 帧双检。
+///
+/// 用法：入口渲染前 `if (CapabilityGate.enabled(gw, bit)) ...` 直接隐藏；
+/// 无法提前隐藏的动作（深链、本地命令、推送回调）用 [CapabilityGate.require] 兜底。
+library;
+
+import 'capabilities.dart';
+import 'gateway.dart';
+
+/// 一条能力位的门控元数据。
+class CapabilityFeature {
+  const CapabilityFeature({
+    required this.bit,
+    required this.feature,
+    required this.entry,
+    this.frame,
+  });
+
+  /// 桥能力位原文（`<能力>-v<主版本>`，权威来源 bridge `src/host/capabilities.ts`）。
+  final String bit;
+
+  /// 面向用户的中文短名（错误文案与诊断行用）。
+  final String feature;
+
+  /// 这条位门控的 UI 入口（中文描述，review 时对照检查）。
+  final String entry;
+
+  /// 与该能力 1:1 对应的客户端帧；事件型 / REST 型能力为 null。
+  ///
+  /// 多帧能力只登记主帧（session-list 登记 `sessions`），同一位下的其余帧
+  /// 与主帧同生共死，逐个再查只会把表变复杂。
+  final String? frame;
+}
+
+/// 22 个能力位的门控元数据。
+///
+/// 每条都写明「不门控的后果」，便于 review 判断该不该隐藏入口。
+class CapabilityFeatures {
+  const CapabilityFeatures._();
+
+  /// 会话列表（session-list-v1 → `sessions`）。
+  ///
+  /// 不门控的后果：老桥没有 sessions 帧时抽屉一直空白，只报「加载会话失败」。
+  /// 这是核心路径、没有替代数据源，所以列表入口不隐藏，只用于诊断行。
+  static const CapabilityFeature sessionList = CapabilityFeature(
+    bit: DsCapabilities.sessionList,
+    feature: '会话列表',
+    entry: '会话抽屉列表 / 会话切换',
+    frame: 'sessions',
+  );
+
+  /// 会话重命名（session-rename-v1 → `session-rename`）。
+  ///
+  /// 不门控的后果：长按菜单「重命名」还在，改完标题提交 404，列表不变。
+  static const CapabilityFeature sessionRename = CapabilityFeature(
+    bit: DsCapabilities.sessionRename,
+    feature: '会话重命名',
+    entry: '会话长按菜单「重命名」',
+    frame: 'session-rename',
+  );
+
+  /// 会话分叉（session-fork-v1 → `fork`）。
+  ///
+  /// 不门控的后果：菜单「分叉到新会话」点了 404，或分叉返回空会话号后跳进空页。
+  static const CapabilityFeature sessionFork = CapabilityFeature(
+    bit: DsCapabilities.sessionFork,
+    feature: '会话分叉',
+    entry: '会话长按菜单「分叉到新会话」',
+    frame: 'fork',
+  );
+
+  /// 会话归档（session-archive-v1 → `session-archive`）。
+  ///
+  /// 不门控的后果：单条归档与「多选」批量归档都还在，点完会话仍留在列表、
+  /// 只弹「归档失败」。
+  static const CapabilityFeature sessionArchive = CapabilityFeature(
+    bit: DsCapabilities.sessionArchive,
+    feature: '会话归档',
+    entry: '长按菜单「归档会话」+ 抽屉「多选」批量归档',
+    frame: 'session-archive',
+  );
+
+  /// 归档列表（session-archive-list-v1 → `sessions` archived 分支）。
+  ///
+  /// 不门控的后果：抽屉「显示已归档」开关可拨，拨开拉不到归档，只留一行错误。
+  static const CapabilityFeature sessionArchiveList = CapabilityFeature(
+    bit: DsCapabilities.sessionArchiveList,
+    feature: '归档列表',
+    entry: '抽屉「显示已归档」开关',
+    frame: 'sessions',
+  );
+
+  /// 停止生成（turn-cancel-v1 → `session-cancel`）。
+  ///
+  /// 不门控的后果：运行中发送键变「停止」但点了没应答，界面卡在生成中
+  /// （老桥根本不会自己收尾）。
+  static const CapabilityFeature turnCancel = CapabilityFeature(
+    bit: DsCapabilities.turnCancel,
+    feature: '停止生成',
+    entry: '输入条运行中的「停止」键',
+    frame: 'session-cancel',
+  );
+
+  /// 斜杠命令（commands-v1 → `commands` / `command-execute`）。
+  ///
+  /// 不门控的后果：斜杠菜单仍列宿主命令，选中后执行帧 404，或干脆整行当消息发出去。
+  static const CapabilityFeature commands = CapabilityFeature(
+    bit: DsCapabilities.commands,
+    feature: '斜杠命令',
+    entry: '斜杠菜单里的宿主命令',
+    frame: 'commands',
+  );
+
+  /// 工作区清单（workspace-list-v1 → `workspaces`）。
+  ///
+  /// 不门控的后果：每次开抽屉后台都打一条拉取失败，置顶集合只能靠本地缓存。
+  /// 没有单独的 UI 入口，只有抽屉初始化时的内部刷新（已静默降级）。
+  static const CapabilityFeature workspaceList = CapabilityFeature(
+    bit: DsCapabilities.workspaceList,
+    feature: '工作区清单',
+    entry: '抽屉置顶集合刷新（内部）',
+    frame: 'workspaces',
+  );
+
+  /// 模型目录（model-catalog-v1 → `models` / `default-model` / `select-model`）。
+  ///
+  /// 不门控的后果：「调整模型」与模型 chip 还在，打开面板弹「模型清单获取失败」。
+  static const CapabilityFeature modelCatalog = CapabilityFeature(
+    bit: DsCapabilities.modelCatalog,
+    feature: '模型目录',
+    entry: '顶栏「调整模型」+ 输入条模型 chip',
+    frame: 'models',
+  );
+
+  /// 工具审批（approvals-v1 → `approval-response`）。
+  ///
+  /// 不门控的后果：审批卡还会渲染，允许/拒绝发送 404；老桥连审批事件都不推，
+  /// 正常路径本来就不会出现卡片。
+  static const CapabilityFeature approvals = CapabilityFeature(
+    bit: DsCapabilities.approvals,
+    feature: '工具审批',
+    entry: '消息列表上方的审批卡',
+    frame: 'approval-response',
+  );
+
+  /// 用户提问（questions-v1 → `question-answer` / `question-cancel`）。
+  ///
+  /// 不门控的后果：提问卡挂在上方，选项点了提交 404，用户被卡住无法继续。
+  static const CapabilityFeature questions = CapabilityFeature(
+    bit: DsCapabilities.questions,
+    feature: '提问卡',
+    entry: '消息列表上方的提问卡',
+    frame: 'question-answer',
+  );
+
+  /// 后台任务列表（job-list-v1 → `job-list`）。
+  ///
+  /// 不门控的后果：活动条的任务胶囊可点，任务面板一直停在「加载失败」。
+  static const CapabilityFeature jobList = CapabilityFeature(
+    bit: DsCapabilities.jobList,
+    feature: '后台任务列表',
+    entry: '活动条任务胶囊 → 任务面板',
+    frame: 'job-list',
+  );
+
+  /// 任务输出（job-output-v1 → `job-output`）。
+  ///
+  /// 不门控的后果：任务条目可点进详情，输出区只显示一条 404 错误。
+  static const CapabilityFeature jobOutput = CapabilityFeature(
+    bit: DsCapabilities.jobOutput,
+    feature: '任务输出',
+    entry: '任务面板条目详情（输出）',
+    frame: 'job-output',
+  );
+
+  /// 停止后台任务（job-kill-v1 → `job-kill`）。
+  ///
+  /// 不门控的后果：「停止」确认后 404，任务继续跑，用户以为已经停了。
+  static const CapabilityFeature jobKill = CapabilityFeature(
+    bit: DsCapabilities.jobKill,
+    feature: '停止后台任务',
+    entry: '任务面板「停止」按钮',
+    frame: 'job-kill',
+  );
+
+  /// 附件分片上传（attachment-chunked-upload-v1 → `file-upload-open` 等三帧）。
+  ///
+  /// 不门控的后果：目前客户端没有调用点（图片走内联 base64 + REST 大消息兜底），
+  /// 一旦启用分片通道，老桥上会在 open 帧 404。
+  static const CapabilityFeature attachmentChunkedUpload = CapabilityFeature(
+    bit: DsCapabilities.attachmentChunkedUpload,
+    feature: '分片上传附件',
+    entry: '（预留）附件分片上传通道',
+    frame: 'file-upload-open',
+  );
+
+  /// 语音转写（speech-transcription-v1 → `speech-transcribe`）。
+  ///
+  /// 不门控的后果：输入条麦克风仍会探测/显示，录完转写 404，用户白录一段。
+  static const CapabilityFeature speechTranscription = CapabilityFeature(
+    bit: DsCapabilities.speechTranscription,
+    feature: '语音转写',
+    entry: '输入条左侧麦克风',
+    frame: 'speech-transcribe',
+  );
+
+  /// 内核端点目录（kernel-endpoint-catalog-v1 → `kernel-call` 取目录）。
+  ///
+  /// 不门控的后果：技能命令与会话内容搜索拿不到端点，只能退回本地过滤/无技能。
+  /// 这两处已有「探测不到就整段不出现」的降级，没有单独入口。
+  static const CapabilityFeature kernelEndpointCatalog = CapabilityFeature(
+    bit: DsCapabilities.kernelEndpointCatalog,
+    feature: '内核端点目录',
+    entry: '技能命令 / 会话内容搜索（按目录探测）',
+    frame: 'kernel-call',
+  );
+
+  /// 目标读取（mobile-goal-read-v1 → `goal`）。
+  ///
+  /// 不门控的后果：goal 帧 404，输入条上方的目标条拉不到数据却占着位置
+  /// （或停在旧目标上）。
+  static const CapabilityFeature mobileGoalRead = CapabilityFeature(
+    bit: DsCapabilities.mobileGoalRead,
+    feature: '目标读取',
+    entry: '输入条上方目标停靠条',
+    frame: 'goal',
+  );
+
+  /// 历史消息（history-v1 → `history`）。
+  ///
+  /// 不门控的后果：「加载更早消息」按钮可点，翻页 404；首屏历史同样依赖
+  /// history 帧，老桥上聊天内容根本加载不出来（核心路径，无替代）。
+  static const CapabilityFeature history = CapabilityFeature(
+    bit: DsCapabilities.history,
+    feature: '历史消息',
+    entry: '「加载更早消息」翻页入口',
+    frame: 'history',
+  );
+
+  /// 设备配对（device-pairing-v1，REST 配对流程，无客户端帧）。
+  ///
+  /// 不门控的后果：老桥配对接口 404。配对发生在 hello 之前、拿不到能力位，
+  /// 且桥侧恒声明这一位，所以只登记不门控（见报告）。
+  static const CapabilityFeature devicePairing = CapabilityFeature(
+    bit: DsCapabilities.devicePairing,
+    feature: '设备配对',
+    entry: '连接页配对码流程（REST，握手前）',
+  );
+
+  /// 交互补推（interaction-replay-v1，事件侧 replay 标记，无客户端帧）。
+  ///
+  /// 不门控的后果：老桥不补推挂起提问/审批，重连后卡片会丢；客户端按
+  /// callId 去重是透明的，没有独立入口可隐藏。
+  static const CapabilityFeature interactionReplay = CapabilityFeature(
+    bit: DsCapabilities.interactionReplay,
+    feature: '交互补推',
+    entry: 'HITL 卡片的重连补推（内部）',
+  );
+
+  /// 回合失败提示（turn-failure-v1，`chat.turn.failed` 事件，无客户端帧）。
+  ///
+  /// 不门控的后果：老桥没有该事件，失败轮只能靠 turn.end 收尾，界面可能
+  /// 把失败当正常结束；事件不来时没有入口可隐藏，只能不做提示。
+  static const CapabilityFeature turnFailure = CapabilityFeature(
+    bit: DsCapabilities.turnFailure,
+    feature: '回合失败提示',
+    entry: '轮失败错误行（chat.turn.failed 事件）',
+  );
+}
+
+/// 缺口清单 §2 的 22 个能力位（顺序与 [kFrameAlreadyUsedCapabilities] 一致）。
+///
+/// 表里每一位恰好出现一次；新增位先改 bridge `capabilities.ts` 与
+/// `capabilities.dart`，再往这里加一条。
+const List<CapabilityFeature> kCapabilityFeatures = <CapabilityFeature>[
+  CapabilityFeatures.sessionList,
+  CapabilityFeatures.sessionRename,
+  CapabilityFeatures.sessionFork,
+  CapabilityFeatures.sessionArchive,
+  CapabilityFeatures.sessionArchiveList,
+  CapabilityFeatures.turnCancel,
+  CapabilityFeatures.commands,
+  CapabilityFeatures.workspaceList,
+  CapabilityFeatures.modelCatalog,
+  CapabilityFeatures.approvals,
+  CapabilityFeatures.questions,
+  CapabilityFeatures.jobList,
+  CapabilityFeatures.jobOutput,
+  CapabilityFeatures.jobKill,
+  CapabilityFeatures.attachmentChunkedUpload,
+  CapabilityFeatures.speechTranscription,
+  CapabilityFeatures.kernelEndpointCatalog,
+  CapabilityFeatures.mobileGoalRead,
+  CapabilityFeatures.history,
+  CapabilityFeatures.devicePairing,
+  CapabilityFeatures.interactionReplay,
+  CapabilityFeatures.turnFailure,
+];
+
+/// 能力位门控入口（薄封装，UI 只依赖这几个静态方法）。
+class CapabilityGate {
+  const CapabilityGate._();
+
+  /// 查表：未知位返回 null（按「只查能力位」处理，见 [enabled]）。
+  static CapabilityFeature? featureOf(String bit) {
+    for (final feature in kCapabilityFeatures) {
+      if (feature.bit == bit) return feature;
+    }
+    return null;
+  }
+
+  /// 位 + 帧双检：能力位是「协议承诺」，帧表是「这条连接实际收哪些帧」。
+  ///
+  /// 为什么两个都查：能力位与传输解耦（同一个能力可能只有 REST 侧登记过），
+  /// 桥也可能因运行时开关撤掉位（jobs / speech / kernel 目录关了就不声明）。
+  /// 老桥不认 `hello.frames` → 空表，帧检查一律判否：宁可少给入口，也不发
+  /// 一条可能一直等应答的帧。表里没有的位（未登记）只查能力位。
+  static bool enabled(GatewayClient gw, String bit) {
+    if (!gw.capabilities.contains(bit)) return false;
+    final frame = featureOf(bit)?.frame;
+    if (frame == null) return true;
+    return gw.hasFrame(frame);
+  }
+
+  /// 支持就构造，否则返回 null（给「一个可选入口/值」用，不抛错）。
+  static T? when<T>(GatewayClient gw, String bit, T Function() build) =>
+      enabled(gw, bit) ? build() : null;
+
+  /// 动作级门控：不支持时抛 `NOT_SUPPORTED`，文案带功能中文名。
+  ///
+  /// 正常 UI 入口应在渲染前用 [enabled] 隐藏，不要靠这条兜底；这里只挡
+  /// 深链、本地命令、推送回调这类无法提前隐藏的调用。
+  static Future<T> require<T>(
+    GatewayClient gw,
+    String bit,
+    String feature,
+    Future<T> Function() run,
+  ) async {
+    if (!enabled(gw, bit)) {
+      throw RequestException(
+        'NOT_SUPPORTED',
+        '当前主机不支持$feature（需要更新主机）',
+      );
+    }
+    return run();
+  }
+
+  /// 本机缺哪些 §2 能力位（按 [kCapabilityFeatures] 顺序），供诊断/About 行 join。
+  ///
+  /// 与 [enabled] 同判据：位缺失或对应帧未声明都算「缺」。
+  static List<String> missing(GatewayClient gw) => <String>[
+    for (final feature in kCapabilityFeatures)
+      if (!enabled(gw, feature.bit)) feature.bit,
+  ];
+}

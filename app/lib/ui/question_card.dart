@@ -21,6 +21,8 @@ class HitlPanel extends StatelessWidget {
     required this.colors,
     required this.onAnswer,
     required this.onDecide,
+    this.approvalsEnabled = true,
+    this.questionsEnabled = true,
   });
 
   final HitlState state;
@@ -36,10 +38,22 @@ class HitlPanel extends StatelessWidget {
   /// 审批决定（chat_state.decideApproval）。
   final void Function(PendingApproval, bool allow) onDecide;
 
+  /// 审批卡是否展示（approvals-v1）。老桥不认 `approval-response`，
+  /// 展示了也只会点了没反应，故由调用方传 false 整段隐藏。
+  final bool approvalsEnabled;
+
+  /// 提问卡是否展示（questions-v1）。老桥不认 `question-answer`，
+  /// 展示出来只会把输入条切成「作答」却发不出去。
+  final bool questionsEnabled;
+
   @override
   Widget build(BuildContext context) {
-    final questions = state.sessionQuestions(sessionId);
-    final approvals = state.sessionApprovals(sessionId);
+    final questions = questionsEnabled
+        ? state.sessionQuestions(sessionId)
+        : const <PendingQuestion>[];
+    final approvals = approvalsEnabled
+        ? state.sessionApprovals(sessionId)
+        : const <PendingApproval>[];
     if (questions.isEmpty && approvals.isEmpty) return const SizedBox.shrink();
     // 限高 + 整面板滚动：题目/选项过多时提交按钮会被撑出屏幕外
     // （2026-11-15 用户反馈），故面板最大占屏高一半，超出可上下滑动。

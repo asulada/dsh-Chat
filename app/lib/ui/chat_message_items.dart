@@ -5,6 +5,8 @@ library;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../bridge/capabilities.dart';
+import '../bridge/capability_gate.dart';
 import '../bridge/gateway.dart';
 import '../bridge/models.dart';
 import '../design/app_settings.dart';
@@ -371,7 +373,12 @@ class MessageItem extends StatelessWidget {
                 onQuote: message.seq >= 0 ? state.quoteFrom : null,
                 onRegenerate: () => state.regenerateAt(index),
                 // 只有已落库的消息才有服务端 seq；流式消息 seq=-1 不给入口。
-                onFork: message.seq >= 0
+                // session-fork-v1 缺失时「从此消息分叉」也不给（fork 帧会 404）。
+                onFork: message.seq >= 0 &&
+                        CapabilityGate.enabled(
+                          state.gateway,
+                          DsCapabilities.sessionFork,
+                        )
                     ? () => state.forkAt(message.seq)
                     : null,
               ),

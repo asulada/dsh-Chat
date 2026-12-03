@@ -8,6 +8,8 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../bridge/capabilities.dart';
+import '../bridge/capability_gate.dart';
 import '../bridge/gateway.dart';
 import '../design/tokens.dart';
 import 'chat_setup.dart';
@@ -30,6 +32,12 @@ Widget buildChatComposer({
   bool showSchedule = false,
   VoidCallback? onOpenSchedule,
 }) {
+  // model-catalog-v1 缺失时模型 chip 整块不出现：点开只会弹「清单获取失败」，
+  // 不如不给入口（发送仍走默认模型）。
+  final modelSupported = CapabilityGate.enabled(
+    state.gateway,
+    DsCapabilities.modelCatalog,
+  );
   final composer = Composer(
     key: composerKey,
     colors: colors,
@@ -66,7 +74,7 @@ Widget buildChatComposer({
     // 斜杠面板的客户端功能（/new /model /export /features）。
     onAppCommand: onAppCommand,
     // 输入条上的模型 chip：显示服务端 models 帧的 current.model。
-    onPickModel: onPickModel,
+    onPickModel: modelSupported ? onPickModel : null,
     modelLabel: state.modelLabel,
     showSchedule: showSchedule,
     onOpenSchedule: onOpenSchedule,

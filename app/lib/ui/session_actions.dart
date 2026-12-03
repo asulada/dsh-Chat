@@ -3,6 +3,8 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../bridge/capabilities.dart';
+import '../bridge/capability_gate.dart';
 import '../bridge/gateway.dart';
 import '../bridge/models.dart';
 import '../design/tokens.dart';
@@ -51,38 +53,50 @@ Future<void> openSessionMenu(
             ),
             onTap: () => Navigator.of(sheet).pop('pin'),
           ),
-          ListTile(
-            leading: Icon(Icons.edit_outlined, color: c.labelPrimary),
-            title: Text(
-              '重命名',
-              style: DsTypography.base.copyWith(color: c.labelPrimary),
+          if (CapabilityGate.enabled(
+            state.gateway,
+            DsCapabilities.sessionRename,
+          ))
+            ListTile(
+              leading: Icon(Icons.edit_outlined, color: c.labelPrimary),
+              title: Text(
+                '重命名',
+                style: DsTypography.base.copyWith(color: c.labelPrimary),
+              ),
+              onTap: () => Navigator.of(sheet).pop('rename'),
             ),
-            onTap: () => Navigator.of(sheet).pop('rename'),
-          ),
-          ListTile(
-            leading: Icon(Icons.call_split, color: c.labelPrimary),
-            title: Text(
-              '分叉到新会话',
-              style: DsTypography.base.copyWith(color: c.labelPrimary),
+          if (CapabilityGate.enabled(
+            state.gateway,
+            DsCapabilities.sessionFork,
+          ))
+            ListTile(
+              leading: Icon(Icons.call_split, color: c.labelPrimary),
+              title: Text(
+                '分叉到新会话',
+                style: DsTypography.base.copyWith(color: c.labelPrimary),
+              ),
+              subtitle: Text(
+                '带上当前对话，分叉后各自继续',
+                style: DsTypography.caption.copyWith(color: c.labelTertiary),
+              ),
+              onTap: () => Navigator.of(sheet).pop('fork'),
             ),
-            subtitle: Text(
-              '带上当前对话，分叉后各自继续',
-              style: DsTypography.caption.copyWith(color: c.labelTertiary),
+          if (CapabilityGate.enabled(
+            state.gateway,
+            DsCapabilities.sessionArchive,
+          ))
+            ListTile(
+              leading: Icon(Icons.archive_outlined, color: c.danger),
+              title: Text(
+                '归档会话',
+                style: DsTypography.base.copyWith(color: c.danger),
+              ),
+              subtitle: Text(
+                '从列表隐藏，记录仍保留',
+                style: DsTypography.caption.copyWith(color: c.labelTertiary),
+              ),
+              onTap: () => Navigator.of(sheet).pop('archive'),
             ),
-            onTap: () => Navigator.of(sheet).pop('fork'),
-          ),
-          ListTile(
-            leading: Icon(Icons.archive_outlined, color: c.danger),
-            title: Text(
-              '归档会话',
-              style: DsTypography.base.copyWith(color: c.danger),
-            ),
-            subtitle: Text(
-              '从列表隐藏，记录仍保留',
-              style: DsTypography.caption.copyWith(color: c.labelTertiary),
-            ),
-            onTap: () => Navigator.of(sheet).pop('archive'),
-          ),
           const SizedBox(height: 12),
         ],
       ),

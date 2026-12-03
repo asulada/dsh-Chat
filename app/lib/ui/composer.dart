@@ -11,6 +11,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
+import '../bridge/capabilities.dart';
+import '../bridge/capability_gate.dart';
 import '../bridge/gateway.dart';
 import '../bridge/image_media_type.dart';
 import '../bridge/models.dart';
@@ -398,9 +400,19 @@ class ComposerState extends State<Composer> {
   }
 
   /// 发送键三态（对照 companion ComposerSendPolicy.resolve）。
+  ///
+  /// 老桥没有 turn-cancel-v1（或帧表没声明 session-cancel）时「停止」不出现：
+  /// 否则点了也不会应答，界面一直卡在生成中。
   _SendKeyState get _sendKeyState {
     if (_hasText || _hasImage) return _SendKeyState.send;
-    if (widget.streaming) return _SendKeyState.stop;
+    if (widget.streaming) {
+      final gw = widget.gateway;
+      if (gw == null ||
+          CapabilityGate.enabled(gw, DsCapabilities.turnCancel)) {
+        return _SendKeyState.stop;
+      }
+      return _SendKeyState.disabled;
+    }
     return _SendKeyState.disabled;
   }
 

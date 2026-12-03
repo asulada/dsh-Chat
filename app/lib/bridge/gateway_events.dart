@@ -140,6 +140,128 @@ class ApprovalResolvedEvent extends GatewayEvent {
   final String approvalId;
 }
 
+/// 审批终态广播（`approval-resolved` 帧，桥 `src/host/ws-hitl.ts:51`）。
+///
+/// **不回显 requestId**（在桥的 `REQUEST_ID_ECHO_EXCLUDED` 表里），所以
+/// 客户端**只能靠这个分支**收它——走 default 分支的 requestId 回显兜不到。
+///
+/// 语义：审批在**别处**被决定（电脑端先答 / 桥侧超时 / 中止）时广播。
+/// data = `{sessionId, approvalId, outcome, view}`；outcome ∈
+/// `allowed-once` / `rejected`。
+class ApprovalBroadcastEvent extends GatewayEvent {
+  const ApprovalBroadcastEvent({
+    required this.sessionId,
+    required this.approvalId,
+    required this.outcome,
+  });
+
+  final String sessionId;
+  final String approvalId;
+
+  /// `allowed-once`（放行一次）/ `rejected`（拒绝）。
+  final String outcome;
+
+  /// 是否放行。
+  bool get allowed => outcome == 'allowed-once';
+}
+
+/// 目标整份快照推送（`goal-updated` 帧，桥 `src/host/ws-pushes.ts:280`）。
+///
+/// **不回显 requestId**：目标是「别的会话 / 别的窗口改了也要看得到」，
+/// 不能只靠 `goal` / `goals-get` 的请求应答。
+///
+/// data = `{sessionId, goal, activation, clearedAt?}`，与 [goal.dart] 的
+/// [GoalProjection] 同形（goal 可为 null = 没有目标）。
+class GoalUpdatedEvent extends GatewayEvent {
+  const GoalUpdatedEvent({
+    required this.sessionId,
+    required this.goal,
+    required this.activation,
+    this.clearedAt,
+  });
+
+  final String sessionId;
+
+  /// 目标快照（null = 没有目标 / 已清除）。
+  final Map<String, dynamic>? goal;
+
+  /// `armed` / `disarmed`。
+  final String activation;
+
+  /// 目标被清除的时刻（epoch ms，可空）。
+  final int? clearedAt;
+}
+
+/// 轮次大纲快照（`turn-outline-updated` 帧，桥 `src/host/ws-pushes.ts:315`）。
+///
+/// **不回显 requestId**。能力位 `turn-outline-v1`。
+///
+/// data = `{sessionId, asOfSeq, turnOutline: [{turn, seq, prompt, response}]}`。
+/// 桥在宿主没挂 turnOutline 投影单元时**不推**这一帧（推空数组会被客户端
+/// 当成「这个会话一轮都没有」），所以收到空数组要按「真的没有轮次」处理。
+class TurnOutlineUpdatedEvent extends GatewayEvent {
+  const TurnOutlineUpdatedEvent({
+    required this.sessionId,
+    required this.asOfSeq,
+    required this.outline,
+  });
+
+  final String sessionId;
+
+  /// 投影的切点序号。
+  final int asOfSeq;
+
+  /// 大纲条目（按轮次顺序）。
+  final List<TurnOutlineEntry> outline;
+}
+
+/// 一条轮次大纲条目（桥 `TurnOutlineEntry` 同形）。
+class TurnOutlineEntry {
+  const TurnOutlineEntry({
+    required this.turn,
+    required this.seq,
+    required this.prompt,
+    required this.response,
+  });
+
+  factory TurnOutlineEntry.fromJson(Map<String, dynamic> json) =>
+      TurnOutlineEntry(
+        turn: json['turn'] is int ? json['turn'] as int : 0,
+        seq: json['seq'] is int ? json['seq'] as int : 0,
+        prompt: json['prompt'] is String ? json['prompt'] as String : '',
+        response: json['response'] is String ? json['response'] as String : '',
+      );
+
+  /// 轮次序号。
+  final int turn;
+
+  /// 该轮的事件序号。
+  final int seq;
+
+  /// 本轮用户输入。
+  final String prompt;
+
+  /// 本轮回复摘要。
+  final String response;
+
+  Map<String, dynamic> toJson() => {
+    'turn': turn,
+    'seq': seq,
+    'prompt': prompt,
+    'response': response,
+  };
+}
+
+/// 订阅确认（`subscribed` 帧，桥 `src/host/ws-handler.ts:1212`）。
+///
+/// **不回显 requestId**（在排除表里）。功能上「已订阅」状态由客户端自己置，
+/// 但**订阅失败**（会话不存在 / 没权限）客户端此前完全无感知 —— 这一帧
+/// 让失败能被看见。data = `{sessionId}`；失败时桥走 `error` 帧。
+class SubscribedEvent extends GatewayEvent {
+  const SubscribedEvent(this.sessionId);
+  final String sessionId;
+}
+
 /// 模型目录更新推送（chat.models.updated，桥 v2.11.0 新增，issue #1 适配；
 /// data={provider}，插在 chat.agent-preset.selected 事件族后）。
 /// App 的模型面板每次打开都重拉 models 帧（数据天然新鲜），本事件目前仅

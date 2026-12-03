@@ -11,6 +11,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../bridge/capabilities.dart';
+import '../bridge/capability_gate.dart';
 import '../bridge/gateway.dart';
 import '../bridge/models.dart';
 import '../design/tokens.dart';
@@ -116,6 +118,15 @@ class SessionsDrawerState extends State<SessionsDrawer> {
     // 不支持时整段不出现，列表照旧按标题本地过滤 —— 这就是「降级」。
     final content = _content;
     final showContent = content != null && content.supported && content.visible;
+    // 归档能力位：老桥没有位时整段不出现，不做「点了才报失败」的死入口。
+    final canArchive = CapabilityGate.enabled(
+      state.gateway,
+      DsCapabilities.sessionArchive,
+    );
+    final canArchiveList = CapabilityGate.enabled(
+      state.gateway,
+      DsCapabilities.sessionArchiveList,
+    );
     return Drawer(
       width: widget.width,
       backgroundColor: c.bgLayer1,
@@ -194,48 +205,56 @@ class SessionsDrawerState extends State<SessionsDrawer> {
             ),
             // 归档会话开关：桥只提供 `sessions{archived:true}`（只列归档，
             // 没有恢复接口），所以这里只做「显示/不显示」，不伪造恢复动作。
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                DsSpacing.drawerItemPadH,
-                0,
-                DsSpacing.drawerItemPadH,
-                0,
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.archive_outlined,
-                    size: 18,
-                    color: c.drawerGroupLabel,
-                  ),
-                  const SizedBox(width: DsSpacing.drawerSearchIconGap),
-                  Expanded(
-                    child: Text(
-                      '显示已归档',
-                      style: DsTypography.small.copyWith(
-                        color: c.labelSecondary,
+            if (canArchive || canArchiveList)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  DsSpacing.drawerItemPadH,
+                  0,
+                  DsSpacing.drawerItemPadH,
+                  0,
+                ),
+                child: Row(
+                  children: [
+                    if (canArchiveList) ...[
+                      Icon(
+                        Icons.archive_outlined,
+                        size: 18,
+                        color: c.drawerGroupLabel,
                       ),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: _toggleSelecting,
-                    child: Text(
-                      _selecting ? '完成' : '多选',
-                      style: DsTypography.small.copyWith(
-                        color: _selecting ? c.brand : c.labelSecondary,
+                      const SizedBox(width: DsSpacing.drawerSearchIconGap),
+                      Expanded(
+                        child: Text(
+                          '显示已归档',
+                          style: DsTypography.small.copyWith(
+                            color: c.labelSecondary,
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-                  Switch(
-                    value: state.showArchived,
-                    onChanged: (v) {
-                      state.setShowArchived(v);
-                      setState(() {});
-                    },
-                  ),
-                ],
+                    ] else
+                      const Spacer(),
+                    if (canArchive)
+                      TextButton(
+                        onPressed: _toggleSelecting,
+                        child: Text(
+                          _selecting ? '完成' : '多选',
+                          style: DsTypography.small.copyWith(
+                            color: _selecting
+                                ? c.brand
+                                : c.labelSecondary,
+                          ),
+                        ),
+                      ),
+                    if (canArchiveList)
+                      Switch(
+                        value: state.showArchived,
+                        onChanged: (v) {
+                          state.setShowArchived(v);
+                          setState(() {});
+                        },
+                      ),
+                  ],
+                ),
               ),
-            ),
             Expanded(
               child: groups.isEmpty && !state.showArchived && !showContent
                   ? Center(

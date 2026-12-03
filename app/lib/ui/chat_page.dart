@@ -6,6 +6,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import '../bridge/capabilities.dart';
+import '../bridge/capability_gate.dart';
 import '../bridge/goal.dart';
 import '../bridge/jobs.dart';
 import '../bridge/projections.dart';
@@ -130,6 +132,8 @@ class _ChatPageState extends State<ChatPage>
   }
 
   Future<void> _openJobs() async {
+    // job-list-v1 缺失时任务面板整个不给开：refresh 会直接 404。
+    if (!CapabilityGate.enabled(st.gateway, DsCapabilities.jobList)) return;
     await _jobs.refresh();
     if (!mounted) return;
     await showJobsSheet(context, _jobs, c);
@@ -407,6 +411,12 @@ class _ChatPageState extends State<ChatPage>
     );
     // 目标条（dsh-go GoalBar 移植）：进行中/暂停/受阻的目标常驻输入条上方。
     final goal = goalOf(st.projections);
+    // 能力门控：老桥缺位时对应入口整块不出现（不置灰、不弹错）。
+    final canJobs = CapabilityGate.enabled(st.gateway, DsCapabilities.jobList);
+    final canGoal = CapabilityGate.enabled(
+      st.gateway,
+      DsCapabilities.mobileGoalRead,
+    );
     return Scaffold(
       key: _scaffoldKey,
       backgroundColor: c.bgBase,
@@ -438,6 +448,15 @@ class _ChatPageState extends State<ChatPage>
               colors: c,
               onAnswer: st.answerQuestion,
               onDecide: st.decideApproval,
+              // 老桥不认对应帧：卡片不出现，别让用户以为能作答/审批。
+              questionsEnabled: CapabilityGate.enabled(
+                st.gateway,
+                DsCapabilities.questions,
+              ),
+              approvalsEnabled: CapabilityGate.enabled(
+                st.gateway,
+                DsCapabilities.approvals,
+              ),
             ),
             Expanded(
               child: st.loadingHistory && st.messages.isEmpty
@@ -480,7 +499,9 @@ class _ChatPageState extends State<ChatPage>
             // 用量只在输入条右侧的小环里（composer_status.dart 的
             // ComposerUsageRing），点环看明细走同一个 showContextUsageSheet。
             // 目标条（dsh-go GoalBar 移植）：有未完成的目标时常驻。
-            if (goal != null && goal.goal.phase != GoalPhase.complete)
+            if (goal != null &&
+                goal.goal.phase != GoalPhase.complete &&
+                canGoal)
               GoalDockBar(
                 goal: goal,
                 colors: c,
@@ -488,11 +509,12 @@ class _ChatPageState extends State<ChatPage>
               ),
             // 当前活动条（dsh-go ActivityStrip 移植）：这一轮在跑时显示
             // 「思考中 / 正在调用工具 + 细节 + 实时秒表」，不跑就不占位。
-            if (activity != null || _jobs.runningCount > 0)
+            // 任务胶囊只在 job-list 可用时露出（老桥点了也没有清单）。
+            if (activity != null || (_jobs.runningCount > 0 && canJobs))
               ActivityStrip(
                 activity: activity,
                 colors: c,
-                jobsRunning: _jobs.runningCount,
+                jobsRunning: canJobs ? _jobs.runningCount : 0,
                 onOpenJobs: () => unawaited(_openJobs()),
               ),
             // 输入条上方的任务条（dsh-go TodoDock 移植）：没有清单时不占位。

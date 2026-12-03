@@ -21,6 +21,8 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../bridge/capabilities.dart';
+import '../bridge/capability_gate.dart';
 import '../bridge/models.dart';
 import '../design/app_settings.dart';
 import '../design/tokens.dart';
@@ -341,7 +343,10 @@ class _ChatListState extends State<ChatList> {
       messages: state.messages,
       folded: appSettings.foldedReplies,
       streaming: state.streaming,
-      hasMoreHistory: state.historyHasMore,
+      // history-v1 缺失时「加载更早消息」不出现：点下去只会 404，
+      // 首屏历史本身已由老桥按旧口径返回。
+      hasMoreHistory: state.historyHasMore &&
+          CapabilityGate.enabled(state.gateway, DsCapabilities.history),
       historyTruncated: state.historyTruncated,
       streamingProcess: state.streamingProcess,
       maxTokensNotice: state.maxTokensNotice,

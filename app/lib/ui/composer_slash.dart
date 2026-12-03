@@ -72,7 +72,11 @@ extension on ComposerState {
     if (_commandsLoading) return;
     _commandsLoading = true;
     try {
-      final host = paletteHostCommands(await _loadHostCommands(gw, sid));
+      // commands-v1 缺失时宿主命令整段不拉：面板只留客户端功能，
+      // 不弹「加载命令失败」，也不给一条发出去就 404 的命令行。
+      final host = CapabilityGate.enabled(gw, DsCapabilities.commands)
+          ? paletteHostCommands(await _loadHostCommands(gw, sid))
+          : const <SlashCommand>[];
       final skills = await _loadSkillCommands(gw, sid);
       if (mounted) {
         _refresh(() {

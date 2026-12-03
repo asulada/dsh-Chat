@@ -183,5 +183,29 @@ void _onGatewayEvent(ChatState state, GatewayEvent event) {
       // 模型目录推送（桥 v2.11.0，issue #1）：模型面板打开时必重拉
       // models 帧，这里无需处理；显式 case 保 switch 穷尽并留扩展点。
       break;
+    case ApprovalBroadcastEvent(:final sessionId, :final approvalId, :final outcome):
+      // `approval-resolved` 是**广播**（ws-hitl.ts:51）：同设备多端都会收到，
+      // 包括本端自己刚决策过的那一条，所以必须幂等——onApprovalResolved 只在
+      // 表里真有这条时才 notify，重复到达不会抖动。
+      DshLog.w('ui approval broadcast id=$approvalId outcome=$outcome sid=$sessionId');
+      state.hitl.onApprovalResolved(approvalId);
+    case GoalUpdatedEvent(:final sessionId, :final goal, :final activation, :final clearedAt):
+      // `goal-updated` 整份推送（ws-pushes.ts:280-320）：目标态随时可能被
+      // 别的端改（启动/暂停/完成/清除），不处理的话目标条要等下一次
+      // reloadHistory 才更新。只认当前会话，其余会话的推送丢弃（切回去
+      // 时 history 会带最新投影）。
+      if (!state._isCurrent(sessionId)) return;
+      state.applyGoalPush(goal, activation: activation, clearedAt: clearedAt);
+      state._notify();
+    case TurnOutlineUpdatedEvent(:final sessionId, :final asOfSeq, :final outline):
+      // 轮大纲（turn-outline-v1）：整份推送、asOfSeq 单调，旧版丢弃。
+      if (!state._isCurrent(sessionId)) return;
+      state.applyTurnOutline(asOfSeq, outline);
+      state._notify();
+    case SubscribedEvent(:final sessionId):
+      // `subscribed` 一帧（ws-handler.ts:1198-1215）：订阅确认。之前没有
+      // 分支，只能靠 history 回来推断订阅成功；现在留个显式记录位，
+      // 便于把「订阅未确认」与「历史请求在飞」区分开。
+      state.markSubscribed(sessionId);
   }
 }
