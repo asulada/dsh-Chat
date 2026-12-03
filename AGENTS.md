@@ -135,6 +135,20 @@ bash scripts/push-all.sh        # 推 Gitee 主 + AtomGit 备（**须用户同�
 - 真机：vivo V2080A（serial 9540718532001JR），`adb` 在
   `…/tools/sdk/platform-tools/adb`。vivo 装机拦截页需勾风险确认再点继续安装。
 
+**Windows 侧（当前主力机，2026-12-03 起实跑验过）**：工具链集中在 `D:\env\`，
+Flutter-OH 在 **`D:\env\flutter-oh`**（`3.50.0+ohos-1.3.3`，`bin/cache/dart-sdk` 是 Windows 原生 exe），
+因此**这台机器能跑 `analyze`／`test`**（Linux 那台的工具链仍在 `/media/wangke/OFFICE/workspace/tools/`）：
+
+```sh
+cd /d/ai/dsh-Chat/app
+PUB_CACHE=D:/pc /d/env/flutter-oh/bin/flutter pub get      # PUB_CACHE 必须换短路径，见 §11
+PUB_CACHE=D:/pc /d/env/flutter-oh/bin/flutter analyze --no-pub
+PUB_CACHE=D:/pc /d/env/flutter-oh/bin/flutter test --no-pub
+```
+
+`flutter analyze`／`flutter test` 的输出**要重定向到文件再看**（直接管道只剩 stderr，看起来像没输出）；
+末尾提示的 `[!] No Hmos SDK found. Try setting the HOS_SDK_HOME` 只影响 HAP 构建，不影响这两道门禁。
+
 **鸿蒙（`app/ohos/`，2026-11-25 起口径，全部实跑验证过）**：
 
 ```sh
@@ -297,6 +311,8 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
 - `正文出来又被收回去` —— 一轮可连续提交多条带正文的 `assistant/message`（工具前一句、工具后一句），`hasReplyContent` 为真时**不许当帧清 `streamText`**：接替它的 `reloadHistory` 是一次网络往返（真机实测空窗 11.4s），失败/裁剪/归档 404 时正文永远接不回来。口径是「攥住（`holdStreamText` 按段记 seq）→ 历史真含该 seq 才摘前缀；轮结束没接住就固化成 `localEcho` 消息」。回归用例 `app/test/stream_settle_test.dart`。
 - `鸿蒙发版版本未同步` —— `scripts/harmony-release.sh` 把 `AppScope/app.json5` 的 `versionCode`/`versionName` 与 `pubspec` 的一致性当**硬闸门**（AGC 会拒收同版本号），版本 bump 后忘了同步会直接报「AppScope/app.json5 版本(…) 与 pubspec(…) 不一致，先同步」并中止 `.app` 打包。**发版阶段 A 之前先同步 `app/ohos/AppScope/app.json5`**（上一个版本也是在发版提交里同步的）；跑 `scripts/release.sh` 前必须 `source tools/env.sh`，否则走系统 `/usr/lib/android-sdk` 报 `LicenceNotAcceptedException: ndk;28.2.13676358`。
 
+- `analyze 报一堆未定义名字` —— 合并冲突「两边都留」很容易漏掉某个方法的闭合 `}`，之后整个文件的成员被解析进上一个方法体，下游表现却是**别处**报几十上百条 `Undefined name 'xxx'` + `Missing concrete implementation of 'State.build'`（实测 `app/lib/design/app_settings.dart` 少一个 `}` → `app/lib/ui/chat_list.dart` 一次报 123 条）。看到这种「成片未定义」，先 `flutter analyze <单个文件>` 拿到最上游那条 `Expected to find '}'`，别顺着下游名字去找定义。
+- `PUB_CACHE 长路径` —— Windows 上 pub 的 git checkout 会落进 `C:\Users\<name>\AppData\Local\Pub\Cache\git\…\darwin\…\include\…`，超长被截断后 `pub get` 报 `Directory listing failed, path = '…' (OS Error: 系统找不到指定的路径。, errno = 3)` 并 `Failed to update packages`。解法：把缓存挪到短路径 —— `PUB_CACHE=D:/pc flutter pub get`（之后每条 flutter 命令都带上）。
 - `历史里的隐私文件` —— 含真名/资质的材料一旦进过库，`git rm` 只治 HEAD 不治历史，
   而 GitHub 从站的 `push --mirror` 会把老 ref 原样搬过去。清理口径：仓库外备份（文件 + `git bundle --all`）
   → `git filter-branch --prune-empty --tag-name-filter cat --index-filter 'git rm --cached --ignore-unmatch -q -- <路径>' -- --all`
