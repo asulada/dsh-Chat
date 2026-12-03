@@ -21,6 +21,7 @@ import 'chat_sticky_collapse.dart';
 import 'chat_thinking.dart';
 import 'md_view.dart';
 import 'process_group.dart';
+import 'workspace_link.dart';
 import 'turn_process_row.dart';
 import 'waiting_dots.dart';
 import 'work_steps.dart';
@@ -338,6 +339,8 @@ class _StreamingText extends StatelessWidget {
           streaming: true,
           // 流式正文同样带行内 AI 显式标识。
           aiMark: true,
+          cwd: sessionCwdOf(state),
+          loadImageBytes: (path) => loadWorkspaceImageBytes(state, path),
         ),
       ],
     );

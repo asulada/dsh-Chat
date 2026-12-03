@@ -356,6 +356,8 @@ class MessageItem extends StatelessWidget {
                 text: message.text,
                 colors: colors,
                 aiMark: true,
+                cwd: sessionCwdOf(state),
+                loadImageBytes: (path) => loadWorkspaceImageBytes(state, path),
                 // 正文里的工作区路径（`/abs/x.md`、`docs/x.md`）点击进全屏查看；
                 // http/https 仍走系统浏览器（见 md_view 的兜底分支）。
                 onOpenPath: (raw) => openWorkspacePath(
@@ -417,6 +419,8 @@ class StreamingItem extends StatelessWidget {
           colors: colors,
           streaming: true,
           aiMark: true,
+          cwd: sessionCwdOf(state),
+          loadImageBytes: (path) => loadWorkspaceImageBytes(state, path),
           onOpenPath: (raw) =>
               openWorkspacePath(context, state, raw, colors: colors),
         ),
