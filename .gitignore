@@ -108,3 +108,8 @@ artifacts/*.app
 # 报告正文亦不进仓：调查报告-华为应用市场AI资质与重新提交-*.md）
 DSH-CHAT自评估.pdf
 调查报告-华为应用市场AI资质与重新提交-*.md
+
+# 本机运行期目录（记忆/代码图谱/移动端会话缓存），不入库
+.codegraph/
+.memory/
+.dsh-mobile/
