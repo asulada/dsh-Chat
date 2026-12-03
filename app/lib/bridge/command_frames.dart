@@ -10,9 +10,15 @@
 /// 与 `gateway_api.dart` 的分工：那边保留既有 raw 方法，本文件只加**类型化**
 /// 解析与不同名的方法，便于逐步迁移。
 ///
-/// 注意：`save-default-model` 在 WS 侧是 `NOT_IMPLEMENTED`
-/// （`src/host/ws-models.ts:37-39`），本文件不实现；默认模型落盘走 REST
-/// `POST /api/v1/settings/providers`（`src/host/ws-settings.ts:9-12`）。
+/// 注意：`save-default-model` **故意不实现**。WS 侧直接回
+/// `NOT_IMPLEMENTED`（`src/host/ws-models.ts:37-39`），提示「改用 REST」；
+/// 但 REST 侧并没有等价的「写默认模型」端点——`POST /api/v1/settings/providers`
+/// 是**新建自定义 provider**（openapi `createCustomProvider`），
+/// `PATCH /settings/providers/{id}` 只改 provider 自身字段（`ProviderPatch`），
+/// 两者都不写全局默认模型（`ProviderSettings` 也没有 default 字段）。
+/// 也就是说这个能力目前**服务端根本没实现**，客户端发帧只会拿到 NOT_IMPLEMENTED，
+/// 走 REST 也无处可去。已实现的是「按会话选模型」（`session-models` /
+/// `select-model`），足够覆盖客户端的真实需求；等桥上补了写端点再接。
 library;
 import 'dart:convert';
 import 'capabilities.dart';
