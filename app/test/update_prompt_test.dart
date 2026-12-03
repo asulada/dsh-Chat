@@ -53,7 +53,7 @@ void main() {
     expect(
       shouldPromptUpdate(
         localVersion: '1.0.38-asulada.1+40',
-        latest: _rel('v1.0.38-asulada.2'),
+        latest: rel('v1.0.38-asulada.2'),
       ),
       isTrue,
     );
@@ -61,7 +61,7 @@ void main() {
     expect(
       shouldPromptUpdate(
         localVersion: '1.0.38-asulada.2+41',
-        latest: _rel('v1.0.38-asulada.2'),
+        latest: rel('v1.0.38-asulada.2'),
       ),
       isFalse,
     );
@@ -69,7 +69,7 @@ void main() {
     expect(
       shouldPromptUpdate(
         localVersion: '2.0.0+39',
-        latest: _rel('v1.0.38-asulada.9'),
+        latest: rel('v1.0.38-asulada.9'),
       ),
       isFalse,
     );

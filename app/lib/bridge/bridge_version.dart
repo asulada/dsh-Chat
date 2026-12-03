@@ -104,5 +104,8 @@ bool isBridgeOutdated({
   required String latest,
 }) {
   if (running.trim().isEmpty || latest.trim().isEmpty) return false;
-  return isNewerVersion(bridgeVersionParts(latest), bridgeVersionParts(running));
+  // 判新旧的唯一口径是 release_check.dart 的 [compareVersions]（连 `-asulada.N`
+  // 预发布段一起比）。上游这里原调 `isNewerVersion(parts, parts)`，本仓不保留那条
+  // 重复实现，统一走这里。
+  return compareVersions(latest, running) > 0;
 }

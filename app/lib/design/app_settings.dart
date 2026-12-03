@@ -333,6 +333,8 @@ class AppSettings extends ChangeNotifier {
     _updateProxyEnabled = v;
     notifyListeners();
     _save();
+  }
+
   /// 恢复出厂偏好（清除本地数据时用）。
   ///
   /// [load] 在键缺失时只会保留当前内存值，所以「清数据」必须显式复位，

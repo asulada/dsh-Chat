@@ -295,6 +295,7 @@ class _ChatListState extends State<ChatList> {
       alignment: 0.0,
       duration: const Duration(milliseconds: 200),
     );
+  }
 
   /// 帧末量一次钉住卡（同一帧里多次请求只排一次）。
   void _scheduleQuestionPinSync() {
@@ -1013,7 +1014,8 @@ class _ChatListState extends State<ChatList> {
                   ),
                 ),
               ),
-          ],
+            ],
+          ),
         );
       },
     );
