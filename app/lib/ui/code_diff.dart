@@ -22,10 +22,21 @@ enum CodeDiffLineType { add, del, ctx }
 
 /// 一行差异。
 class CodeDiffLine {
-  const CodeDiffLine(this.type, this.text);
+  const CodeDiffLine(this.type, this.text, {this.lineNo, this.note = false});
 
   final CodeDiffLineType type;
   final String text;
+
+  /// 真实行号：`+` / 空格行取新文件行号，`-` 行取旧文件行号。
+  ///
+  /// 本地推导（`turn_changes.dart`）拿不到行号，保持 null；桥投影
+  /// （`ui/workspace_change_source.dart`）有 hunk 坐标时填真实值。
+  final int? lineNo;
+
+  /// 占位说明（二进制 / 过大 / 未知 kind / 差异过粗），不是代码行。
+  ///
+  /// UI 用弱化样式渲染，且不参与 +/- 计数。
+  final bool note;
 }
 
 /// 一个文件的差异块。

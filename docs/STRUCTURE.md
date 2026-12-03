@@ -1,6 +1,14 @@
 # STRUCTURE — dsh-Chat
 
 > 宪法 §8 要求：lib/ 下文件增删与结构变更，**同提交**更新本表。
+| `bridge/device_tools_native.dart` | **手机能力原生通道**（2026-12-03）：`MethodChannel('dshchat/device_tools')` + `EventChannel('dshchat/device_tools/events')`；`describe`/`invoke`/`cancel`/`requestPermission` + 结果与权限事件；`MissingPluginException` 全吞掉并回「本机不支持」，桌面/iOS 未实现时不崩不登记 | ✅ 单测覆盖（`test/device_tools_binder_test.dart`） |
+| `bridge/device_tools_binder.dart` | **手机能力编排**（2026-12-03）：连接就绪 → `describe` → `device-tools-register`（`capabilityRevision` 取 hello 的 `device-tools-vN` 且同连接严格递增、鸿蒙不传 platform）；收 `device-tool-invoke` → 原生 → `device-tool-result`（`status` 只认 `success`/`error`）；超时走 `outcome_unknown` 不重试、写入类失败不重试、只读失败重试一次；重连重新登记 | ✅ 单测覆盖（`test/device_tools_binder_test.dart`） |
+| `ui/device_capabilities_sheet.dart` | 「手机能力」设置面板（2026-12-03）：7 模块开关 + 权限状态 + 「本机不支持」；开启前先 `requestPermission`，成功后带 `permissionChanges` 重新登记；顶部说明「只在你手机上执行，桥只转发调用」 | ✅ analyze |
+| `ui/file_ops_sheet.dart` | 文件卡「⋯」操作面板（2026-12-03）：打开/预览、复制路径、分享、重命名、删除（移入回收站）、回收站恢复、下载到本机（进度+取消）、分块上传（进度+取消）；重命名对话框自持 controller（退场动画期间不 dispose） | ✅ 单测覆盖（`test/artifact_file_actions_test.dart`） |
+| `ui/file_ops_actions.dart` | 文件操作动作层（2026-12-03）：`renameWorkspaceFile`/`deleteWorkspaceFile`/下载会话/上传任务/分块计划；错误码 → 中文（FILE_404/FORBIDDEN_SCOPE/PROTOCOL/CANCELLED/SHA256_MISMATCH…）；相对路径跳过 `roots/resolve` | ✅ 单测覆盖（`test/file_ops_test.dart`） |
+| `ui/workspace_change_source.dart` | 工作区变更适配层（2026-12-03）：把桥的 summary/diff 映射成既有 `TurnChanges`/`FileChange`/`CodeDiffLine`（填真实行号）；binary/oversized/unknown 三档占位；能力位缺失/请求失败/空表时**回退本地推导**，不白屏 | ✅ 单测覆盖（`test/workspace_change_source_test.dart`） |
+| `ui/team_view.dart` | 团队面板（2026-12-03）：成员（角色·阶段·error）/任务（状态、`blockedBy` 解析成标题、写范围 chip、owner）；`migrationRequired`/`unavailable`/`unknown` 三态各有文案与重试，不画成空团队 | ✅ 单测覆盖（`test/team_view_test.dart`） |
+| `ui/composer_command_menu.dart` | 斜杠面板二级菜单（2026-12-03，`part of composer.dart`）：`/model`、`/permission` 触发选项列表，150ms 防抖带 query 重查 + 本地过滤；选中发 `command-select`（model 的 optionId 原样回传）；`commands-v1` 缺失时不出子菜单 | ✅ 单测覆盖（`test/composer_command_menu_test.dart`） |
 
 ## 根目录
 

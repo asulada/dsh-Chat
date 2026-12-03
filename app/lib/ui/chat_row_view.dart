@@ -22,6 +22,7 @@ import 'chat_thinking.dart';
 import 'md_view.dart';
 import 'process_group.dart';
 import 'workspace_link.dart';
+import 'workspace_change_source.dart';
 import 'turn_process_row.dart';
 import 'waiting_dots.dart';
 import 'work_steps.dart';
@@ -103,7 +104,18 @@ Widget chatRowView(
         },
       );
     case final ChangeCardRow r:
-      return ChangeCard(changes: r.changes, colors: colors);
+      // 有会话才能问桥要「本轮改动」的真实行号；拿不到就交给本地推导
+      // （ChangeCard 内部兜底，不会白屏）。
+      final sessionId = state.sessionId;
+      return ChangeCard(
+        changes: r.changes,
+        colors: colors,
+        source: sessionId == null || sessionId.isEmpty
+            ? null
+            : WorkspaceChangeSource(
+                GatewayWorkspaceChanges(state.gateway, sessionId),
+              ),
+      );
     case final ArtifactCardRow r:
       return ArtifactCard(
         files: r.files,

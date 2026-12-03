@@ -75,7 +75,7 @@ class _CommandPanel extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           for (var i = 0; i < matches.length; i++)
-                            _matchRow(
+                            _rowFor(
                               matches[i],
                               index: i,
                               typed: typed,
@@ -87,6 +87,88 @@ class _CommandPanel extends StatelessWidget {
             PaletteNone() => const SizedBox.shrink(),
           },
         ),
+      ),
+    );
+  }
+
+  /// 一行分三类：普通命令 / 二级菜单选项 / 二级菜单提示（加载中、无匹配、失败）。
+  Widget _rowFor(
+    SlashCommand cmd, {
+    required int index,
+    required bool typed,
+    required bool hasSuffix,
+  }) {
+    if (_isCommandMenuOptionRow(cmd)) return _optionRow(cmd, index: index);
+    if (_isCommandMenuNoticeRow(cmd)) return _noticeRow(cmd);
+    return _matchRow(
+      cmd,
+      index: index,
+      typed: typed,
+      hasSuffix: hasSuffix,
+    );
+  }
+
+  /// 二级菜单的选项行：标题是选项名，第二行是分组/说明，左侧对勾标出当前值。
+  Widget _optionRow(SlashCommand cmd, {required int index}) {
+    final selected = index == highlighted;
+    // 合成行借用 builtin 位表示「当前生效值」（见 composer_command_menu.dart）。
+    final current = cmd.builtin;
+    return _tile(
+      cmd: cmd,
+      detail: cmd.description,
+      selected: selected,
+      showEnter: false,
+      icon: current ? Icons.check_circle : Icons.radio_button_unchecked,
+      iconColor: current || selected
+          ? colors.labelPrimary
+          : colors.labelTertiary,
+      semanticsLabel: cmd.displayLabel,
+      title: Text(
+        cmd.displayLabel,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: DsTypography.baseStrong.copyWith(color: colors.labelPrimary),
+      ),
+      onTap: () => onPick(cmd),
+      onHover: onHighlightChanged == null
+          ? null
+          : (h) {
+              if (h) onHighlightChanged!(index);
+            },
+    );
+  }
+
+  /// 二级菜单的提示行：不可点，只说明「正在拉/没有值/拉失败」。
+  Widget _noticeRow(SlashCommand cmd) {
+    final failed = cmd.definitionId == _kCommandMenuFailedMark;
+    final color = failed ? colors.danger : colors.labelTertiary;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        DsSpacing.paletteEmptyPadLeft,
+        DsSpacing.paletteEmptyPadTop,
+        DsSpacing.paletteEmptyPadRight,
+        DsSpacing.paletteEmptyPadTop,
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: DsSpacing.paletteIconSlot,
+            child: Icon(
+              failed ? Icons.error_outline : Icons.hourglass_empty,
+              size: DsSpacing.paletteIconSize,
+              color: color,
+            ),
+          ),
+          const SizedBox(width: DsSpacing.paletteIconGap),
+          Expanded(
+            child: Text(
+              cmd.displayLabel,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: DsTypography.caption.copyWith(color: color),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -171,6 +253,10 @@ class _CommandPanel extends StatelessWidget {
     required bool showEnter,
     required VoidCallback? onTap,
     required ValueChanged<bool>? onHover,
+    IconData? icon,
+    Color? iconColor,
+    String? semanticsLabel,
+    Widget? title,
   }) {
     final radius = BorderRadius.circular(DsSpacing.paletteRowRadius);
     return Padding(
@@ -179,7 +265,7 @@ class _CommandPanel extends StatelessWidget {
       ),
       child: Semantics(
         button: onTap != null,
-        label: '${cmd.displayLabel}，/${cmd.name}',
+        label: semanticsLabel ?? '${cmd.displayLabel}，/${cmd.name}',
         hint: detail,
         excludeSemantics: true,
         child: Material(
@@ -210,9 +296,9 @@ class _CommandPanel extends StatelessWidget {
                   SizedBox(
                     width: DsSpacing.paletteIconSlot,
                     child: Icon(
-                      _commandIcon(cmd),
+                      icon ?? _commandIcon(cmd),
                       size: DsSpacing.paletteIconSize,
-                      color: colors.labelSecondary,
+                      color: iconColor ?? colors.labelSecondary,
                     ),
                   ),
                   const SizedBox(width: DsSpacing.paletteIconGap),
@@ -221,7 +307,7 @@ class _CommandPanel extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        _title(cmd),
+                        title ?? _title(cmd),
                         if (detail.isNotEmpty)
                           Text(
                             detail,

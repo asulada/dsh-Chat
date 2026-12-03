@@ -6,6 +6,24 @@
     <!-- 语音输入：录音后本地转 WAV 交给 bridge 的 speech-transcribe（dsh/speech 通道） -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
 
+    <!-- 手机能力（dshchat/device_tools）：calendar.* 读写系统日历。 -->
+    <uses-permission android:name="android.permission.READ_CALENDAR"/>
+    <uses-permission android:name="android.permission.WRITE_CALENDAR"/>
+    <!-- location.* / maps.*：粗略与精确定位；用户只给粗略时 location.current 仍可用。 -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <!-- music.*：Android 13+ 读音频媒体库；12 及以下用旧存储权限。 -->
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32"/>
+    <!-- alarms.create：Android 12+ 精确闹钟是特殊权限；被拒时退化为非精确仍可响。 -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
+    <!-- 开机后重排本地提醒/闹钟（应用内实现，不是系统提醒事项）。 -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <!-- alarms.open-create 交给系统时钟 App；声明后部分 ROM 才会显示为目标。 -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM"/>
+
     <!-- 应用内更新：下载完成自动拉起安装器（真机反馈第三轮 2）。
          缺它时 startActivity(ACTION_VIEW apk) 被系统静默拒绝（v1.0.3 不弹安装的根因）；
          「允许安装未知应用」的具体授权由系统安装器页面向用户索取。 -->
@@ -51,6 +69,16 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths"/>
         </provider>
+        <!-- 本地提醒/闹钟的 AlarmManager 触发与开机重排（DeviceSchedules.kt）。 -->
+        <receiver
+            android:name=".DeviceAlarmReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                <action android:name="com.dsh.dshchat.action.DEVICE_TOOL_FIRE"/>
+            </intent-filter>
+        </receiver>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

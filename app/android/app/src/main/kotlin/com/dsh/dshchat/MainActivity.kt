@@ -33,6 +33,9 @@ class MainActivity : FlutterActivity() {
     // 语音输入（dsh/speech）：录音 + 麦克风权限回执，实现在 SpeechChannel.kt。
     private var speechChannel: SpeechChannel? = null
 
+    // 手机能力（dshchat/device_tools）：日历/提醒/定位/相册/音乐/健康/闹钟，见 DeviceTools*.kt。
+    private var deviceToolsChannel: DeviceToolsChannel? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dsh/device")
@@ -316,6 +319,7 @@ class MainActivity : FlutterActivity() {
                 }
             }
         speechChannel = SpeechChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+        deviceToolsChannel = DeviceToolsChannel(this, flutterEngine.dartExecutor.binaryMessenger)
     }
 
     private val notifyPermissionRequest = 4301
@@ -333,6 +337,7 @@ class MainActivity : FlutterActivity() {
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (deviceToolsChannel?.onRequestPermissionsResult(requestCode, permissions, grantResults) == true) return
         if (speechChannel?.onRequestPermissionsResult(requestCode, grantResults) == true) return
         if (requestCode != notifyPermissionRequest) return
         val result = notifyPermissionResult
@@ -371,6 +376,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (deviceToolsChannel?.onActivityResult(requestCode, resultCode, data) == true) return
         if (requestCode != pickImageRequest) return
         val result = pickImageResult
         pickImageResult = null
@@ -452,6 +458,8 @@ class MainActivity : FlutterActivity() {
         pendingSpeak = null
         speechChannel?.dispose()
         speechChannel = null
+        deviceToolsChannel?.dispose()
+        deviceToolsChannel = null
         super.onDestroy()
     }
     /**
