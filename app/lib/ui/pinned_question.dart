@@ -65,9 +65,42 @@ class PinnedQuestionCard extends StatelessWidget {
       overflow: expanded ? null : TextOverflow.ellipsis,
     );
     final content = expanded && maxExpandedHeight > 0
-        ? ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: maxExpandedHeight),
-            child: SingleChildScrollView(child: label),
+        ? LayoutBuilder(
+            builder: (context, constraints) {
+              // 只有真装不下才让它滚（2026-12-03 用户反馈：短提问也套一层可滚
+              // 的容器，拖一下会有回弹/滚动条，「看着像下面还有」）。先量一遍：
+              // 装得下就是一段普通文字，拖不动、也不出现任何滚动痕迹。
+              final painter = TextPainter(
+                text: TextSpan(text: body, style: label.style),
+                textDirection: Directionality.of(context),
+              )..layout(maxWidth: constraints.maxWidth);
+              final overflows = painter.height > maxExpandedHeight + 0.5;
+              if (!overflows) return label;
+              return ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: maxExpandedHeight),
+                child: ScrollConfiguration(
+                  // 限高内滚不带滚动条：一条 12 号字的短条，条子比正文还显眼。
+                  behavior: ScrollConfiguration.of(context)
+                      .copyWith(scrollbars: false),
+                  // 只有真装不下时才在底部渐隐一行——「下面还有」是实话。
+                  // 渐隐用卡面同色的 alpha 通道做遮罩，不引入新色值。
+                  child: ShaderMask(
+                    shaderCallback: (rect) => LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        colors.bgLayer1,
+                        colors.bgLayer1,
+                        colors.bgLayer1.withValues(alpha: 0),
+                      ],
+                      stops: const [0.0, 0.78, 1.0],
+                    ).createShader(rect),
+                    blendMode: BlendMode.dstIn,
+                    child: SingleChildScrollView(child: label),
+                  ),
+                ),
+              );
+            },
           )
         : label;
 

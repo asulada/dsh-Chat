@@ -6,13 +6,18 @@ import 'package:dshchat/ui/pinned_question.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-const _long = '这是用户当时提的那个很长很长的问题，'
+const _long =
+    '这是用户当时提的那个很长很长的问题，'
     '后面还跟着一堆细节和补充说明，一直写到手都酸了才停下来，'
     '并且在最后面还有一句只有展开才看得见的落脚话。';
 
 /// 一个真会话里状态由列表持有的小宿主：点卡片翻转展开态。
 class _Host extends StatefulWidget {
-  const _Host({required this.text, this.images = 0, this.maxExpandedHeight = 0});
+  const _Host({
+    required this.text,
+    this.images = 0,
+    this.maxExpandedHeight = 0,
+  });
 
   final String text;
   final int images;
@@ -90,8 +95,25 @@ void main() {
     expect(_label(tester).maxLines, 1);
   });
 
-  testWidgets('展开态超过限高就内部滚动（别把正文整片盖住）', (tester) async {
-    await tester.pumpWidget(const _Host(text: _long, maxExpandedHeight: 60));
+  testWidgets('展开态装得下就不套滚动容器（不然看着像下面还有）', (tester) async {
+    // 2026-12-03 用户反馈：短提问也套一层可滚的容器，一拖就回弹/出滚动痕迹，
+    // 让人误以为下面还有内容。
+    await tester.pumpWidget(const _Host(text: _long, maxExpandedHeight: 400));
+    await tester.pump();
+
+    await tester.tap(find.byType(PinnedQuestionCard));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.getSize(find.byType(PinnedQuestionCard)).height,
+      lessThan(400 + DsSpacing.questionPinPadV * 2),
+    );
+    expect(find.byType(SingleChildScrollView), findsNothing);
+  });
+
+  testWidgets('展开态超过限高才内部滚动（别把正文整片盖住）', (tester) async {
+    final veryLong = List.filled(400, '问').join();
+    await tester.pumpWidget(_Host(text: veryLong, maxExpandedHeight: 60));
     await tester.pump();
 
     expect(find.byType(SingleChildScrollView), findsNothing);

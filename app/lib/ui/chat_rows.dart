@@ -43,9 +43,8 @@ final class UserRow extends ChatRow {
   final int index;
 
   @override
-  String get key => message.seq >= 0
-      ? 'u${message.seq}'
-      : 'pu${identityHashCode(message)}';
+  String get key =>
+      message.seq >= 0 ? 'u${message.seq}' : 'pu${identityHashCode(message)}';
 
   @override
   bool get stable => message.seq >= 0;
@@ -60,9 +59,8 @@ final class AssistantRow extends ChatRow {
   final int index;
 
   @override
-  String get key => message.seq >= 0
-      ? 'a${message.seq}'
-      : 'pa${identityHashCode(message)}';
+  String get key =>
+      message.seq >= 0 ? 'a${message.seq}' : 'pa${identityHashCode(message)}';
 
   @override
   bool get stable => message.seq >= 0;
@@ -185,6 +183,12 @@ final class HistoryMoreRow extends ChatRow {
 
   @override
   String get key => 'hm';
+
+  /// 外观取决于 [ChatState.loadingOlder]（点一下要立刻变成转圈），
+  /// 不来自行自身，所以不能进行级缓存——否则点完毫无反应，等网络回来才变
+  /// （2026-12-03 真机反馈）。
+  @override
+  bool get cacheable => false;
 }
 
 /// 「更早的历史被服务端裁剪掉」提示。

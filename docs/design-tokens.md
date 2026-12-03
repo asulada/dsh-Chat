@@ -362,6 +362,7 @@ ioCard/轮尾行/思考行全部复用既有语义色（mdCodeBlockBg/borderL1/b
 | 钉住提问卡内边距（上下 / 左右） | `DsSpacing.questionPinPadV` / `questionPinPadH` | 6 / 10 | 本工程自定：比引用横幅(10/12)紧一档，它是浮在正文上的提示条 |
 | 钉住提问卡圆角 | `DsSpacing.questionPinRadius` | 10 | 用户气泡 20、正文方块 8 之间取中 |
 | 钉住提问卡展开态限高 | `DsSpacing.questionPinMaxFraction` | 视口 × 0.45 | 本工程自定：超过就在卡内滚，别把正文整片盖住 |
+| 钉住提问卡让出的顶部高度 | `DsSpacing.questionPinLaneHeight` | 34（topGap 4 + 卡高 30） | 2026-12-03 真机反馈：卡片压住了列表最上面的「加载更早消息」，改成让位不覆盖 |
 | 列表行入场淡入 | `DsMotion.rowFadeIn` | 160ms | 本工程自定 |
 | 视口尺寸变化后的滚动校正上限 | `DsMotion.viewportCorrectionLimit` | 240 | dsh-go `_glideReach` 同量级 |
 | 状态点呼吸周期（busy） | `DsMotion.statusPulse` | 1200ms | dsh-go `StatusDot` 呼吸 1200ms |
@@ -371,14 +372,17 @@ ioCard/轮尾行/思考行全部复用既有语义色（mdCodeBlockBg/borderL1/b
 已断开/鉴权失败→error「已断开」；等待审批→warn「等待审批」；等待回答→warn「等待回答」；
 生成中→busy「生成中」；正常→ok（显示主机名）。颜色只是辅助，状态一律带文字。
 
-**钉住的本轮提问卡**（`ui/pinned_question.dart`，2026-12-03 用户要求）：本轮提问行
-（最后一条用户消息）**整块滑出视口**后，正文视口顶部浮一张小字卡片显示这句提问，
-点一下展开整段、再点收起。判据用 `isBlockOffscreen`（`ui/scroll_follow.dart`，纯函数有单测），
-取「完全看不见」而不是「碰到边界」，避免贴边那几像素来回抖；卡片不进 sliver 布局
-（多一行会改动滚动几何与目录估值），出现/消失只走透明度，正文因此不跳位。
-折叠态单行省略、字数上限 160（`chatDirectorySummary` 截断），纯图消息显示「［图片 ×N］」。
-配色沿用 `DsColors.bgLayer2` 底 + `borderL2` 描边 + `labelTertiary` 字（展开态 `labelSecondary`），
-不引入新色值。
+**钉住的本轮提问卡**（`ui/pinned_question.dart`，2026-12-03 用户要求）：翻到哪一轮，
+顶部就显示哪一轮的提问。判据是 `pickPinnedQuestion`（`ui/scroll_follow.dart`，纯函数有单测）：
+在**已整块滑出视口上方**的提问里取最靠视口那条，半行还露着不算，避免贴边来回抖。
+卡片不覆盖正文：它出现时正文视口整体让出 `questionPinLaneHeight`
+（`AnimatedPadding` 平滑让位，卡片本身放在这条 lane 里），所以列表最上面那行照样能点——
+最初的「浮在上面」写法把「加载更早消息」压住了（2026-12-03 真机反馈）。顶部已经挂着
+粘性收起条时卡片隐身相让。折叠态单行省略、字数上限 160（`chatDirectorySummary` 截断），
+纯图消息显示「［图片 ×N］」。配色用 `DsColors.inputFill` 底 + `borderL2` 描边 +
+`shadow` 阴影 + `labelTertiary` 字（展开态 `labelSecondary`），不引入新色值。
+展开态**先用 `TextPainter` 量一遍高度**：装得下就只是一段文字（无滚动条、拖不动），
+只有真超过限高才在卡内滚，并在底部渐隐一行——「下面还有」必须是实话。
 
 
 ### 4.12.1 鸿蒙落点（2026-11-21 移植）

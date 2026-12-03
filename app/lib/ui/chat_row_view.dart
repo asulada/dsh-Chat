@@ -111,11 +111,19 @@ Widget chatRowView(
         rootId: _currentRootId(state),
       );
     case HistoryMoreRow():
-      return _HistoryMoreButton(state: state, colors: colors);
+      return HistoryMoreButton(
+        loading: state.loadingOlder,
+        onLoad: state.loadOlder,
+        colors: colors,
+      );
     case HistoryTruncatedRow():
       return _HistoryTruncatedNotice(colors: colors);
     case final StreamingProcessRow r:
-      return _StreamingProcessGroup(state: state, colors: colors, group: r.group);
+      return _StreamingProcessGroup(
+        state: state,
+        colors: colors,
+        group: r.group,
+      );
     case StreamingTextRow():
       return _StreamingText(state: state, colors: colors);
     case MaxTokensRow():
@@ -194,10 +202,20 @@ class _RowFadeInState extends State<RowFadeIn>
 
 /// 「加载更早消息」入口：服务端还有更早事件时的显式入口
 /// （真机反馈 2026-11-04 第 5 项：上滑触发不可靠）。
-class _HistoryMoreButton extends StatelessWidget {
-  const _HistoryMoreButton({required this.state, required this.colors});
+///
+/// 2026-12-03 真机反馈「点击后没有任何反应，过一会才加载」：翻页是一次网络
+/// 往返，点下去到第一页回来之间必须有可见的等待态，否则用户以为没点上。
+/// 状态由外部传入（`state.loadingOlder`），这个 widget 自己不管请求。
+class HistoryMoreButton extends StatelessWidget {
+  const HistoryMoreButton({
+    super.key,
+    required this.loading,
+    required this.onLoad,
+    required this.colors,
+  });
 
-  final ChatState state;
+  final bool loading;
+  final VoidCallback onLoad;
   final DsColors colors;
 
   @override
@@ -205,17 +223,32 @@ class _HistoryMoreButton extends StatelessWidget {
     return Center(
       child: Padding(
         padding: const EdgeInsets.only(bottom: DsSpacing.blockGap),
-        child: state.loadingOlder
-            ? const Padding(
-                padding: EdgeInsets.all(8),
-                child: SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+        child: loading
+            ? Padding(
+                padding: const EdgeInsets.all(8),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: colors.labelSecondary,
+                      ),
+                    ),
+                    const SizedBox(width: DsSpacing.actionIconGap),
+                    Text(
+                      '正在加载更早消息…',
+                      style: DsTypography.chipLabel.copyWith(
+                        color: colors.labelTertiary,
+                      ),
+                    ),
+                  ],
                 ),
               )
             : TextButton.icon(
-                onPressed: state.loadOlder,
+                onPressed: onLoad,
                 icon: const Icon(Icons.expand_less, size: 18),
                 label: const Text('加载更早消息'),
               ),
@@ -271,10 +304,9 @@ class _StreamingProcessGroup extends StatelessWidget {
     final detail = appSettings.workStepsDetail;
     final key = processGroupKeyOf(group);
     final forceOpen = !state.isForceOpenDismissed(key);
-    bool answerable(String callId) =>
-        state.hitl.sessionQuestions(state.sessionId).any(
-          (q) => q.callId == callId,
-        );
+    bool answerable(String callId) => state.hitl
+        .sessionQuestions(state.sessionId)
+        .any((q) => q.callId == callId);
     // 粘性收起条：流式组同样支持钉顶收起（收起走 collapseProcessGroup，
     // 会写 _forceDismissed，后续不再强推展开）。
     final stickyKey = 'stream$key';

@@ -17,6 +17,9 @@ const _question =
     '顺便看一下为什么鸿蒙的 hap 构建要加 --no-codesign，'
     '还有 release 里那个 patched SDK 到底该放哪一层目录。';
 
+/// 一条真装不下限高的长提问：用来看「限高内滚」那一档。
+final _longQuestion = List.filled(12, _question).join();
+
 /// 把系统黑体注册成默认族，让 PNG 里能看清汉字。
 ///
 /// 测试环境只带 Ahem 占位字形（整张图全是方框，看不出字号和内边距）。
@@ -82,6 +85,19 @@ void main() {
                     colors: const DsColors(false),
                     expanded: true,
                     maxExpandedHeight: 160,
+                    onToggle: () {},
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    '展开态·超长提问（装不下才在限高内滚，拖得动）',
+                    style: TextStyle(fontSize: 11, color: Color(0xFF8A8F99)),
+                  ),
+                  const SizedBox(height: 6),
+                  PinnedQuestionCard(
+                    text: _longQuestion,
+                    colors: const DsColors(false),
+                    expanded: true,
+                    maxExpandedHeight: 96,
                     onToggle: () {},
                   ),
                 ],

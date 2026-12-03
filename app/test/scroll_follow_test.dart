@@ -182,6 +182,54 @@ void main() {
       expect(isBlockOffscreen(top: 0, height: 40, viewport: 0), isFalse);
     });
   });
+
+  group('pickPinnedQuestion（翻到哪一轮就钉哪一轮的提问）', () {
+    // 候选位置是**内容坐标**：scrollOffset 就是视口上沿在内容里的位置。
+    QuestionPinCandidate pin(String key, double top) =>
+        QuestionPinCandidate(key: key, top: top, bottom: top + 40);
+
+    test('没有提问行 → 不钉', () {
+      expect(pickPinnedQuestion(candidates: const [], scrollOffset: 900), isNull);
+    });
+
+    test('提问还在视口里 → 不钉', () {
+      expect(
+        pickPinnedQuestion(candidates: [pin('q2', 1000)], scrollOffset: 900),
+        isNull,
+      );
+    });
+
+    test('只有一条翻上去了 → 钉它', () {
+      expect(
+        pickPinnedQuestion(
+          candidates: [pin('q1', 100), pin('q2', 1000)],
+          scrollOffset: 900,
+        ),
+        'q1',
+      );
+    });
+
+    test('往上翻历史：钉的是视口上方最近的那条，不是最新那条', () {
+      expect(
+        pickPinnedQuestion(
+          candidates: [pin('q1', 100), pin('q2', 400), pin('q3', 1500)],
+          scrollOffset: 900,
+        ),
+        'q2',
+      );
+    });
+
+    test('还差半行才算翻上去 → 不钉（和 isBlockOffscreen 同口径）', () {
+      expect(
+        pickPinnedQuestion(candidates: [pin('q1', 880)], scrollOffset: 900),
+        isNull,
+      );
+      expect(
+        pickPinnedQuestion(candidates: [pin('q1', 860)], scrollOffset: 900),
+        'q1',
+      );
+    });
+  });
 }
 
 /// 仅供构造通知用：ScrollNotification.context 是必填但判据不读它。

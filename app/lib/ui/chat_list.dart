@@ -117,8 +117,11 @@ class _ChatListState extends State<ChatList> {
 
   /// 行级 widget 缓存：行对象、上方向距、正文列宽都没变就复用同一个 widget。
   /// 行内容来自行自身的才进缓存（ChatRow.cacheable），流式正文不进。
-  final Map<String, ({ChatRow row, double gap, double columnMax, Widget widget})>
-      _built = {};
+  final Map<
+    String,
+    ({ChatRow row, double gap, double columnMax, Widget widget})
+  >
+  _built = {};
 
   /// 上一批行的主键，用来判「哪些是新行」（新行播入场动画）。
   Set<String> _previousKeys = const {};
@@ -149,9 +152,10 @@ class _ChatListState extends State<ChatList> {
   bool _scanning = false;
 
   /// 推给目录面板的快照：面板订阅它，翻页后就地刷新（不再关掉重开）。
-  final ValueNotifier<ChatDirectoryView> _dirFeed = ValueNotifier<ChatDirectoryView>(
-    const ChatDirectoryView(entries: [], hasOlder: false),
-  );
+  final ValueNotifier<ChatDirectoryView> _dirFeed =
+      ValueNotifier<ChatDirectoryView>(
+        const ChatDirectoryView(entries: [], hasOlder: false),
+      );
 
   @override
   void initState() {
@@ -203,6 +207,8 @@ class _ChatListState extends State<ChatList> {
     _questionImages = 0;
     _questionStuck = false;
     _questionExpanded = false;
+    _questionRows = const [];
+    _questionSpan.clear();
     _scrollToBottomDeferred(animated: false);
   }
 
@@ -241,8 +247,7 @@ class _ChatListState extends State<ChatList> {
       if (state.stickyVisible) state.setStickyVisible(false);
       return;
     }
-    final stackBox =
-        _stackKey.currentContext?.findRenderObject() as RenderBox?;
+    final stackBox = _stackKey.currentContext?.findRenderObject() as RenderBox?;
     final headerBox =
         entry.headerKey.currentContext?.findRenderObject() as RenderBox?;
     if (stackBox == null || headerBox == null || !headerBox.hasSize) {
@@ -261,8 +266,7 @@ class _ChatListState extends State<ChatList> {
     if (entry == null) return;
     // 被折叠掉、且位于视口顶以上的高度 = 折叠后要把滚动位置补回去的量。
     var delta = 0.0;
-    final stackBox =
-        _stackKey.currentContext?.findRenderObject() as RenderBox?;
+    final stackBox = _stackKey.currentContext?.findRenderObject() as RenderBox?;
     final bodyBox =
         entry.bodyKey.currentContext?.findRenderObject() as RenderBox?;
     if (stackBox != null && bodyBox != null && bodyBox.hasSize) {
@@ -307,41 +311,59 @@ class _ChatListState extends State<ChatList> {
     });
   }
 
-  /// 量「本轮提问行」还在不在视口里，翻转钉住卡的显隐。
+  /// 量提问行的位置，决定顶部钉哪一条（没有就收起卡片）。
   ///
-  /// 判据是纯函数 [isBlockOffscreen]（有单测）；这里只负责取几何、落状态。
-  /// 行没被构建就等于离视口很远（懒构建只在视口 ±cacheExtent 内造行），
-  /// 直接算看不见。
+  /// 判据是纯函数 [pickPinnedQuestion]（有单测）；这里只负责取几何、落状态。
+  /// 行滚远了会被回收，所以每条量到的位置都按内容坐标记进 [\_questionSpan]，
+  /// 回收之后仍能判断它是否已经翻到视口上方。
   void _syncQuestionPin() {
-    if (!mounted) return;
-    final key = _questionKey;
-    if (key == null) {
-      if (_questionStuck) {
-        setState(() {
-          _questionStuck = false;
-          _questionExpanded = false;
-        });
-      }
+    if (!mounted || !_scroll.hasClients) return;
+    if (_questionRows.isEmpty) {
+      _applyQuestionPin(null);
       return;
     }
-    final rowBox = _rowKeys[key]?.currentContext?.findRenderObject();
     final viewBox = _scrollViewKey.currentContext?.findRenderObject();
-    var offscreen = true;
-    if (rowBox is RenderBox && rowBox.hasSize && viewBox is RenderBox) {
-      final top = rowBox.localToGlobal(Offset.zero, ancestor: viewBox).dy;
-      offscreen = isBlockOffscreen(
-        top: top,
-        height: rowBox.size.height,
-        viewport: viewBox.size.height,
+    if (viewBox is! RenderBox || !viewBox.hasSize) return;
+    final offset = _scroll.offset;
+    final candidates = <QuestionPinCandidate>[];
+    for (final q in _questionRows) {
+      final box = _rowKeys[q.key]?.currentContext?.findRenderObject();
+      if (box is RenderBox && box.hasSize) {
+        final top =
+            offset + box.localToGlobal(Offset.zero, ancestor: viewBox).dy;
+        _questionSpan[q.key] = (top: top, bottom: top + box.size.height);
+      }
+      final span = _questionSpan[q.key];
+      if (span == null) continue; // 从没被构建过：判不了，宁可不出卡片
+      candidates.add(
+        QuestionPinCandidate(key: q.key, top: span.top, bottom: span.bottom),
       );
     }
-    if (offscreen != _questionStuck) {
-      setState(() {
-        _questionStuck = offscreen;
-        // 提问又回到视野里：钉住卡自动收起，别再挡着正文。
-        if (!offscreen) _questionExpanded = false;
-      });
+    _applyQuestionPin(
+      pickPinnedQuestion(candidates: candidates, scrollOffset: offset),
+    );
+  }
+
+  /// 把「该钉哪条」落到状态上；只有真的变了才重建。
+  void _applyQuestionPin(String? key) {
+    ({String key, String text, int images})? row;
+    for (final q in _questionRows) {
+      if (q.key == key) {
+        row = q;
+        break;
+      }
     }
+    final stuck = row != null;
+    final changed = row?.key != _questionKey;
+    if (!changed && stuck == _questionStuck) return;
+    setState(() {
+      _questionKey = row?.key;
+      _questionText = row?.text ?? '';
+      _questionImages = row?.images ?? 0;
+      _questionStuck = stuck;
+      // 换了内容、或提问又回到视野：卡片收起，别拿旧展开态挡着正文。
+      if (changed || !stuck) _questionExpanded = false;
+    });
   }
 
   /// 目录条目（按行序列指纹缓存）。
@@ -541,8 +563,8 @@ class _ChatListState extends State<ChatList> {
       // 目标行这一帧还没构建：拿最近的已构建行 + 平均行高外推一段。
       final nearest = _nearestBuiltIndex(row);
       if (nearest == null) return;
-      final nearBox =
-          _rowKeys[_rows[nearest].key]?.currentContext?.findRenderObject();
+      final nearBox = _rowKeys[_rows[nearest].key]?.currentContext
+          ?.findRenderObject();
       if (nearBox is! RenderBox || !nearBox.attached) return;
       final nearOffset = RenderAbstractViewport.of(nearBox)
           .getOffsetToReveal(nearBox, 0.0)
@@ -761,24 +783,20 @@ class _ChatListState extends State<ChatList> {
         if (!previousKeys.contains(row.key)) row.key,
     };
 
-    // 本轮提问 = 最后一条用户消息（一轮从用户消息起、到轮尾行为止，所以取尾部
-    // 最近的那条就是当前这一轮的起点）。换了提问就把钉住卡复位成「看得见」，
-    // 等这一帧布局完再量真位置。
-    UserRow? question;
-    for (var i = rows.length - 1; i >= 0; i--) {
-      final row = rows[i];
-      if (row is UserRow) {
-        question = row;
-        break;
-      }
-    }
-    if (question?.key != _questionKey) {
-      _questionKey = question?.key;
-      _questionText = question?.message.text ?? '';
-      _questionImages = question?.message.images.length ?? 0;
-      _questionExpanded = false;
-      _questionStuck = false;
-    }
+    // 提问行清单（钉住卡用）：按行序先旧后新，位置在帧末再量。
+    // 卡片钉哪一条不是「最后一条提问」，而是「已经翻到视口上方的那一条」——
+    // 用户往上翻历史时，顶部该跟着换成那一轮的提问（2026-12-03 追加口径）。
+    _questionRows = [
+      for (final row in rows)
+        if (row is UserRow)
+          (
+            key: row.key,
+            text: row.message.text,
+            images: row.message.images.length,
+          ),
+    ];
+    final questionKeys = {for (final q in _questionRows) q.key};
+    _questionSpan.removeWhere((key, _) => !questionKeys.contains(key));
   }
 
   /// 本批新出现的主键（新行播入场动画）。
@@ -790,7 +808,13 @@ class _ChatListState extends State<ChatList> {
   // 卡片只是浮在列表上面，不进 sliver 布局——多一行会改动滚动几何和目录估值，
   // 而卡片出现本身不该让正文跳位。
 
-  /// 本轮提问行的主键（最后一条用户消息）；量它的位置决定卡片显隐。
+  /// 提问行清单（按行序先旧后新），卡片要从里面挑「已经翻到视口上方」的那条。
+  List<({String key, String text, int images})> _questionRows = const [];
+
+  /// 量过的提问行位置（内容坐标）。行被回收后靠它继续判断，别让卡片忽然消失。
+  final Map<String, ({double top, double bottom})> _questionSpan = {};
+
+  /// 当前钉住的提问行主键（null = 不钉，卡片收起）。
   String? _questionKey;
 
   /// 提问原文与附图张数（卡片直接显示，不必回头读行模型）。
@@ -849,171 +873,185 @@ class _ChatListState extends State<ChatList> {
         // 钉住卡：每帧布局完量一次（行可能刚被构建/回收，位置只有这时才准）。
         _scheduleQuestionPinSync();
 
+        // 顶部已经有粘性收起条时让位给它：两块都钉在顶栏下沿会叠在一起
+        // （2026-12-03 让位改造时顺手排掉）。
+        final stickyShown = state.stickyVisible && state.trackedEntry != null;
+        final pinVisible = _questionStuck && !stickyShown;
+
         return KeyedSubtree(
           key: _stackKey,
           child: Stack(
             children: [
-            NotificationListener<ScrollNotification>(
-              onNotification: _onScrollNotification,
-              // SelectionArea（第二轮反馈 E）：长按可选字复制，assistant 的
-              // gpt_markdown 内部 SelectableAdapter 注册到最近的 SelectionContainer。
-              // 2026-12-01：菜单里补「引用」，选中片段挂到输入条上方追问。
-              child: SelectionArea(
-                contextMenuBuilder: _buildSelectionMenu,
-                // 选区一变就把文字存下来：菜单回调触发时选区往往已经收起。
-                // 只记非空值——点菜单按钮可能先清空选区、再执行 onPressed，
-                // 若把空串也记进去，「引用」就拿到空文本了。
-                onSelectionChanged: (content) {
-                  final text = content?.plainText ?? '';
-                  if (text.isNotEmpty) _selectedText = text;
-                },
-                child: CustomScrollView(
-                  key: _scrollViewKey,
-                  controller: _scroll,
-                  center: _centerKey,
-                  anchor: anchor,
-                  keyboardDismissBehavior:
-                      ScrollViewKeyboardDismissBehavior.manual,
-                  slivers: [
-                    // 顶部呼吸空间：正文与顶栏下沿留一点空
-                    // （dsh-go 的 topInset + AppSpace.sm；这里顶栏已吃安全区，
-                    // 只留间距本身）。
-                    const SliverToBoxAdapter(
-                      child: SizedBox(height: DsSpacing.chatListTopGap),
-                    ),
-                    // before 段：反向生长。delegate 下标 i → rows[split-1-i]。
-                    SliverList(
-                      key: _beforeKey,
-                      delegate: SliverChildBuilderDelegate(
-                        (context, i) =>
-                            _buildRow(_split - 1 - i, state, columnMax),
-                        childCount: _split,
-                      ),
-                    ),
-                    // center 段：正向生长，从零滚动线往下长。
-                    SliverList(
-                      key: _centerKey,
-                      delegate: SliverChildBuilderDelegate(
-                        (context, i) =>
-                            _buildRow(_split + i, state, columnMax),
-                        childCount: _rows.length - _split,
-                      ),
-                    ),
-                    // 尾部留白：滚到底时最后一条消息停在渐隐带之上，不贴着
-                    // 输入条上沿被吃掉一截（dsh-go 的
-                    // `SliverToBoxAdapter(SizedBox(height: bottomPad))`；
-                    // 与 anchor 用同一个数，两处几何就自洽）。
-                    // 正文流末尾的附加内容（HITL 提问/审批卡）：跟消息一起滚，
-                    // 不钉在列表上方占屏（2026-11-28）。
-                    //
-                    // 外面套一层 SelectionContainer.disabled：卡里有 TextField，
-                    // 留在页面级 SelectionArea 里会跟选区抢手势/焦点——输入自定义
-                    // 回答时键盘反复弹起落下（2026-12-01 反馈）。输入框本身有自己
-                    // 的选区菜单，不需要页面级选区再管它。
-                    if (widget.trailing != null)
-                      SliverToBoxAdapter(
-                        child: SelectionContainer.disabled(
-                          child: widget.trailing!,
+              NotificationListener<ScrollNotification>(
+                onNotification: _onScrollNotification,
+                // 钉住卡不吃正文的点击（2026-12-03 真机反馈）：卡片出现时正文视口
+                // 整体让出一条 lane，内容从卡片下方开始，行本身不被盖住。
+                child: AnimatedPadding(
+                  duration: DsMotion.fabFade,
+                  curve: DsMotion.composerExpandCurve,
+                  padding: EdgeInsets.only(
+                    top: pinVisible ? DsSpacing.questionPinLaneHeight : 0,
+                  ),
+                  // SelectionArea（第二轮反馈 E）：长按可选字复制，assistant 的
+                  // gpt_markdown 内部 SelectableAdapter 注册到最近的 SelectionContainer。
+                  // 2026-12-01：菜单里补「引用」，选中片段挂到输入条上方追问。
+                  child: SelectionArea(
+                    contextMenuBuilder: _buildSelectionMenu,
+                    // 选区一变就把文字存下来：菜单回调触发时选区往往已经收起。
+                    // 只记非空值——点菜单按钮可能先清空选区、再执行 onPressed，
+                    // 若把空串也记进去，「引用」就拿到空文本了。
+                    onSelectionChanged: (content) {
+                      final text = content?.plainText ?? '';
+                      if (text.isNotEmpty) _selectedText = text;
+                    },
+                    child: CustomScrollView(
+                      key: _scrollViewKey,
+                      controller: _scroll,
+                      center: _centerKey,
+                      anchor: anchor,
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.manual,
+                      slivers: [
+                        // 顶部呼吸空间：正文与顶栏下沿留一点空
+                        // （dsh-go 的 topInset + AppSpace.sm；这里顶栏已吃安全区，
+                        // 只留间距本身）。
+                        const SliverToBoxAdapter(
+                          child: SizedBox(height: DsSpacing.chatListTopGap),
                         ),
-                      ),
-                    SliverToBoxAdapter(child: SizedBox(height: bottomPad)),
-                  ],
-                ),
-              ),
-            ),
-            // 右侧把手：点一下弹「正文目录」（按轮次列出、点一条跳过去）。
-            // 2026-12-02 用户反馈「右侧完全没有提示」——原来只有一条透明的
-            // 命中区，等于没有入口；现在挂一颗看得见的小胶囊，命中区覆盖
-            // 整条右缘（translucent 让拖动照旧落到下层滚动视图）。
-            if (entries.length > 1)
-              Positioned(
-                right: 0,
-                top: 0,
-                bottom: 0,
-                width: DsSpacing.chatDirectoryStripWidth,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.translucent,
-                  onTap: _openDirectory,
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: ChatDirectoryHandle(colors: colors),
+                        // before 段：反向生长。delegate 下标 i → rows[split-1-i]。
+                        SliverList(
+                          key: _beforeKey,
+                          delegate: SliverChildBuilderDelegate(
+                            (context, i) =>
+                                _buildRow(_split - 1 - i, state, columnMax),
+                            childCount: _split,
+                          ),
+                        ),
+                        // center 段：正向生长，从零滚动线往下长。
+                        SliverList(
+                          key: _centerKey,
+                          delegate: SliverChildBuilderDelegate(
+                            (context, i) =>
+                                _buildRow(_split + i, state, columnMax),
+                            childCount: _rows.length - _split,
+                          ),
+                        ),
+                        // 尾部留白：滚到底时最后一条消息停在渐隐带之上，不贴着
+                        // 输入条上沿被吃掉一截（dsh-go 的
+                        // `SliverToBoxAdapter(SizedBox(height: bottomPad))`；
+                        // 与 anchor 用同一个数，两处几何就自洽）。
+                        // 正文流末尾的附加内容（HITL 提问/审批卡）：跟消息一起滚，
+                        // 不钉在列表上方占屏（2026-11-28）。
+                        //
+                        // 外面套一层 SelectionContainer.disabled：卡里有 TextField，
+                        // 留在页面级 SelectionArea 里会跟选区抢手势/焦点——输入自定义
+                        // 回答时键盘反复弹起落下（2026-12-01 反馈）。输入框本身有自己
+                        // 的选区菜单，不需要页面级选区再管它。
+                        if (widget.trailing != null)
+                          SliverToBoxAdapter(
+                            child: SelectionContainer.disabled(
+                              child: widget.trailing!,
+                            ),
+                          ),
+                        SliverToBoxAdapter(child: SizedBox(height: bottomPad)),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            // 顶部粘性收起条：被跟踪块的标题行滑出视口顶后接管「收起」。
-            ListenableBuilder(
-              listenable: state,
-              builder: (context, _) {
-                final entry = state.trackedEntry;
-                if (!state.stickyVisible || entry == null) {
-                  return const SizedBox.shrink();
-                }
-                return Positioned(
+              // 右侧把手：点一下弹「正文目录」（按轮次列出、点一条跳过去）。
+              // 2026-12-02 用户反馈「右侧完全没有提示」——原来只有一条透明的
+              // 命中区，等于没有入口；现在挂一颗看得见的小胶囊，命中区覆盖
+              // 整条右缘（translucent 让拖动照旧落到下层滚动视图）。
+              if (entries.length > 1)
+                Positioned(
+                  right: 0,
                   top: 0,
+                  bottom: 0,
+                  width: DsSpacing.chatDirectoryStripWidth,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onTap: _openDirectory,
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: ChatDirectoryHandle(colors: colors),
+                    ),
+                  ),
+                ),
+              // 顶部粘性收起条：被跟踪块的标题行滑出视口顶后接管「收起」。
+              ListenableBuilder(
+                listenable: state,
+                builder: (context, _) {
+                  final entry = state.trackedEntry;
+                  if (!state.stickyVisible || entry == null) {
+                    return const SizedBox.shrink();
+                  }
+                  return Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: StickyCollapseBar(
+                      colors: colors,
+                      title: entry.title,
+                      onCollapse: _collapseSticky,
+                      onTapTitle: _jumpToSticky,
+                    ),
+                  );
+                },
+              ),
+              // 跳转最新 FAB：!atBottom && !scrolling 时渐显，点击只滚到底。
+              Positioned(
+                right: DsSpacing.fabMargin,
+                bottom: DsSpacing.fabMargin,
+                child: IgnorePointer(
+                  ignoring: !showFab,
+                  child: AnimatedOpacity(
+                    opacity: showFab ? DsMotion.fabOpacity : 0.0,
+                    duration: DsMotion.fabFade,
+                    child: _JumpToLatestFab(
+                      colors: colors,
+                      onTap: () => _scrollToBottom(animated: true),
+                    ),
+                  ),
+                ),
+              ),
+              // 钉住的本轮提问（2026-12-03）：提问行整块滑出视口后，正文最上方
+              // 浮一张小字卡片。它不进 sliver 布局，正文不会因为卡片出现而跳位。
+              if (_questionKey != null)
+                Positioned(
                   left: 0,
                   right: 0,
-                  child: StickyCollapseBar(
-                    colors: colors,
-                    title: entry.title,
-                    onCollapse: _collapseSticky,
-                    onTapTitle: _jumpToSticky,
-                  ),
-                );
-              },
-            ),
-            // 跳转最新 FAB：!atBottom && !scrolling 时渐显，点击只滚到底。
-            Positioned(
-              right: DsSpacing.fabMargin,
-              bottom: DsSpacing.fabMargin,
-              child: IgnorePointer(
-                ignoring: !showFab,
-                child: AnimatedOpacity(
-                  opacity: showFab ? DsMotion.fabOpacity : 0.0,
-                  duration: DsMotion.fabFade,
-                  child: _JumpToLatestFab(
-                    colors: colors,
-                    onTap: () => _scrollToBottom(animated: true),
-                  ),
-                ),
-              ),
-            ),
-            // 钉住的本轮提问（2026-12-03）：提问行整块滑出视口后，正文最上方
-            // 浮一张小字卡片。它不进 sliver 布局，正文不会因为卡片出现而跳位。
-            if (_questionKey != null)
-              Positioned(
-                left: 0,
-                right: 0,
-                top: DsSpacing.questionPinTopGap,
-                child: IgnorePointer(
-                  ignoring: !_questionStuck,
-                  child: AnimatedOpacity(
-                    opacity: _questionStuck ? 1.0 : 0.0,
-                    duration: DsMotion.fabFade,
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(maxWidth: columnMax),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: DsSpacing.screenPad,
-                          ),
-                          child: PinnedQuestionCard(
-                            text: _questionText,
-                            images: _questionImages,
-                            colors: colors,
-                            expanded: _questionExpanded,
-                            maxExpandedHeight: _viewport > 0
-                                ? _viewport * DsSpacing.questionPinMaxFraction
-                                : 0,
-                            onToggle: () => setState(() {
-                              _questionExpanded = !_questionExpanded;
-                            }),
+                  top: DsSpacing.questionPinTopGap,
+                  child: IgnorePointer(
+                    ignoring: !pinVisible,
+                    child: AnimatedOpacity(
+                      opacity: pinVisible ? 1.0 : 0.0,
+                      duration: DsMotion.fabFade,
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(maxWidth: columnMax),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: DsSpacing.screenPad,
+                            ),
+                            child: PinnedQuestionCard(
+                              text: _questionText,
+                              images: _questionImages,
+                              colors: colors,
+                              expanded: _questionExpanded,
+                              maxExpandedHeight: _viewport > 0
+                                  ? _viewport * DsSpacing.questionPinMaxFraction
+                                  : 0,
+                              onToggle: () => setState(() {
+                                _questionExpanded = !_questionExpanded;
+                              }),
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
             ],
           ),
         );
@@ -1078,7 +1116,12 @@ class _ChatListState extends State<ChatList> {
       ),
     );
     if (row.cacheable && !fresh) {
-      _built[row.key] = (row: row, gap: gap, columnMax: columnMax, widget: keyed);
+      _built[row.key] = (
+        row: row,
+        gap: gap,
+        columnMax: columnMax,
+        widget: keyed,
+      );
     }
     return keyed;
   }

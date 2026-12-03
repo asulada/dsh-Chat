@@ -60,12 +60,16 @@ class DsSpacing {
   // ── 过程行骨架（dsh-go StreamRow，2026-11-22 完整复刻）──
   /// 图形列宽：工具图标 / 思考图形都居中在这一格。
   static const streamLead = 24.0;
+
   /// 图形列 → 文字列间距。
   static const streamGap = 8.0;
+
   /// 文字列起点 = lead + gap，展开体也从这里起。
   static const streamIndent = 32.0;
+
   /// 单行最小高：24 图形 + 上下各 4。
   static const streamMinHeight = 32.0;
+
   /// 点按高亮向两侧溢出的宽度。
   static const streamBleed = 8.0;
 
@@ -285,8 +289,10 @@ class DsSpacing {
   // ---- AI 显式标识角标（docs/design-tokens.md §4.26）----
   /// 角标左右内边距：字号 9 的「AI」两侧各 4，视觉上像上标。
   static const aiMarkPadH = 4.0;
+
   /// 角标上下内边距：压到 1，避免撑高正文首行。
   static const aiMarkPadV = 1.0;
+
   /// 角标圆角：与 inlineCodeRadius 同档，小尺寸下不显生硬。
   static const aiMarkRadius = 4.0;
 
@@ -395,6 +401,7 @@ class DsSpacing {
   // ---- 输入条上方的「当前活动」条（dsh-go activity_strip） ----
   /// 条子圆角（胶囊）。
   static const activityStripRadius = 18.0;
+
   /// 会话面板顶部 TAB 胶囊的固定宽度：等宽才能让选中项稳稳定在正中。
   static const tabChipWidth = 78.0;
 
@@ -586,6 +593,11 @@ class DsSpacing {
 
   /// 展开态的限高（占正文视口比例）：超过就在卡片内部滚，别把正文全盖住。
   static const questionPinMaxFraction = 0.45;
+
+  /// 卡片出现时正文视口让出的高度：折叠态卡高（`questionPinPadV` × 2 +
+  /// 12 号字行高 18 = 30）加上离顶距离。2026-12-03 真机反馈「卡片压住列表
+  /// 最上面那行、点不到加载更早消息」——改成让位而不是覆盖。
+  static const questionPinLaneHeight = questionPinTopGap + 30.0;
 
   /// 状态点与状态文字之间的间距。
   static const chatStatusDotGap = 5.0;
