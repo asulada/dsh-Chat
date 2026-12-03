@@ -70,13 +70,22 @@ class _ImageViewerPageState extends State<_ImageViewerPage> {
             onTap: () => Navigator.of(context).pop(),
             onDoubleTapDown: (d) => _lastTapDown = d,
             onDoubleTap: _handleDoubleTap,
-            child: Center(
-              child: InteractiveViewer(
-                transformationController: _controller,
-                maxScale: 8,
-                minScale: 1,
-                boundaryMargin: const EdgeInsets.all(80),
-                child: Image.memory(widget.bytes, fit: BoxFit.contain),
+            // InteractiveViewer 必须占满整屏：以前它是 `Center` 的松约束子项，
+            // 盒子大小 = 图片自身尺寸，拖动时图片被自己的边界（默认
+            // `clipBehavior: Clip.hardEdge`）裁掉，看着像被黑边盖住
+            // （2026-12-04 真机反馈）。现在盒子撑满屏幕，图片用
+            // `BoxFit.contain` 在盒子内等比缩放，拖动/缩放都在屏幕范围内。
+            child: InteractiveViewer(
+              transformationController: _controller,
+              maxScale: 8,
+              minScale: 1,
+              boundaryMargin: const EdgeInsets.all(80),
+              child: SizedBox.expand(
+                child: Image.memory(
+                  widget.bytes,
+                  fit: BoxFit.contain,
+                  gaplessPlayback: true,
+                ),
               ),
             ),
           ),
