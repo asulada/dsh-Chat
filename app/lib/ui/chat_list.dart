@@ -37,6 +37,7 @@ import 'window_class.dart';
 import 'chat_row_view.dart';
 import 'chat_rows.dart';
 import 'chat_state.dart';
+import 'pinned_question.dart';
 import 'quote_preview.dart';
 import 'scroll_follow.dart';
 import 'work_steps.dart';
@@ -192,6 +193,12 @@ class _ChatListState extends State<ChatList> {
     _scannedTurns = const [];
     _scanning = false;
     _previousKeys = const {};
+    // 钉住卡属于上一个会话的提问：一起清（新会话的提问由 _deriveRows 重新认）。
+    _questionKey = null;
+    _questionText = '';
+    _questionImages = 0;
+    _questionStuck = false;
+    _questionExpanded = false;
     _scrollToBottomDeferred(animated: false);
   }
 
@@ -211,6 +218,56 @@ class _ChatListState extends State<ChatList> {
       // 用户滚回底部 → 恢复粘性意图（唯一恢复通道）。
       if (!wasAtBottom && atBottom) _wantsBottom = true;
       if (mounted) setState(() {});
+    }
+    // 滚一下就重新量提问行（钉住卡跟着显隐）。放到帧末量：滚动通知可能发生在
+    // 布局阶段，那时 setState 会炸。
+    _scheduleQuestionPinSync();
+  }
+
+  /// 帧末量一次钉住卡（同一帧里多次请求只排一次）。
+  void _scheduleQuestionPinSync() {
+    if (_questionSyncScheduled) return;
+    _questionSyncScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _questionSyncScheduled = false;
+      _syncQuestionPin();
+    });
+  }
+
+  /// 量「本轮提问行」还在不在视口里，翻转钉住卡的显隐。
+  ///
+  /// 判据是纯函数 [isBlockOffscreen]（有单测）；这里只负责取几何、落状态。
+  /// 行没被构建就等于离视口很远（懒构建只在视口 ±cacheExtent 内造行），
+  /// 直接算看不见。
+  void _syncQuestionPin() {
+    if (!mounted) return;
+    final key = _questionKey;
+    if (key == null) {
+      if (_questionStuck) {
+        setState(() {
+          _questionStuck = false;
+          _questionExpanded = false;
+        });
+      }
+      return;
+    }
+    final rowBox = _rowKeys[key]?.currentContext?.findRenderObject();
+    final viewBox = _scrollViewKey.currentContext?.findRenderObject();
+    var offscreen = true;
+    if (rowBox is RenderBox && rowBox.hasSize && viewBox is RenderBox) {
+      final top = rowBox.localToGlobal(Offset.zero, ancestor: viewBox).dy;
+      offscreen = isBlockOffscreen(
+        top: top,
+        height: rowBox.size.height,
+        viewport: viewBox.size.height,
+      );
+    }
+    if (offscreen != _questionStuck) {
+      setState(() {
+        _questionStuck = offscreen;
+        // 提问又回到视野里：钉住卡自动收起，别再挡着正文。
+        if (!offscreen) _questionExpanded = false;
+      });
     }
   }
 
@@ -625,10 +682,54 @@ class _ChatListState extends State<ChatList> {
       for (final row in rows)
         if (!previousKeys.contains(row.key)) row.key,
     };
+
+    // 本轮提问 = 最后一条用户消息（一轮从用户消息起、到轮尾行为止，所以取尾部
+    // 最近的那条就是当前这一轮的起点）。换了提问就把钉住卡复位成「看得见」，
+    // 等这一帧布局完再量真位置。
+    UserRow? question;
+    for (var i = rows.length - 1; i >= 0; i--) {
+      final row = rows[i];
+      if (row is UserRow) {
+        question = row;
+        break;
+      }
+    }
+    if (question?.key != _questionKey) {
+      _questionKey = question?.key;
+      _questionText = question?.message.text ?? '';
+      _questionImages = question?.message.images.length ?? 0;
+      _questionExpanded = false;
+      _questionStuck = false;
+    }
   }
 
   /// 本批新出现的主键（新行播入场动画）。
   Set<String> _freshKeys = const {};
+
+  // ---- 钉住的本轮提问（2026-12-03）----
+  //
+  // 用户要求：提问滑出视口后，正文最上方留一张小字卡片显示它，点一下看全文。
+  // 卡片只是浮在列表上面，不进 sliver 布局——多一行会改动滚动几何和目录估值，
+  // 而卡片出现本身不该让正文跳位。
+
+  /// 本轮提问行的主键（最后一条用户消息）；量它的位置决定卡片显隐。
+  String? _questionKey;
+
+  /// 提问原文与附图张数（卡片直接显示，不必回头读行模型）。
+  String _questionText = '';
+  int _questionImages = 0;
+
+  /// 提问行已经整块滑出视口 → 卡片挂在正文顶部。
+  bool _questionStuck = false;
+
+  /// 卡片展开态（用户点开看全文）。
+  bool _questionExpanded = false;
+
+  /// 量提问行位置用的参照坐标系（滚动视图自己的 RenderBox）。
+  final _scrollViewKey = GlobalKey();
+
+  /// 本帧是否已经排过一次帧末测量。
+  bool _questionSyncScheduled = false;
 
   /// 取一行的控件。
   ///
@@ -667,6 +768,9 @@ class _ChatListState extends State<ChatList> {
         final entries = _directoryEntries();
         _publishDirectory(entries);
 
+        // 钉住卡：每帧布局完量一次（行可能刚被构建/回收，位置只有这时才准）。
+        _scheduleQuestionPinSync();
+
         return Stack(
           children: [
             NotificationListener<ScrollNotification>(
@@ -684,6 +788,7 @@ class _ChatListState extends State<ChatList> {
                   if (text.isNotEmpty) _selectedText = text;
                 },
                 child: CustomScrollView(
+                  key: _scrollViewKey,
                   controller: _scroll,
                   center: _centerKey,
                   anchor: anchor,
@@ -771,6 +876,43 @@ class _ChatListState extends State<ChatList> {
                 ),
               ),
             ),
+            // 钉住的本轮提问（2026-12-03）：提问行整块滑出视口后，正文最上方
+            // 浮一张小字卡片。它不进 sliver 布局，正文不会因为卡片出现而跳位。
+            if (_questionKey != null)
+              Positioned(
+                left: 0,
+                right: 0,
+                top: DsSpacing.questionPinTopGap,
+                child: IgnorePointer(
+                  ignoring: !_questionStuck,
+                  child: AnimatedOpacity(
+                    opacity: _questionStuck ? 1.0 : 0.0,
+                    duration: DsMotion.fabFade,
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: columnMax),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: DsSpacing.screenPad,
+                          ),
+                          child: PinnedQuestionCard(
+                            text: _questionText,
+                            images: _questionImages,
+                            colors: colors,
+                            expanded: _questionExpanded,
+                            maxExpandedHeight: _viewport > 0
+                                ? _viewport * DsSpacing.questionPinMaxFraction
+                                : 0,
+                            onToggle: () => setState(() {
+                              _questionExpanded = !_questionExpanded;
+                            }),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
           ],
         );
       },

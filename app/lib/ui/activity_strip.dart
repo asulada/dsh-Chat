@@ -39,6 +39,10 @@ LiveActivity? liveActivityOf({
   required bool streaming,
 }) {
   if (!streaming) return null;
+  // 渲染层兜底：`streaming` 是会过期的变化标记（收尾帧丢一次就永久为真），
+  // 而历史里末轮的 turn 边界不会过期。末轮已收尾就当作没在生成，
+  // 否则「思考中 · 秒表」会一直挂在输入条上方（真机 2026-12-02）。
+  if (lastTurnClosedInHistory(messages)) return null;
   final turn = lastTurnOf(messages);
   final from = turn?.start ?? 0;
   for (var i = messages.length - 1; i >= from; i--) {

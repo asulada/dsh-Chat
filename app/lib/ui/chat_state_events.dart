@@ -13,6 +13,11 @@ void _onGatewayEvent(ChatState state, GatewayEvent event) {
     case DeltaEvent(:final delta):
       // 逐条 delta 不写诊断日志：流式期间每帧一条同步写盘会拖死 UI 线程（真机 ANR）。
       if (!state._isCurrent(delta.sessionId)) return;
+      // 这一轮已经收尾：迟到的 delta（断线前积压、重放、反压后补发）不许把
+      // streaming 重新点亮 —— 它不会再有第二次 turn.end 来关，输入条上方的
+      // 「思考中 · 秒表」就会一直挂着（真机 2026-12-02 反馈）。真要开新一轮时
+      // turn.start / 本端 send / session.status(running:true) 会先开闸。
+      if (state._turnClosed) return;
       switch (delta.kind) {
         case 'text':
           state.streamText += delta.text;
@@ -50,6 +55,7 @@ void _onGatewayEvent(ChatState state, GatewayEvent event) {
       // 新一轮开始：恢复流式态并复位截断提示（官方轮状态判据）。
       if (!state._isCurrent(sessionId)) return;
       state.streaming = true;
+      state._turnClosed = false; // 新一轮：闸门重新放开
       state.maxTokensNotice = false;
       state._notify();
     case TurnEndedEvent(:final sessionId, :final reasonKind):
@@ -58,6 +64,7 @@ void _onGatewayEvent(ChatState state, GatewayEvent event) {
       // 截断提示。TurnFailed（桥失败轮替代 turn.end）另有分支。
       if (!state._isCurrent(sessionId)) return;
       state.streaming = false;
+      state._turnClosed = true; // 收尾已到：之后的 delta 一律视为迟到
       state._clearStream();
       const abortKinds = {'aborted', 'interrupted', 'error'};
       if (!abortKinds.contains(reasonKind)) {
@@ -68,6 +75,7 @@ void _onGatewayEvent(ChatState state, GatewayEvent event) {
     case TurnFailedEvent(:final sessionId, :final message):
       if (!state._isCurrent(sessionId)) return;
       state.streaming = false;
+      state._turnClosed = true; // 失败轮同样收尾
       state.maxTokensNotice = false;
       state._clearStream();
       state.lastError = message;
@@ -90,11 +98,13 @@ void _onGatewayEvent(ChatState state, GatewayEvent event) {
       if (!state._isCurrent(sessionId)) return;
       if (running) {
         state.streaming = true;
+        state._turnClosed = false; // 服务端说还在跑：闸门放开
         state._notify();
         return;
       }
       if (!state.streaming) return;
       state.streaming = false;
+      state._turnClosed = true;
       state._clearStream();
       state.reloadHistory();
     case SessionSnapshotEvent(:final snapshot):

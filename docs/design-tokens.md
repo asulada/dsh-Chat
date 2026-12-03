@@ -355,6 +355,10 @@ ioCard/轮尾行/思考行全部复用既有语义色（mdCodeBlockBg/borderL1/b
 | 相邻过程行间距 | `DsSpacing.chatGapProcess` | 0 | 过程行成组，不额外拉开 |
 | 卡片与上下内容间距 | `DsSpacing.chatGapCard` | 12 | 本工程自定 |
 | 脚注行上方间距 | `DsSpacing.chatGapFootnote` | 4 | 本工程自定 |
+| 钉住提问卡离正文顶部 | `DsSpacing.questionPinTopGap` | 4 | 本工程自定（2026-12-03 用户要求） |
+| 钉住提问卡内边距（上下 / 左右） | `DsSpacing.questionPinPadV` / `questionPinPadH` | 6 / 10 | 本工程自定：比引用横幅(10/12)紧一档，它是浮在正文上的提示条 |
+| 钉住提问卡圆角 | `DsSpacing.questionPinRadius` | 10 | 用户气泡 20、正文方块 8 之间取中 |
+| 钉住提问卡展开态限高 | `DsSpacing.questionPinMaxFraction` | 视口 × 0.45 | 本工程自定：超过就在卡内滚，别把正文整片盖住 |
 | 列表行入场淡入 | `DsMotion.rowFadeIn` | 160ms | 本工程自定 |
 | 视口尺寸变化后的滚动校正上限 | `DsMotion.viewportCorrectionLimit` | 240 | dsh-go `_glideReach` 同量级 |
 | 状态点呼吸周期（busy） | `DsMotion.statusPulse` | 1200ms | dsh-go `StatusDot` 呼吸 1200ms |
@@ -363,6 +367,15 @@ ioCard/轮尾行/思考行全部复用既有语义色（mdCodeBlockBg/borderL1/b
 顶栏状态机（`ui/chat_header_status.dart`）：未连接→idle「未连接」；连接中→busy「连接中」；
 已断开/鉴权失败→error「已断开」；等待审批→warn「等待审批」；等待回答→warn「等待回答」；
 生成中→busy「生成中」；正常→ok（显示主机名）。颜色只是辅助，状态一律带文字。
+
+**钉住的本轮提问卡**（`ui/pinned_question.dart`，2026-12-03 用户要求）：本轮提问行
+（最后一条用户消息）**整块滑出视口**后，正文视口顶部浮一张小字卡片显示这句提问，
+点一下展开整段、再点收起。判据用 `isBlockOffscreen`（`ui/scroll_follow.dart`，纯函数有单测），
+取「完全看不见」而不是「碰到边界」，避免贴边那几像素来回抖；卡片不进 sliver 布局
+（多一行会改动滚动几何与目录估值），出现/消失只走透明度，正文因此不跳位。
+折叠态单行省略、字数上限 160（`chatDirectorySummary` 截断），纯图消息显示「［图片 ×N］」。
+配色沿用 `DsColors.bgLayer2` 底 + `borderL2` 描边 + `labelTertiary` 字（展开态 `labelSecondary`），
+不引入新色值。
 
 
 ### 4.12.1 鸿蒙落点（2026-11-21 移植）

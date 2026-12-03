@@ -549,6 +549,22 @@ class DsSpacing {
   /// 2026-11-28 从 16 / 6 收到 4，让它们彼此紧贴、最后一层紧挨输入框。
   static const dockStackGap = 4.0;
 
+  // ---- 钉住的本轮提问卡（docs/design-tokens.md §4.12，2026-12-03）----
+  /// 卡片离正文视口顶部（顶栏之下）的距离：留一点点，别贴着顶栏胶囊。
+  static const questionPinTopGap = 4.0;
+
+  /// 卡内上下内边距。
+  static const questionPinPadV = 6.0;
+
+  /// 卡内左右内边距。
+  static const questionPinPadH = 10.0;
+
+  /// 卡片圆角：浮在正文上的小块，比用户气泡(20)小、比正文方块(8)略圆。
+  static const questionPinRadius = 10.0;
+
+  /// 展开态的限高（占正文视口比例）：超过就在卡片内部滚，别把正文全盖住。
+  static const questionPinMaxFraction = 0.45;
+
   /// 状态点与状态文字之间的间距。
   static const chatStatusDotGap = 5.0;
 

@@ -188,6 +188,10 @@ Future<void> reloadChatHistory(ChatState state) async {
     // （缓冲空后 streamingProcess 为 null，页面上只剩持久组）。
     state.dropPersistedToolRows();
     state.rawEvents = mergeRefreshedRawEvents(state.rawEvents, page.rawEvents);
+    // 按服务端持久化真相校正「生成中」：收尾帧丢过一次之后就再没人关它，
+    // 重拉历史里的 turn/end 边界是唯一的兜底（真机 2026-12-02：思考中·秒表
+    // 一直挂在输入条上方）。
+    state.reconcileStreamingFromHistory();
     // 旧页还在 → 延续旧结论（更早的确实还没读完），别被「最后一页没更多」覆盖。
     state.historyHasMore = merged.keptOlder
         ? state.historyHasMore

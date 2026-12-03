@@ -160,6 +160,28 @@ void main() {
       expect(kInitialWantsBottom, isTrue);
     });
   });
+
+  group('isBlockOffscreen（钉住提问卡的显隐判据）', () {
+    test('整块在视口里 → 看得见', () {
+      expect(isBlockOffscreen(top: 100, height: 40, viewport: 600), isFalse);
+    });
+
+    test('整块滑到视口上方去了 → 看不见（用户往上拉太远）', () {
+      expect(isBlockOffscreen(top: -40, height: 40, viewport: 600), isTrue);
+    });
+
+    test('整块落在视口下方 → 看不见', () {
+      expect(isBlockOffscreen(top: 600, height: 40, viewport: 600), isTrue);
+    });
+
+    test('贴着上沿还剩半行 → 仍算看得见（别在边界上抖）', () {
+      expect(isBlockOffscreen(top: -20, height: 40, viewport: 600), isFalse);
+    });
+
+    test('还没布局（视口高 0）→ 当看得见，别先冒卡片', () {
+      expect(isBlockOffscreen(top: 0, height: 40, viewport: 0), isFalse);
+    });
+  });
 }
 
 /// 仅供构造通知用：ScrollNotification.context 是必填但判据不读它。

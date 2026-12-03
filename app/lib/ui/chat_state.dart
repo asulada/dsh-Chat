@@ -25,10 +25,12 @@ import 'composer_drafts.dart';
 import 'quote_preview.dart';
 import 'session_groups.dart';
 import 'streaming_tools.dart';
+import 'work_steps.dart';
 
 export 'hitl_state.dart';
 
 part 'chat_state_events.dart';
+part 'chat_state_watchdog.dart';
 part 'chat_state_ws.dart';
 
 /// 纯函数：取 [0..end] 区间里最后一条有正文的用户消息文本
@@ -301,6 +303,20 @@ class ChatState extends ChangeNotifier with GroupExpandState, ChatSetupState {
   String streamReasoning = '';
   bool streaming = false;
 
+  /// 本轮已经收尾（turn.end / turn.failed / session.status(running:false) 之后
+  /// 置位，下一条 turn.start、本端 send、或服务端说 running=true 才重新开闸）。
+  ///
+  /// 挡的是**迟到/重放的 delta**：它们曾经能把刚结束的轮重新点亮，而这一轮
+  /// 不会再有第二次 turn.end 来关它 —— 输入条上方的「思考中 · 秒表」就一直
+  /// 挂着，直到退出会话重建内存状态（真机 2026-12-02 反馈）。
+  bool _turnClosed = false;
+
+  /// 「生成中」看门狗（实现与理由见 `chat_state_watchdog.dart`）。
+  Timer? _streamWatchdog;
+  DateTime _lastFrameAt = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _watchdogLastTryAt = DateTime.fromMillisecondsSinceEpoch(0);
+  Duration _watchdogRetryGap = _streamSilence;
+
   /// 错误条文案。用 setter 而不是裸字段：任何直接赋值（包括置 null）都要
   /// 清掉上一次的「重试」动作，避免错误内容换了、按钮还挂着旧回调。
   String? _lastError;
@@ -542,6 +558,7 @@ class ChatState extends ChangeNotifier with GroupExpandState, ChatSetupState {
     // 累积，与 reloadHistory 拉回的落库内容衔接、不重复。
     // newChat() 一直有 _clearStream()，openSession 漏了。
     streaming = false;
+    _turnClosed = false; // 换会话：闸门属于上一个会话的轮
     _clearStream();
     if (snapshot != null) {
       // 快照里的消息是同一会话的最后一屏；直接铺上，后台 reload 再对齐增量。
@@ -590,6 +607,7 @@ class ChatState extends ChangeNotifier with GroupExpandState, ChatSetupState {
     historyRequestId++; // 作废上一会话仍在路上的历史应答
     loadingHistory = false; // 新对话没有待加载的历史
     streaming = false; // 生成中标记属于上一会话，不清会带成新会话的空「生成中」
+    _turnClosed = false;
     messages = [];
     commandCards.clear(); // 新对话不继承上一会话的命令卡
     queue = const [];
@@ -659,6 +677,8 @@ class ChatState extends ChangeNotifier with GroupExpandState, ChatSetupState {
     // delta 再置回 true（本版本不做多回合队列跟踪，属已知简化）。
     if (!streaming || mode == 'steer') _clearStream();
     streaming = true;
+    _turnClosed = false; // 新的一轮从本端起头：迟到 delta 的闸门重新放开
+    touchStreamWatchdog(this); // 桥一句话都不回时也要有兜底（收尾帧丢失自愈）
     maxTokensNotice = false;
     notifyListeners();
     // 发送期间用户可能切走：这个值在 try 外声明，catch 里也能判断回执属不属于当前视图。
@@ -790,6 +810,7 @@ class ChatState extends ChangeNotifier with GroupExpandState, ChatSetupState {
     final id = sessionId;
     if (!streaming || id == null || id.isEmpty) return;
     streaming = false;
+    _turnClosed = true; // 已请求停止：迟到的 delta 不再点亮
     _clearStream();
     lastError = null;
     notifyListeners();
@@ -918,6 +939,10 @@ class ChatState extends ChangeNotifier with GroupExpandState, ChatSetupState {
     _toolBuffer.clear();
   }
 
+  /// 历史重拉后按服务端的持久化真相校正「生成中」标记（实现见
+  /// `chat_state_watchdog.dart`）。
+  void reconcileStreamingFromHistory() => reconcileStreaming(this);
+
   /// 服务端统计投影（`session-stats` 帧：sessionStats/tokenUsage/contextPressure）。
   /// null = 没拉过，或桥太老（< 2.12 没有这一帧，回 UNKNOWN_TYPE）。
   Map<String, dynamic>? serverStats;
@@ -996,11 +1021,13 @@ class ChatState extends ChangeNotifier with GroupExpandState, ChatSetupState {
       }
     }
     _onGatewayEvent(this, event);
+    touchStreamWatchdog(this);
   }
 
   @override
   void dispose() {
     _toolRefreshTimer?.cancel();
+    _streamWatchdog?.cancel();
     _sub?.cancel();
     _stateSub?.cancel();
     appSettings.removeListener(notifyUi);

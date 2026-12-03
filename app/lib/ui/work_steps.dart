@@ -69,6 +69,47 @@ int? finalReplyIndexOf(List<ChatMessage> messages, TurnRange turn) {
   return keep;
 }
 
+/// 历史归一化事件（`{type, seq, time, data}`）的末尾轮边界是不是「轮结束」。
+///
+/// 从末尾往前找到第一条轮边界：`turn/end` → 这一轮在服务端眼里已经收尾；
+/// `turn/start` → 还在跑（或新的一轮已经起头）。两条都没有 → 这个会话还没
+/// 走过一轮，当作未收尾。
+///
+/// 为什么需要它：`streaming` 只由**变化**事件清（turn.end / turn.failed /
+/// session.status(running:false)），手机锁屏、隧道抖动、反压丢帧之后它们不会
+/// 再来第二次，本地标记就永久过期了；而持久化历史里那一对边界一直都在
+/// （桥 `src/host/chat/access.ts` 把 turn/start、turn/end 原样转出）。
+bool tailTurnEnded(List<Map<String, dynamic>> events) {
+  for (var i = events.length - 1; i >= 0; i--) {
+    final type = events[i]['type'];
+    if (type == 'turn/end') return true;
+    if (type == 'turn/start') return false;
+  }
+  return false;
+}
+
+/// 有没有还在路上的本地消息（乐观上屏，`seq < 0`）。
+///
+/// 命令卡（role == 'command'）不在服务端历史里，天生 seq = -1，不算「在路上」。
+bool hasPendingLocalMessage(List<ChatMessage> messages) =>
+    messages.any((m) => m.seq < 0 && m.role != 'command');
+
+/// 历史是否已经把末轮收尾：末条**服务端消息**带 `turnFinishedAt`（装配层只在
+/// 对上 `turn/end` 时填），且没有待落库的本地消息。
+///
+/// 命令卡（role == 'command'）拼在列表尾部但不在服务端历史里，跳过它们往后看。
+/// 渲染层的兜底判据：即便 `streaming` 标记过期，也不该继续显示「生成中」。
+bool lastTurnClosedInHistory(List<ChatMessage> messages) {
+  if (messages.isEmpty) return false;
+  if (hasPendingLocalMessage(messages)) return false;
+  for (var i = messages.length - 1; i >= 0; i--) {
+    final m = messages[i];
+    if (m.role == 'command') continue;
+    return m.turnFinishedAt != null;
+  }
+  return false;
+}
+
 /// 「收起后显示的回复」过滤入口：返回可见消息（保序）。
 /// 返回的元素与入参是同一批对象，列表装配层用它做 contains 判断。
 List<ChatMessage> visibleMessagesOf(

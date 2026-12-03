@@ -77,3 +77,17 @@ bool isUserScrollGesture(ScrollNotification notification) {
 
 /// 会话切换时重置的初始意图。
 const bool kInitialWantsBottom = true;
+
+/// 一行（或一块内容）是否**整块都在视口外**——钉住提问卡的显隐判据。
+///
+/// [top] 是这块在视口坐标系里的上沿（视口顶部为 0），[height] 是它的高度，
+/// [viewport] 是视口高。判据取「完全看不见」而不是「碰到边界」：贴边还剩半行
+/// 时卡片不该冒出，否则滑到边界那几像素会在显隐之间来回抖。
+bool isBlockOffscreen({
+  required double top,
+  required double height,
+  required double viewport,
+}) {
+  if (viewport <= 0) return false; // 还没布局：当看得见，别先冒卡片
+  return top + height <= 0 || top >= viewport;
+}
