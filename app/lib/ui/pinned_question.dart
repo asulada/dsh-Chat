@@ -76,28 +76,48 @@ class PinnedQuestionCard extends StatelessWidget {
               )..layout(maxWidth: constraints.maxWidth);
               final overflows = painter.height > maxExpandedHeight + 0.5;
               if (!overflows) return label;
+              // 底部渐隐只占最后 [pinFadeHeight] 一条，且内容末尾留出同样的高度：
+              // 滚到底时末行停在渐隐带上方，不会被淡化盖住（2026-12-03 用户反馈
+              // 「最后一行文字处在淡化效果上」）。也正因为有留白，才敢只在真
+              // 装不下时出现——装得下的提问走上面那条 return，什么都不加。
               return ConstrainedBox(
                 constraints: BoxConstraints(maxHeight: maxExpandedHeight),
-                child: ScrollConfiguration(
-                  // 限高内滚不带滚动条：一条 12 号字的短条，条子比正文还显眼。
-                  behavior: ScrollConfiguration.of(context)
-                      .copyWith(scrollbars: false),
-                  // 只有真装不下时才在底部渐隐一行——「下面还有」是实话。
-                  // 渐隐用卡面同色的 alpha 通道做遮罩，不引入新色值。
-                  child: ShaderMask(
-                    shaderCallback: (rect) => LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        colors.bgLayer1,
-                        colors.bgLayer1,
-                        colors.bgLayer1.withValues(alpha: 0),
-                      ],
-                      stops: const [0.0, 0.78, 1.0],
-                    ).createShader(rect),
-                    blendMode: BlendMode.dstIn,
-                    child: SingleChildScrollView(child: label),
-                  ),
+                child: Stack(
+                  children: [
+                    ScrollConfiguration(
+                      // 限高内滚不带滚动条：一条 12 号字的短条，条子比正文还显眼。
+                      behavior: ScrollConfiguration.of(context)
+                          .copyWith(scrollbars: false),
+                      child: SingleChildScrollView(
+                        child: Padding(
+                          padding: const EdgeInsets.only(
+                            bottom: DsSpacing.pinFadeHeight,
+                          ),
+                          child: label,
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      height: DsSpacing.pinFadeHeight,
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                colors.inputFill.withValues(alpha: 0),
+                                colors.inputFill,
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               );
             },

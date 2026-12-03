@@ -69,10 +69,7 @@ void main() {
 
   group('computeAtBottom', () {
     test('extentAfter 在容差内算贴底', () {
-      expect(
-        computeAtBottom(maxScrollExtent: 1000, pixels: 1000 - 24),
-        isTrue,
-      );
+      expect(computeAtBottom(maxScrollExtent: 1000, pixels: 1000 - 24), isTrue);
       expect(
         computeAtBottom(maxScrollExtent: 1000, pixels: 1000 - 23.9),
         isTrue,
@@ -130,8 +127,14 @@ void main() {
 
     test('程序滚动（dragDetails 为 null）不算用户手势', () {
       final m = metrics();
-      final start = ScrollStartNotification(metrics: m, context: _FakeContext());
-      final update = ScrollUpdateNotification(metrics: m, context: _FakeContext());
+      final start = ScrollStartNotification(
+        metrics: m,
+        context: _FakeContext(),
+      );
+      final update = ScrollUpdateNotification(
+        metrics: m,
+        context: _FakeContext(),
+      );
       expect(isUserScrollGesture(start), isFalse);
       expect(isUserScrollGesture(update), isFalse);
     });
@@ -149,7 +152,9 @@ void main() {
     test('其它通知类型一律不算', () {
       final m = metrics();
       expect(
-        isUserScrollGesture(ScrollEndNotification(metrics: m, context: _FakeContext())),
+        isUserScrollGesture(
+          ScrollEndNotification(metrics: m, context: _FakeContext()),
+        ),
         isFalse,
       );
     });
@@ -189,7 +194,10 @@ void main() {
         QuestionPinCandidate(key: key, top: top, bottom: top + 40);
 
     test('没有提问行 → 不钉', () {
-      expect(pickPinnedQuestion(candidates: const [], scrollOffset: 900), isNull);
+      expect(
+        pickPinnedQuestion(candidates: const [], scrollOffset: 900),
+        isNull,
+      );
     });
 
     test('提问还在视口里 → 不钉', () {
@@ -227,6 +235,25 @@ void main() {
       expect(
         pickPinnedQuestion(candidates: [pin('q1', 860)], scrollOffset: 900),
         'q1',
+      );
+    });
+
+    test('从没构建过的更早提问也算「在上方」（-∞ 占位）', () {
+      // chat_list 里对「排在最前一条已构建提问之前、但没被量过」的行用 -∞ 占位：
+      // 它必然在视口上方，不能让整张卡片因此消失（2026-12-03 用户反馈）。
+      expect(
+        pickPinnedQuestion(
+          candidates: [
+            QuestionPinCandidate(
+              key: 'old',
+              top: double.negativeInfinity,
+              bottom: double.negativeInfinity,
+            ),
+            pin('q2', 1200),
+          ],
+          scrollOffset: 900,
+        ),
+        'old',
       );
     });
   });

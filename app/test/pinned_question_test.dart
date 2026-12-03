@@ -126,6 +126,28 @@ void main() {
     );
   });
 
+  testWidgets('超限内滚：内容末尾留出渐隐带的高度，滚到底末行不被淡化', (tester) async {
+    final veryLong = List.filled(400, '问').join();
+    await tester.pumpWidget(_Host(text: veryLong, maxExpandedHeight: 60));
+    await tester.pump();
+    await tester.tap(find.byType(PinnedQuestionCard));
+    await tester.pumpAndSettle();
+
+    final pad = tester.widget<Padding>(
+      find
+          .descendant(
+            of: find.byType(SingleChildScrollView),
+            matching: find.byType(Padding),
+          )
+          .first,
+    );
+    expect(
+      (pad.padding as EdgeInsets).bottom,
+      DsSpacing.pinFadeHeight,
+      reason: '内容末尾要留出渐隐带的高度，否则滚到底时末行被淡掉',
+    );
+  });
+
   testWidgets('纯图提问没有文字也有占位', (tester) async {
     await tester.pumpWidget(const _Host(text: '   ', images: 2));
     await tester.pump();

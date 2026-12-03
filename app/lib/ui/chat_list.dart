@@ -329,19 +329,37 @@ class _ChatListState extends State<ChatList> {
     final viewBox = _scrollViewKey.currentContext?.findRenderObject();
     if (viewBox is! RenderBox || !viewBox.hasSize) return;
     final offset = _scroll.offset;
-    final candidates = <QuestionPinCandidate>[];
-    for (final q in _questionRows) {
+    // 先把当前真被构建的提问行量一遍，并记下最靠前的那条的下标。
+    var firstBuilt = -1;
+    for (var i = 0; i < _questionRows.length; i++) {
+      final q = _questionRows[i];
       final box = _rowKeys[q.key]?.currentContext?.findRenderObject();
-      if (box is RenderBox && box.hasSize) {
-        final top =
-            offset + box.localToGlobal(Offset.zero, ancestor: viewBox).dy;
-        _questionSpan[q.key] = (top: top, bottom: top + box.size.height);
-      }
+      if (box is! RenderBox || !box.hasSize) continue;
+      final top = offset + box.localToGlobal(Offset.zero, ancestor: viewBox).dy;
+      _questionSpan[q.key] = (top: top, bottom: top + box.size.height);
+      if (firstBuilt < 0) firstBuilt = i;
+    }
+    // 一条提问行都没构建出来时判不了，保持现状，别把卡片无端撤掉。
+    if (firstBuilt < 0) return;
+    final candidates = <QuestionPinCandidate>[];
+    for (var i = 0; i < _questionRows.length; i++) {
+      final q = _questionRows[i];
       final span = _questionSpan[q.key];
-      if (span == null) continue; // 从没被构建过：判不了，宁可不出卡片
-      candidates.add(
-        QuestionPinCandidate(key: q.key, top: span.top, bottom: span.bottom),
-      );
+      if (span != null) {
+        candidates.add(
+          QuestionPinCandidate(key: q.key, top: span.top, bottom: span.bottom),
+        );
+      } else if (i < firstBuilt) {
+        // 从来没被构建过、但排在最前那条构建行之前 —— 它一定在视口上方
+        // （2026-12-03 用户反馈：从没构建过的更早提问会让卡片整个不出现）。
+        candidates.add(
+          QuestionPinCandidate(
+            key: q.key,
+            top: double.negativeInfinity,
+            bottom: double.negativeInfinity,
+          ),
+        );
+      }
     }
     _applyQuestionPin(
       pickPinnedQuestion(candidates: candidates, scrollOffset: offset),

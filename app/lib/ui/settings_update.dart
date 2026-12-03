@@ -91,16 +91,21 @@ class _UpdateCheckRowState extends State<_UpdateCheckRow> {
           _changes = changes;
           _result = '发现新版本 ${rel.tag}，点此下载';
         });
-        await _showChangesDialog(rel, changes);
+        // 不 await：等的是用户关掉弹窗 + 整个下载过程，若在这里等，`_checking`
+        // 一直是 true，行上会一直挂着「正在检查…」，下载进度也顶不出来
+        // （2026-12-03 用户反馈「点了下载，还在显示正在检查更新」）。
+        unawaited(_showChangesDialog(rel, changes));
       } else {
         setState(() => _result = '已是最新版本（远端 ${rel.tag}）');
       }
     } on Exception {
       if (!mounted) return;
       final proxy = appSettings.updateProxyInUse;
-      setState(() => _result = proxy.isEmpty
-          ? '检查失败：连不上 GitHub（网络或代理）'
-          : '检查失败：经代理 $proxy 连不上 GitHub');
+      setState(
+        () => _result = proxy.isEmpty
+            ? '检查失败：连不上 GitHub（网络或代理）'
+            : '检查失败：经代理 $proxy 连不上 GitHub',
+      );
     } finally {
       if (mounted) setState(() => _checking = false);
     }
@@ -167,7 +172,9 @@ class _UpdateCheckRowState extends State<_UpdateCheckRow> {
   /// 不做「点了没反应」的黑洞。
   Future<void> _download(ReleaseInfo rel) async {
     if (!DshPlatform.supportsInAppUpdate) {
-      setState(() => _result = '请到${DshPlatform.updateStoreName}搜索「DSH Chat」升级');
+      setState(
+        () => _result = '请到${DshPlatform.updateStoreName}搜索「DSH Chat」升级',
+      );
       return;
     }
     final issue = proxyIssue(appSettings.updateProxyInUse);
@@ -272,7 +279,9 @@ class _UpdateProxyRow extends StatelessWidget {
                     children: [
                       Text(
                         '更新走代理',
-                        style: DsTypography.base.copyWith(color: c.labelPrimary),
+                        style: DsTypography.base.copyWith(
+                          color: c.labelPrimary,
+                        ),
                       ),
                       Text(
                         _summary(on: on, saved: saved, issue: issue),
@@ -283,10 +292,7 @@ class _UpdateProxyRow extends StatelessWidget {
                     ],
                   ),
                 ),
-                Switch(
-                  value: on,
-                  onChanged: (v) => _toggle(context, v),
-                ),
+                Switch(value: on, onChanged: (v) => _toggle(context, v)),
               ],
             ),
           ),
@@ -339,7 +345,9 @@ class _UpdateProxyRow extends StatelessWidget {
               Text(
                 '检查更新与下载 APK 都走这里；留空即直连。'
                 'Dart 的 HTTP 客户端不读手机系统代理，所以只能在这里配。',
-                style: DsTypography.caption.copyWith(color: colors.labelTertiary),
+                style: DsTypography.caption.copyWith(
+                  color: colors.labelTertiary,
+                ),
               ),
               if (scheme.startsWith('socks'))
                 Padding(
@@ -355,7 +363,10 @@ class _UpdateProxyRow extends StatelessWidget {
                   DropdownButton<String>(
                     value: scheme,
                     items: const [
-                      DropdownMenuItem(value: 'http://', child: Text('http://')),
+                      DropdownMenuItem(
+                        value: 'http://',
+                        child: Text('http://'),
+                      ),
                       DropdownMenuItem(
                         value: 'socks5://',
                         child: Text('socks5://'),
@@ -367,7 +378,9 @@ class _UpdateProxyRow extends StatelessWidget {
                   Expanded(
                     child: TextField(
                       controller: controller,
-                      decoration: const InputDecoration(hintText: '127.0.0.1:7890'),
+                      decoration: const InputDecoration(
+                        hintText: '127.0.0.1:7890',
+                      ),
                     ),
                   ),
                 ],
@@ -403,10 +416,7 @@ class _UpdateProxyRow extends StatelessWidget {
 // ---------- 断开连接 ----------
 
 class _DisconnectSection extends StatelessWidget {
-  const _DisconnectSection({
-    required this.colors,
-    required this.onDisconnect,
-  });
+  const _DisconnectSection({required this.colors, required this.onDisconnect});
 
   final DsColors colors;
   final Future<void> Function() onDisconnect;
