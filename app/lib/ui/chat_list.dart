@@ -108,6 +108,10 @@ class _ChatListState extends State<ChatList> {
   bool _atBottom = true;
   bool _scrolling = false;
 
+  /// 本轮滚动开始时的可滚动长度：解冻后只在「内容真的长高了」时才补滚底，
+  /// 免得把输入框为了露出光标而做的自滚拽回底部（见 shouldRepinAfterSettle）。
+  double _extentAtScrollStart = 0;
+
   Timer? _settleTimer;
   String? _sessionId;
 
@@ -622,6 +626,9 @@ class _ChatListState extends State<ChatList> {
         n is ScrollEndNotification) {
       if (!_scrolling) {
         _scrolling = true;
+        _extentAtScrollStart = _scroll.hasClients
+            ? _scroll.position.maxScrollExtent
+            : 0;
         if (mounted) setState(() {});
       }
       _restartSettleTimer();
@@ -636,8 +643,17 @@ class _ChatListState extends State<ChatList> {
       setState(() {
         _scrolling = false;
       });
-      // 解冻后若仍想贴底且已偏离，补一次滚底（补偿冻结期间新增内容）。
-      if (_wantsBottom && !_atBottom) {
+      // 解冻后若仍想贴底且内容在滚动期间长高了，补一次滚底；内容没变就不动，
+      // 那是输入框把光标滚进视野一类的自滚，拽回去会让正文一沉一浮。
+      final extentNow = _scroll.hasClients
+          ? _scroll.position.maxScrollExtent
+          : 0.0;
+      if (shouldRepinAfterSettle(
+        wantsBottom: _wantsBottom,
+        atBottom: _atBottom,
+        extentWhenScrollStarted: _extentAtScrollStart,
+        extentNow: extentNow,
+      )) {
         _scrollToBottomDeferred(animated: false);
       }
     });

@@ -230,6 +230,65 @@ void main() {
       );
     });
   });
+
+  group('shouldRepinAfterSettle（解冻后补不补滚底）', () {
+    test('想贴底、偏离了、内容长高了 → 补滚（流式正文追底）', () {
+      expect(
+        shouldRepinAfterSettle(
+          wantsBottom: true,
+          atBottom: false,
+          extentWhenScrollStarted: 1000,
+          extentNow: 1200,
+        ),
+        isTrue,
+      );
+    });
+
+    test('内容没变 → 不补（那是输入框自滚，拽回去会一沉一浮）', () {
+      expect(
+        shouldRepinAfterSettle(
+          wantsBottom: true,
+          atBottom: false,
+          extentWhenScrollStarted: 1000,
+          extentNow: 1000,
+        ),
+        isFalse,
+      );
+    });
+
+    test('内容变短 → 也不补', () {
+      expect(
+        shouldRepinAfterSettle(
+          wantsBottom: true,
+          atBottom: false,
+          extentWhenScrollStarted: 1000,
+          extentNow: 900,
+        ),
+        isFalse,
+      );
+    });
+
+    test('已经到了底，或者用户不想贴底 → 不补', () {
+      expect(
+        shouldRepinAfterSettle(
+          wantsBottom: true,
+          atBottom: true,
+          extentWhenScrollStarted: 1000,
+          extentNow: 1200,
+        ),
+        isFalse,
+      );
+      expect(
+        shouldRepinAfterSettle(
+          wantsBottom: false,
+          atBottom: false,
+          extentWhenScrollStarted: 1000,
+          extentNow: 1200,
+        ),
+        isFalse,
+      );
+    });
+  });
 }
 
 /// 仅供构造通知用：ScrollNotification.context 是必填但判据不读它。
