@@ -10,6 +10,8 @@ import 'package:material_ui/material_ui.dart';
 import '../bridge/gateway_rest.dart';
 import '../design/tokens.dart';
 import 'chat_state.dart';
+import 'image_viewer.dart';
+import 'md_image.dart';
 import 'md_viewer.dart';
 
 /// 常见可读文本扩展名：命中这些才当作「工作区文件」去打开。
@@ -90,6 +92,23 @@ Future<bool> openWorkspacePath(
     (s) => s.id == state.sessionId,
   );
   final cwd = current.isEmpty ? null : current.first.cwdAbsolute;
+
+  // 图片链接（`[截图](app/build/shots/x.png)`）先走全屏查看器：这类路径的
+  // 扩展名不在 kReadableExtensions 里，落到下面会当「不是文件」丢给浏览器，
+  // 手机上没有能打开它的程序 —— 点了等于没反应（2026-12-03 真机反馈）。
+  final imagePath = workspaceImagePathOf(raw, cwd: cwd);
+  if (imagePath != null) {
+    try {
+      final bytes = await loadWorkspaceImageBytes(state, imagePath);
+      if (!context.mounted) return true;
+      await openImageViewer(context, bytes: bytes);
+    } on Exception {
+      if (!context.mounted) return true;
+      _toastImageFailure(context, raw);
+    }
+    return true;
+  }
+
   final path = workspacePathOf(raw, cwd: cwd);
   if (path == null) return false;
   if (!context.mounted) return true;
@@ -138,4 +157,12 @@ Future<Uint8List> loadWorkspaceImageBytes(
     resolved.path,
   );
   return Uint8List.fromList(bytes);
+}
+
+/// 图片取不到时的提示：手机端只弹一条，不打断阅读。
+void _toastImageFailure(BuildContext context, String raw) {
+  final name = raw.split('/').where((s) => s.isNotEmpty).lastOrNull ?? raw;
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(content: Text('取不到这张图：$name')),
+  );
 }

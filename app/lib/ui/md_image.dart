@@ -18,6 +18,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../bridge/gateway_events.dart';
 import '../design/tokens.dart';
+import 'image_viewer.dart';
 
 /// 当作图片打开的扩展名。**必须**是图片：正文里 `.dart`、`.md` 这类路径
 /// 由 `workspace_link.dart` 走全屏查看页，不该在这里抢。
@@ -55,7 +56,11 @@ String? workspaceImagePathOf(String raw, {String? cwd}) {
   // Markdown 里常把路径写在句子里，行尾标点要剔掉（与 workspacePathOf 同口径，
   // 另外补上中文全角句读 —— 正文是中文时 `x.png）。` 这种尾巴很常见）。
   path = path.replaceAll(
-    RegExp(r'[.,;:)\]}' "'" r'。，、；：）】」』！？]+$'),
+    RegExp(
+      r'[.,;:)\]}'
+      "'"
+      r'。，、；：）】」』！？]+$',
+    ),
     '',
   );
   if (path.isEmpty) return null;
@@ -107,10 +112,8 @@ class _DsMarkdownImageState extends State<DsMarkdownImage> {
   String? _error;
   bool _loading = false;
 
-  bool get _isNetwork => RegExp(
-    r'^https?://',
-    caseSensitive: false,
-  ).hasMatch(widget.url.trim());
+  bool get _isNetwork =>
+      RegExp(r'^https?://', caseSensitive: false).hasMatch(widget.url.trim());
 
   bool get _isData => widget.url.trimLeft().toLowerCase().startsWith('data:');
 
@@ -200,14 +203,18 @@ class _DsMarkdownImageState extends State<DsMarkdownImage> {
 
     final bytes = _bytes;
     if (bytes != null) {
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(8),
-        child: Image.memory(
-          bytes,
-          width: w,
-          height: h,
-          fit: BoxFit.contain,
-          errorBuilder: (_, _, _) => _fallback(colors, '格式不支持'),
+      // 点图放大（与历史图片同口径：黑底 + 双指缩放）。
+      return GestureDetector(
+        onTap: () => unawaited(openImageViewer(context, bytes: bytes)),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(8),
+          child: Image.memory(
+            bytes,
+            width: w,
+            height: h,
+            fit: BoxFit.contain,
+            errorBuilder: (_, _, _) => _fallback(colors, '格式不支持'),
+          ),
         ),
       );
     }
@@ -220,19 +227,21 @@ class _DsMarkdownImageState extends State<DsMarkdownImage> {
           height: h,
           fit: BoxFit.contain,
           errorBuilder: (_, _, _) => _fallback(colors, '网络图加载失败'),
-          loadingBuilder: (ctx, child, progress) => progress == null
-              ? child
-              : _placeholder(colors, '加载中…'),
+          loadingBuilder: (ctx, child, progress) =>
+              progress == null ? child : _placeholder(colors, '加载中…'),
         ),
       );
     }
 
     final pending = _path == null && !_isNetwork && !_isData;
-    final label = _error ?? (_loading ? '取图中…' : (pending ? '待定位工作目录' : '无法预览'));
+    final label =
+        _error ?? (_loading ? '取图中…' : (pending ? '待定位工作目录' : '无法预览'));
     // 路径未知也能点：多半是会话工作目录还没到，点一下重算再取。
-    final canRetry = widget.loadBytes != null &&
+    final canRetry =
+        widget.loadBytes != null &&
         (_error != null || pending) &&
-        (_path != null || workspaceImagePathOf(widget.url, cwd: widget.cwd) != null);
+        (_path != null ||
+            workspaceImagePathOf(widget.url, cwd: widget.cwd) != null);
     final card = _fallback(
       colors,
       label,
@@ -251,7 +260,10 @@ class _DsMarkdownImageState extends State<DsMarkdownImage> {
     height: 60,
     alignment: Alignment.center,
     color: colors.bgLayer2,
-    child: Text(text, style: DsTypography.small.copyWith(color: colors.labelTertiary)),
+    child: Text(
+      text,
+      style: DsTypography.small.copyWith(color: colors.labelTertiary),
+    ),
   );
 
   Widget _fallback(
@@ -281,12 +293,16 @@ class _DsMarkdownImageState extends State<DsMarkdownImage> {
                   name ?? text,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: DsTypography.small.copyWith(color: colors.labelPrimary),
+                  style: DsTypography.small.copyWith(
+                    color: colors.labelPrimary,
+                  ),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   text,
-                  style: DsTypography.small.copyWith(color: colors.labelTertiary),
+                  style: DsTypography.small.copyWith(
+                    color: colors.labelTertiary,
+                  ),
                 ),
               ],
             ),
@@ -295,7 +311,11 @@ class _DsMarkdownImageState extends State<DsMarkdownImage> {
       ),
     );
     if (onTap == null) return body;
-    return InkWell(borderRadius: BorderRadius.circular(8), onTap: onTap, child: body);
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: onTap,
+      child: body,
+    );
   }
 }
 

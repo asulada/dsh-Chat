@@ -4,6 +4,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -143,11 +144,31 @@ class _MdViewerPageState extends State<MdViewerPage> {
                       horizontal: DsSpacing.hMargin,
                       vertical: DsSpacing.screenPad,
                     ),
-                    child: DsMarkdownView(text: _text ?? '', colors: c),
+                    // 文档里的相对图片按**这个文件所在的目录**拼（不是会话 cwd）：
+                    // `docs/guide.md` 里写 `![](img/a.png)` 指的是 `docs/img/a.png`。
+                    child: DsMarkdownView(
+                      text: _text ?? '',
+                      colors: c,
+                      cwd: _dirOf(widget.absolutePath),
+                      loadImageBytes: (path) => _loadImageBytes(widget.gateway, path),
+                    ),
                   ),
                 ),
               ),
       ),
     );
   }
+}
+
+/// 路径的父目录（以 / 结尾去掉，保证 `$dir/$rel` 不会拼出双斜杠）。
+String _dirOf(String absolutePath) {
+  final at = absolutePath.lastIndexOf('/');
+  return at <= 0 ? absolutePath : absolutePath.substring(0, at);
+}
+
+/// 取文档里的图片字节：`roots/resolve` → `roots/{id}/content`（与会话正文同一条路）。
+Future<Uint8List> _loadImageBytes(GatewayClient gateway, String absolutePath) async {
+  final resolved = await gatewayResolvePath(gateway, absolutePath);
+  final bytes = await gatewayReadFileBytes(gateway, resolved.rootId, resolved.path);
+  return Uint8List.fromList(bytes);
 }
