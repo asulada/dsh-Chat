@@ -210,7 +210,7 @@ App 实测墨迹高（density 3.0）：H1 71px、H2 61px、H3 57px、正文 45px
 | 顶栏「会话统计」入口 | `ChatHeader.kt` ⋯ 菜单 → `ChatStatsSheet.kt` | 静音图标改为可点；Sheet 用 `DsColors.bgLayer1/labelPrimary/labelSecondary`、`DsTypography.h4/small/smallStrong`，`showModalBottomSheet`；统计由 `chatStatsOf(messages)` 本地计算，零请求 |
 | 双击复制整条消息 | `ChatMessageItems.kt` `combinedClickable onDoubleClick` | `GestureDetector(onDoubleTap)` 包气泡/正文，**刻意不挂 onLongPress**（否则选词手柄不出），`Clipboard.setData` + SnackBar |
 | 发送键三态 | `ChatComposer.kt` `ComposerSendPolicy.resolve` | `enum _SendKeyState { send, stop, disabled }`：有正文→`Icons.arrow_upward`、运行中且空→`Icons.stop` 发 `session-cancel`、其余→`+`/`graphic_eq` 占位；复用 `DsSpacing.composerButtonSize` / `_RoundIconButton` |
-| 待发送图片**缩略图** | 本仓自定义（companion `ChatComposer.kt` 无图片预览） | 2026-11-30 起由「文件名 chip」改成 56dp 方缩略图（`composer_images.dart` 的 `_PendingImageTile`），4 个 token：`composerImageThumb`=56、`composerImageThumbRadius`=8、`composerImageRemoveSize`=20、`composerImageRemoveHit`=32。选择 56 的推导：6 张上限时 6×56+5×`tabChipGap`(8)=376dp，360dp 屏略超 → 靠横滑补足；5 张 312dp、4 张 248dp 均一屏放下，不再出现「只能看到最后一小节」。文件名不上屏，只挂 `Tooltip`（长按可见、读屏可读）。历史：11-17 用 `composerImageChipMaxWidth`(128) 封顶长文件名防溢出，11-28 chip 独占输入条上方一行，11-30 该 token 与 chip 方案一起下线 |
+| 待发送图片**缩略图** | 本仓自定义（companion `ChatComposer.kt` 无图片预览） | 2026-11-30 起由「文件名 chip」改成方缩略图（`composer_images.dart` 的 `_PendingImageTile`），4 个 token：`composerImageThumb`=76、`composerImageThumbRadius`=10、`composerImageRemoveSize`=18、`composerImageRemoveHit`=24。**2026-12-03 真机反馈「预览图太小了、一点就删除」两处调整**：边长 56 → 76（360dp 屏 4×76+3×8=328 一屏放 4 张，再多了横滑；56 时看不清是哪张截图），删除键可见 20 → 18、命中区 32 → 24（32dp 的命中区在 56dp 图上盖住右上大半块，想点图预览手指却落到叉上直接就删了）。文件名不上屏，只挂 `Tooltip`（长按可见、读屏可读）。历史：11-17 用 `composerImageChipMaxWidth`(128) 封顶长文件名防溢出，11-28 chip 独占输入条上方一行，11-30 该 token 与 chip 方案一起下线 |
 | 「重新生成 / 失败重试」 | `ChatRetry.kt`（重发最后一条有正文用户消息） | 协议无 regenerate 帧、未接 fork → 采用「重新提问」语义；`lastUserTextBefore()` 纯函数跳过空正文，`regenerateAt(int)` / `retryLast()` |
 | 停止运行 | `ChatHeader.kt` → WS `session-cancel` | `GatewayClient.cancelTurn(sessionId)` → `request('session-cancel', {'sessionId'})`；应答 `session-cancelled` 会回显 requestId（不在排除表）可 await |
 | 朗读 / 分享 | companion 无对应能力（全仓 grep 核实） | 官方 App 像素图标保留视觉，但明确 SnackBar「暂不支持」，不留 `() {}` 空实现 |
@@ -617,8 +617,9 @@ turnChangesOf(messages, turn)
 `MAX_SOURCE_IMAGE_BYTES` 口径），一帧里多张 `PromptPart.image`，文本可空。
 
 **2026-11-30 缩略图 + 去重（真机反馈「上传图片在输入区的上方不能预览，且能重复添加相同文件」）**：
-文件名 chip 换成缩略图——`Image.memory` + `BoxFit.cover` 裁成 `composerImageThumb`(56dp) 方图，
-右上角 20dp 圆形删除键（命中区 32dp）；base64 在 `_PendingImageStripState._decoded` 里按路径缓存
+文件名 chip 换成缩略图——`Image.memory` + `BoxFit.cover` 裁成 `composerImageThumb` 方图（11-30 为 56，
+12-03 真机反馈「预览图太小了」提到 76），右上角圆形删除键（可见 18、命中区 24，12-03 前分别是 20/32）；
+base64 在 `_PendingImageStripState._decoded` 里按路径缓存
 一次解码，避免每帧重解 8 MiB。解码失败退破图占位（仍能点叉删掉），文件名只留 `Tooltip`。
 去重按**字节内容**判（`sameComposerImage`，先比长度再比内容），不看文件名/路径——同一张图从相册
 和微信转存各选一次也算重复；命中则 SnackBar「这张图片已经在待发送列表里了」，不入队。

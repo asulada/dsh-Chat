@@ -128,7 +128,7 @@ void main() {
       expect(find.byType(Image), findsNWidgets(2));
       expect(tester.takeException(), isNull);
 
-      // 两张并排仍在屏内（56 + 8 + 56 < 360，老实现的 chip 会挤出屏）。
+      // 两张并排仍在屏内（76 + 8 + 76 < 360，老实现的 chip 会挤出屏）。
       final first = tester.getRect(find.byTooltip('pic_1.png'));
       final second = tester.getRect(find.byTooltip('pic_2.png'));
       expect(first.right, lessThanOrEqualTo(_screenWidth));
@@ -177,6 +177,30 @@ void main() {
       final size = tester.getSize(find.byTooltip('pic_1.png'));
       expect(size.width, DsSpacing.composerImageThumb);
       expect(size.height, DsSpacing.composerImageThumb);
+    });
+
+    testWidgets('第一张缩略图贴着左边缘（2026-12-03「没有左对齐」）', (tester) async {
+      await pumpComposer(tester);
+      await tapAdd(tester);
+      await tapAdd(tester);
+
+      // 外层 Column 默认居中，图片条没撑满时整条会被摆在正中间。
+      final first = tester.getRect(find.byTooltip('pic_1.png'));
+      expect(first.left, closeTo(DsSpacing.composerMargin, 0.5));
+    });
+  });
+
+  group('点缩略图看大图（2026-12-03「预览不好点，一点就删除了」）', () {
+    testWidgets('点缩略图开全屏预览，图片不被删掉', (tester) async {
+      await pumpComposer(tester);
+      await tapAdd(tester);
+
+      await tester.tap(find.byTooltip('pic_1.png'));
+      await tester.pumpAndSettle();
+
+      // 预览页是黑底 InteractiveViewer 的独立路由。
+      expect(find.byType(InteractiveViewer), findsOneWidget);
+      expect(find.byTooltip('pic_1.png'), findsOneWidget);
     });
   });
 

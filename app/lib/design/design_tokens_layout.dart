@@ -132,19 +132,29 @@ class DsSpacing {
 
   /// 待发送图片缩略图的边长（真机反馈 2026-11-30：「上传图片在输入区的上方
   /// 不能预览」——原来那行是文件名 chip，只看得见名字、看不见图）。
-  /// 待发图片条独占输入条上方整行：360dp 屏内容宽 = 360 − 2×composerMargin(12)
-  /// = 336dp，56 + tabChipGap(8) 一张 → 一行放得下 5 张，第 6 张起横滑。
-  static const composerImageThumb = 56.0;
+  ///
+  /// 2026-12-03 真机反馈「预览图太小了」：56 → 76。360dp 屏内容宽 = 360 −
+  /// 2×composerMargin(12) = 336dp，76 + tabChipGap(8) 一张 → 一行放得下 4 张
+  /// （4×76 + 3×8 = 328），第 5 张起横滑。76 也刚好是能看清一拍是「哪张截图」
+  /// 的最小尺寸，再小就只能靠文件名猜。
+  static const composerImageThumb = 76.0;
 
   /// 待发送图片缩略图圆角（8dp 与消息里代码块同量级，缩略图和历史图片看起来
-  /// 像同一套裁切）。
-  static const composerImageThumbRadius = 8.0;
+  /// 像同一套裁切）。缩略图放大到 76 后圆角同步放宽到 10，避免大图上显得太方。
+  static const composerImageThumbRadius = 10.0;
 
   /// 缩略图右上角删除键直径。
-  static const composerImageRemoveSize = 20.0;
+  ///
+  /// 2026-12-03 真机反馈「预览不好点，一点就删除了」：缩略图现在点一下是看图，
+  /// 删图只认这个叉，所以叉收小一档（20 → 18），把图面尽量留给预览。
+  static const composerImageRemoveSize = 18.0;
 
-  /// 删除键的命中区边长：缩略图只有 56dp，20dp 的叉直接点不好点，四周补到 32dp。
-  static const composerImageRemoveHit = 32.0;
+  /// 删除键的命中区边长。
+  ///
+  /// 原来补到 32dp，在 56dp 的缩略图上等于盖住了右上大半个方块——用户想点图
+  /// 预览，手指却落在叉上直接就删了。收成 24（仍是 Material 的最小可点尺寸），
+  /// 只占角落一小块，其余面积归「点开预览」。
+  static const composerImageRemoveHit = 24.0;
 
   /// 输入条上的模型 chip 最大宽度（dsh-go 输入条那枚 `V4.1 Flash` 胶囊）。
   /// 手机 360dp 宽度下，权限 chip + 模型 chip + 两个圆钮 + 环形 + 发送键刚好挤满，

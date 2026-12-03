@@ -21,6 +21,7 @@ import '../bridge/speech.dart';
 import '../design/tokens.dart';
 import 'composer_status.dart';
 import 'composer_drafts.dart';
+import 'image_viewer.dart';
 import 'plus_panel.dart';
 import 'window_class.dart';
 

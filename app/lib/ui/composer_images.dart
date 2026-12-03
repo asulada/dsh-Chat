@@ -69,28 +69,34 @@ class _PendingImageStripState extends State<_PendingImageStrip> {
     return Padding(
       // 与下方输入条之间留一道透气的缝（输入条自带阴影，贴太近会糊成一片）。
       padding: const EdgeInsets.only(bottom: DsSpacing.composerKeyGap),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        // 正向排布、左对齐：第一张永远从左边缘露出。老实现用 reverse，内容被
-        // 钉在右端，溢出时先看不见的正是文件名开头，只剩删除键。
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (var i = 0; i < widget.images.length; i++)
-              Padding(
-                padding: EdgeInsets.only(
-                  right: i == widget.images.length - 1
-                      ? 0
-                      : DsSpacing.tabChipGap,
+      // 撑满一行再横滑：外层 Column 默认居中，不撑满时单张图会被摆在正中间
+      // （2026-12-03 真机反馈「上传图片没有左对齐」）。撑满 + Row 正向排布
+      // 之后，第一张永远贴着左边缘。
+      child: SizedBox(
+        width: double.infinity,
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          // 正向排布、左对齐：第一张永远从左边缘露出。老实现用 reverse，内容被
+          // 钉在右端，溢出时先看不见的正是文件名开头，只剩删除键。
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 0; i < widget.images.length; i++)
+                Padding(
+                  padding: EdgeInsets.only(
+                    right: i == widget.images.length - 1
+                        ? 0
+                        : DsSpacing.tabChipGap,
+                  ),
+                  child: _PendingImageTile(
+                    image: widget.images[i],
+                    bytes: _bytesOf(widget.images[i]),
+                    colors: c,
+                    onRemove: () => widget.onRemove(i),
+                  ),
                 ),
-                child: _PendingImageTile(
-                  image: widget.images[i],
-                  bytes: _bytesOf(widget.images[i]),
-                  colors: c,
-                  onRemove: () => widget.onRemove(i),
-                ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -127,26 +133,35 @@ class _PendingImageTile extends StatelessWidget {
         child: Stack(
           children: [
             Positioned.fill(
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(
-                  DsSpacing.composerImageThumbRadius,
-                ),
-                child: bytes == null
-                    ? _ThumbPlaceholder(colors: colors)
-                    : ColoredBox(
-                        // 透明 PNG / 加载首帧时先垫一层，免得透出底下的气泡白。
-                        color: colors.chipSelectedBg,
-                        child: Image.memory(
-                          bytes,
-                          fit: BoxFit.cover,
-                          gaplessPlayback: true,
-                          filterQuality: FilterQuality.low,
-                          // 字节是从相册读到的图片，正常解得出；个别损坏文件
-                          // 退成占位图标，不让整条输入条跟着抛异常。
-                          errorBuilder: (_, _, _) =>
-                              _ThumbPlaceholder(colors: colors),
+              // 点缩略图看图、点右上角的叉删图：两者分开命中区。
+              // 2026-12-03 真机反馈「预览不好点，一点就删除了」——原来整张图
+              // 没有预览入口，叉的命中区又是 32dp，几乎盖住半个缩略图。
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: bytes == null
+                    ? null
+                    : () => openImageViewer(context, bytes: bytes),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(
+                    DsSpacing.composerImageThumbRadius,
+                  ),
+                  child: bytes == null
+                      ? _ThumbPlaceholder(colors: colors)
+                      : ColoredBox(
+                          // 透明 PNG / 加载首帧时先垫一层，免得透出底下的气泡白。
+                          color: colors.chipSelectedBg,
+                          child: Image.memory(
+                            bytes,
+                            fit: BoxFit.cover,
+                            gaplessPlayback: true,
+                            filterQuality: FilterQuality.low,
+                            // 字节是从相册读到的图片，正常解得出；个别损坏文件
+                            // 退成占位图标，不让整条输入条跟着抛异常。
+                            errorBuilder: (_, _, _) =>
+                                _ThumbPlaceholder(colors: colors),
+                          ),
                         ),
-                      ),
+                ),
               ),
             ),
             Positioned(
