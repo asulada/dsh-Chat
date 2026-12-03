@@ -108,6 +108,13 @@ class _ChatListState extends State<ChatList> {
   bool _atBottom = true;
   bool _scrolling = false;
 
+  /// 上次看到的 `ChatState.sendEpoch`：变了说明用户刚点了发送。
+  ///
+  /// 用户往上翻历史时 `_wantsBottom` 被置 false，他自己发的消息进来也不会
+  /// 触发跟随——可那条消息本来就是他发的，他要看的是它和随后的回答
+  /// （2026-12-04 真机反馈「发送后不会自动拉到正文最底部，还停在原来的地方」）。
+  int _seenSendEpoch = 0;
+
   /// 本轮滚动开始时的可滚动长度：解冻后只在「内容真的长高了」时才补滚底，
   /// 免得把输入框为了露出光标而做的自滚拽回底部（见 shouldRepinAfterSettle）。
   double _extentAtScrollStart = 0;
@@ -165,6 +172,7 @@ class _ChatListState extends State<ChatList> {
   void initState() {
     super.initState();
     _sessionId = widget.state.sessionId;
+    _seenSendEpoch = widget.state.sendEpoch;
     _scroll.addListener(_onScrollPosition);
     widget.state.addListener(_onStateChanged);
     // 初始打开会话：直接滚到底（官方行为，从最新消息开始看）。
@@ -199,6 +207,7 @@ class _ChatListState extends State<ChatList> {
     _wantsBottom = kInitialWantsBottom;
     _atBottom = true;
     _scrolling = false;
+    _seenSendEpoch = widget.state.sendEpoch;
     _built.clear();
     _rowKeys.clear();
     _dirSignature = null;
@@ -681,6 +690,14 @@ class _ChatListState extends State<ChatList> {
   void _onStateChanged() {
     final sid = widget.state.sessionId;
     if (sid != _sessionId) _resetForSession();
+    // 用户自己刚发了消息：把「想贴底」重新点起来，并直接滚过去。
+    // 不这样做的话，往上翻历史时发的消息会被「用户在看旧内容」的粘性意图拦住
+    // （2026-12-04 真机反馈「发送后不会自动拉到正文最底部，还停在原来的地方」）。
+    if (widget.state.sendEpoch != _seenSendEpoch) {
+      _seenSendEpoch = widget.state.sendEpoch;
+      _wantsBottom = true;
+      _scrollToBottomDeferred(animated: true);
+    }
     _followBottom();
     // 展开/收起会改块的高度与位置，粘性条的可见性要跟着重算。
     WidgetsBinding.instance.addPostFrameCallback((_) {
