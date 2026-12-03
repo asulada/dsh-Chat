@@ -121,8 +121,9 @@ void main() {
     await reloadChatHistory(state);
 
     expect(gw.calls, 2);
-    // 两条工具调用收口成同一个过程组，组的 seq 取最后一帧（11）。
-    expect(gw.beforeSeqs, [null, 11]);
+    // 两条工具调用收口成同一个过程组，组的 seq 取最后一帧（11）；翻页游标用
+    // 页里最旧的事件 seq（10），不是过程行的尾帧（2026-12-03 修）。
+    expect(gw.beforeSeqs, [null, 10]);
     expect(state.messages.map((m) => m.seq), [8, 9, 11]);
     final human = state.messages.where((m) => m.role != 'process');
     expect(human.map((m) => m.text), ['这是人话', '回复正文']);
@@ -179,8 +180,7 @@ void main() {
     expect(snap.hasMore, isTrue);
   });
 
-  test('翻页也走重试与过程页回填', () async {
-    final gw = _HistoryGateway(
+  test('翻页也走重试与过程页回填', () async {    final gw = _HistoryGateway(
       onHistory: (call, payload) async {
         if (call == 0) {
           throw RequestException('TIMEOUT', 'x', retryable: true);
@@ -200,5 +200,56 @@ void main() {
     expect(gw.beforeSeqs, [null, null, 5, 3]);
     final human = state.messages.where((m) => m.role != 'process');
     expect(human.map((m) => m.text), ['更早的人话', '最新一句']);
+  });
+
+  test('翻页把一整轮补齐：页边界落在轮中间时继续往前取', () async {
+    // 一轮里有多个正文（工具前一句、工具后一句）：内核按事件数切页，边界
+    // 落在轮中间时，用户点一次「加载更早消息」看到的还是半截回答。
+    final gw = _HistoryGateway(
+      onHistory: (call, payload) async {
+        final before = payload['beforeSeq'] as int?;
+        if (before == null) {
+          return _page([_assistant(20, '后半截正文')], hasMore: true);
+        }
+        if (before == 20) {
+          return _page([_process(16), _assistant(17, '前半截正文')], hasMore: true);
+        }
+        expect(before, 16);
+        return _page([_user(15, '这个问题')]);
+      },
+    );
+    final state = ChatState(gw)..sessionId = 's1';
+    await reloadChatHistory(state);
+    await loadOlderMessages(state);
+
+    // 20 那页拿回来页头是过程行（不是 user）→ 继续往前，直到页头是一轮的开头。
+    expect(gw.beforeSeqs, [null, 20, 16]);
+    final human = state.messages.where((m) => m.role != 'process');
+    expect(human.map((m) => m.text), ['这个问题', '前半截正文', '后半截正文']);
+    expect(state.messages.first.role, 'user');
+  });
+
+  test('翻页游标取页里最旧的事件 seq，不取过程组的尾帧', () async {
+    // 过程组 2..4 装配成一条 process 行，seq 记的是 4（尾帧）。若拿它当
+    // beforeSeq，一页 200 条只往后退一条，翻页原地打转、工具组还会重复装配。
+    final gw = _HistoryGateway(
+      onHistory: (call, payload) async {
+        final before = payload['beforeSeq'] as int?;
+        if (before == null) return _page([_user(5, '最新一句')], hasMore: true);
+        if (before == 5) {
+          return _page([_process(2), _process(3), _process(4)], hasMore: true);
+        }
+        expect(before, 2, reason: '游标必须是本页最旧事件，而不是过程组的尾帧 4');
+        return _page([_user(1, '人话')]);
+      },
+    );
+    final state = ChatState(gw)..sessionId = 's1';
+    await reloadChatHistory(state);
+    await loadOlderMessages(state);
+
+    expect(gw.beforeSeqs, [null, 5, 2]);
+    expect(state.messages.first.role, 'user');
+    expect(state.messages.where((m) => m.role == 'process').length, 1,
+        reason: '同一组工具只能装配一条过程行');
   });
 }

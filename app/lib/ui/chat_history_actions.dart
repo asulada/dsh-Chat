@@ -12,13 +12,47 @@ import '../bridge/models.dart';
 import 'chat_state.dart';
 import 'history_snapshot_cache.dart';
 
+/// 一页里最旧的事件 seq（翻页游标）。
+///
+/// 必须用**原始事件**而不是装配后的消息：过程行的 seq 取的是组内最后一帧
+/// （`HistoryPage.fromEvents` 的 `lastEventSeq`），一轮里工具密集时它比组首大
+/// 好几十 —— 拿它当 `beforeSeq`，一页 200 条事件只往后退几条，翻页像在原地
+/// 打转，同一组工具还会被重复装配一遍（2026-12-03 用户反馈「连一个完整的
+/// 回复都加载不完」）。
+int? _oldestEventSeq(List<Map<String, dynamic>> rawEvents) {
+  int? oldest;
+  for (final e in rawEvents) {
+    final v = e['seq'];
+    if (v is! int || v < 0) continue;
+    if (oldest == null || v < oldest) oldest = v;
+  }
+  return oldest;
+}
+
 /// 已加载的最小 seq（下一页 beforeSeq）；-1 = 流式中的临时消息，跳过。
 /// （自 chat_state.dart 挪来：只有翻页用。）
+///
+/// 取「原始事件与消息里最小的那个」：消息那份兜住快照上屏（rawEvents 可能为空），
+/// 事件那份兜住过程行的尾帧口径。
 int? oldestSeqOf(ChatState state) {
+  var oldest = _oldestEventSeq(state.rawEvents);
   for (final m in state.messages) {
-    if (m.seq >= 0) return m.seq;
+    if (m.seq < 0) continue;
+    if (oldest == null || m.seq < oldest) oldest = m.seq;
   }
-  return null;
+  return oldest;
+}
+
+/// 这一页的最上面是不是「一轮的开头」（第一条人类/过程消息是 user）。
+///
+/// 一轮里有多个正文时（工具前一句、工具后一句），页边界很容易落在轮中间：
+/// 用户看到的是「这轮回答只剩后半截」，而且再点一次也未必补齐。
+bool _headStartsTurn(List<ChatMessage> items) {
+  for (final m in items) {
+    if (m.role == 'command') continue;
+    return m.role == 'user';
+  }
+  return true;
 }
 
 /// 刷新结果与「已翻出来的更早历史」合并（companion PITFALLS「刷新历史把『加载更早』
@@ -162,9 +196,7 @@ Future<void> reloadChatHistory(ChatState state) async {
     var truncated = page.truncated;
     var backfilled = 0;
     while (!_hasHumanContent(items) && hasMore && backfilled < 2) {
-      final before = items.where((m) => m.seq >= 0).isEmpty
-          ? null
-          : items.firstWhere((m) => m.seq >= 0).seq;
+      final before = _oldestEventSeq(rawEvents);
       if (before == null || before <= 0) break;
       final older = await _historyWithRetry(
         state,
@@ -279,12 +311,18 @@ Future<void> loadOlderMessages(ChatState state) async {
     if (requestId != state.historyRequestId || id != state.sessionId) {
       return; // 翻页期间切了会话或又刷新了：丢弃
     }
-    // 这一页仍是纯过程事件时继续向前取，避免「翻页翻到的全是工具条树」。
+    // 页要满足两件事才停：
+    // 1) 有「人话」——整页工具条树时继续往前取（2026-11-27 真机反馈）；
+    // 2) 页头是**一轮的开头**——一页 200 条事件不一定剪在轮边界上，一轮里有
+    //    多个正文时剪在轮中间，用户看到的就是「这轮回答只有后半截」，再点一次
+    //    也未必补齐（2026-12-03 反馈）。翻页交付的最小单位是「一整轮」。
+    // 最多再补 3 页（600 条事件）；一轮特别长时剩下的交给下一次点击。
     var backfilled = 0;
-    while (!_hasHumanContent(page.items) && page.hasMore && backfilled < 2) {
-      final earliest = page.items.where((m) => m.seq >= 0).isEmpty
-          ? null
-          : page.items.firstWhere((m) => m.seq >= 0).seq;
+    while (backfilled < 3 && page.hasMore) {
+      final needsHuman = !_hasHumanContent(page.items);
+      final needsTurnStart = !_headStartsTurn(page.items);
+      if (!needsHuman && !needsTurnStart) break;
+      final earliest = _oldestEventSeq(page.rawEvents);
       if (earliest == null || earliest <= 0) break;
       final older = await _historyWithRetry(
         state,
