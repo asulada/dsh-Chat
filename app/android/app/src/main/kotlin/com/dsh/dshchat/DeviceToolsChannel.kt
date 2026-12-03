@@ -101,6 +101,7 @@ class DeviceToolsChannel(
         photoPicker.handleActivityResult(requestCode, resultCode, data)
 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+        android.util.Log.i("DSHTools", "onListen sink=" + (events != null))
         sink = events
         while (buffer.isNotEmpty()) {
             events?.success(buffer.removeFirst())
@@ -342,6 +343,11 @@ class DeviceToolsChannel(
         )
 
     private fun emit(event: Map<String, Any?>) {
+        android.util.Log.i(
+            "DSHTools",
+            "emit type=" + event["type"] + " id=" + event["invocationId"] +
+                " sink=" + (sink != null) + " disposed=" + disposed,
+        )
         if (disposed) return
         main.post {
             if (disposed) return@post

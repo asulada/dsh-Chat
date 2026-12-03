@@ -497,4 +497,27 @@ void main() {
       expect(DeviceToolOutcomePolicy.shouldAutoRetry(outcome), isFalse);
     });
   });
+
+  test('登记应答不带 status 字段（桥实际形状）也判已登记', () {
+    // dsh-remote-bridge 的 device-tools-registered 只回 connectionLeaseId /
+    // permissionSync / permissions / statusQuery / modules，没有 status。
+    final st = DeviceToolStatus.fromJson(<String, dynamic>{
+      'version': 1,
+      'connectionLeaseId': 'lease-1',
+      'capabilityRevision': 3,
+      'permissionSync': true,
+      'permissions': {'location': true},
+      'statusQuery': true,
+      'modules': [
+        {'id': 'location', 'enabled': true, 'available': true},
+      ],
+    });
+    expect(st.isRegistered, isTrue);
+    expect(st.connectionLeaseId, 'lease-1');
+  });
+
+  test('没有租约也没有 status → 未登记', () {
+    final st = DeviceToolStatus.fromJson(<String, dynamic>{'version': 1});
+    expect(st.isRegistered, isFalse);
+  });
 }

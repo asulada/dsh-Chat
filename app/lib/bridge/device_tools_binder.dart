@@ -195,6 +195,7 @@ class DeviceToolsBinder extends ChangeNotifier {
         : const <String, dynamic>{};
     switch (kind) {
       case 'device-tool-invoke':
+        DshLog.w('[device-tools] invoke tool=${data['tool']} id=${data['invocationId']}');
         controller.ingestInvoke(data);
       case 'device-tool-cancel':
         controller.ingestCancel(data);
@@ -207,6 +208,7 @@ class DeviceToolsBinder extends ChangeNotifier {
 
   Future<void> _onInvocation(DeviceToolInvocation invocation) async {
     if (_disposed) return;
+    DshLog.w('[device-tools] run ${invocation.tool} id=${invocation.invocationId}');
     final id = invocation.invocationId;
     if (_cancelledEarly.remove(id)) {
       await _sendCancelled(id);
@@ -271,7 +273,9 @@ class DeviceToolsBinder extends ChangeNotifier {
         arguments: invocation.arguments,
         timeoutMs: timeoutMs,
       );
+      DshLog.w('[device-tools] invoked ${invocation.tool} (waiting result)');
     } catch (error) {
+      DshLog.w('[device-tools] invoke threw ${invocation.tool}: $error');
       pending.timer?.cancel();
       if (!completer.isCompleted) {
         completer.complete(_dispatchFailure(invocation, error));
@@ -279,6 +283,7 @@ class DeviceToolsBinder extends ChangeNotifier {
     }
 
     final outcome = await completer.future;
+    DshLog.w('[device-tools] outcome ${invocation.tool} err=${outcome?.errorCode}');
     pending.timer?.cancel();
     pending.completer = null;
     return outcome;
@@ -345,6 +350,12 @@ class DeviceToolsBinder extends ChangeNotifier {
 
   void _onNativeEvent(DeviceNativeEvent event) {
     if (_disposed) return;
+    if (event is DeviceNativeResultEvent) {
+      DshLog.w(
+        '[device-tools] native ${event.invocationId} ok=${event.result != null} '
+        'err=${event.errorCode}',
+      );
+    }
     switch (event) {
       case final DeviceNativeResultEvent result:
         final pending = _pending[result.invocationId];
