@@ -364,6 +364,7 @@ ioCard/轮尾行/思考行全部复用既有语义色（mdCodeBlockBg/borderL1/b
 | 钉住提问卡展开态限高 | `DsSpacing.questionPinMaxFraction` | 视口 × 0.45 | 本工程自定：超过就在卡内滚，别把正文整片盖住 |
 | 钉住提问卡让出的顶部高度 | `DsSpacing.questionPinLaneHeight` | 34（topGap 4 + 卡高 30） | 2026-12-03 真机反馈：卡片压住了列表最上面的「加载更早消息」，改成让位不覆盖 |
 | 钉住提问卡展开态底部渐隐带高度 | `DsSpacing.pinFadeHeight` | 18 | 2026-12-03 真机反馈：原来的比例渐隐盖住了最后一行文字；现在渐隐只占底部这一条，内容末尾同时留出同样高的 padding，滚到底时末行停在带子上方 |
+| 后台任务详情命令框最大高度 | `DsSpacing.jobCommandMaxHeight` | 160 | 2026-12-03 真机反馈「看不到完整命令」：详情里给命令全文（不限行），超过这条在框内滚，别把输出区挤没；约 10 行 12 号等宽字 |
 | 列表行入场淡入 | `DsMotion.rowFadeIn` | 160ms | 本工程自定 |
 | 视口尺寸变化后的滚动校正上限 | `DsMotion.viewportCorrectionLimit` | 240 | dsh-go `_glideReach` 同量级 |
 | 状态点呼吸周期（busy） | `DsMotion.statusPulse` | 1200ms | dsh-go `StatusDot` 呼吸 1200ms |

@@ -239,6 +239,13 @@ class _JobsSheetState extends State<JobsSheet> {
   }
 
   Widget _detailBody(JobInfo job) {
+    // 命令本体放在详情里完整显示（列表与标题栏都是单行省略）。
+    //
+    // 后台任务面板原来只有 1 行标题 + 元信息 + 输出，命令一长就只剩开头一截，
+    // 用户看不到自己让 agent 跑的是哪条命令（2026-12-03 真机反馈）。
+    // 这里给可换行、可长按复制的正文，不受 1 行限制；桥的 `JobView` 只有
+    // `label` 一个文本字段，所以能显示的全文上限由它决定。
+    final command = job.label.trim();
     final meta = <String>[
       '${job.kind} · 开始于 ${formatJobTime(job.startedAt)}',
       if (job.owner?.isNotEmpty ?? false) '发起者：${job.owner}',
@@ -246,6 +253,37 @@ class _JobsSheetState extends State<JobsSheet> {
     ].join('\n');
     return Column(
       children: [
+        if (command.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              DsSpacing.screenPad,
+              0,
+              DsSpacing.screenPad,
+              DsSpacing.liGap,
+            ),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(DsSpacing.codeBlockPad),
+              decoration: BoxDecoration(
+                color: _c.mdCodeBlockBg,
+                borderRadius: BorderRadius.circular(DsSpacing.codeBlockRadius),
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxHeight: DsSpacing.jobCommandMaxHeight,
+                ),
+                child: SingleChildScrollView(
+                  child: SelectableText(
+                    command,
+                    style: DsTypography.codeBlock.copyWith(
+                      fontFamily: DsTypography.codeFamily,
+                      color: _c.mdCodeBlockText,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(
             DsSpacing.screenPad,
@@ -422,7 +460,7 @@ class _JobsSheetState extends State<JobsSheet> {
                         Expanded(
                           child: Text(
                             job.label.isEmpty ? job.id : job.label,
-                            maxLines: 1,
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: DsTypography.smallStrong.copyWith(
                               color: c.labelPrimary,

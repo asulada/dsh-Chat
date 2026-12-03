@@ -307,4 +307,43 @@ void main() {
     expect(gateway.requests.single.$1, 'job-list');
   });
 
+  testWidgets('详情页完整显示命令，不被列表那一行省略挡掉', (tester) async {
+    // 2026-12-03 真机反馈：后台任务里看不到完整命令。列表与标题栏都是单行
+    // 省略，命令只能靠详情正文，所以这里断言详情里有一份可换行的全文。
+    const command =
+        'npm run build -- --mode production --outDir dist && '
+        'node scripts/postbuild.mjs --minify --sourcemap';
+    final gateway = _FakeJobsGateway(
+      jobs: [
+        {..._runningJob(), 'label': command},
+      ],
+    );
+    final controller = JobsController(gateway: gateway, sessionId: 's1');
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: JobsSheet(
+            controller: controller,
+            colors: const DsColors(false),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    await tester.tap(find.text(command));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    final shown = tester
+        .widgetList<SelectableText>(find.byType(SelectableText))
+        .where((w) => w.data == command)
+        .toList();
+    expect(shown, hasLength(1));
+    // 不限行数：命令多长都完整排出来（超长在框内滚动，不是截断）。
+    expect(shown.single.maxLines, isNull);
+  });
 }
