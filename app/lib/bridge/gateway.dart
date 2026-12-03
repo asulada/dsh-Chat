@@ -24,6 +24,7 @@ import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'binary_frames.dart';
+import 'delta_dedup.dart';
 import 'device.dart';
 import 'endpoint_select.dart';
 import 'gateway_events.dart';
@@ -193,6 +194,10 @@ class GatewayClient {
   HttpClient? _http;
   GatewayState _state = GatewayState.idle;
   int _deltaCount = 0;
+  /// 文本增量双路仲裁（桥 2026-12-03 起对 text 增量同时发二进制块 + JSON 事件）。
+  final DeltaSourceArbiter _deltaArbiter = DeltaSourceArbiter();
+  /// 被丢弃的复本 JSON 文本增量条数（诊断用）。
+  int _deltaDupJson = 0;
   String? token;
   String deviceId = '';
   String deviceName = '';
@@ -478,6 +483,8 @@ class GatewayClient {
         }
         _backoffIndex = 0;
         _authDead = false;
+        // 新连接重新观察增量通道：上一轮见过二进制不代表这一轮也会发。
+        _deltaArbiter.reset();
         _setState(GatewayState.ready);
         _helloCompleter?.complete();
         _helloCompleter = null;
@@ -701,6 +708,7 @@ class GatewayClient {
             return;
           }
           _deltaCount++;
+          _deltaArbiter.onBinaryText();
           _eventCtrl.add(
             DeltaEvent(
               MessageDelta.from({
@@ -728,9 +736,19 @@ class GatewayClient {
     }
     switch (type) {
       case 'chat.message.delta':
+        // 桥对 kind=text 同时发二进制块与 JSON 事件（ws-event-bridge.ts:160-172），
+        // 二进制通道在用的时候 JSON 这条是复本，丢弃，否则正文整段翻倍。
+        final delta = MessageDelta.from(payload);
+        if (!_deltaArbiter.acceptJsonDelta(delta.kind)) {
+          _deltaDupJson++;
+          if (_deltaDupJson % 200 == 1) {
+            debugPrint('[dsh-gw] drop dup text delta #$_deltaDupJson');
+          }
+          break;
+        }
         _deltaCount++;
         if (_deltaCount % 25 == 1) debugPrint('[dsh-gw] delta #$_deltaCount');
-        _eventCtrl.add(DeltaEvent(MessageDelta.from(payload)));
+        _eventCtrl.add(DeltaEvent(delta));
       case 'chat.message.committed':
         debugPrint('[dsh-gw] committed role=${payload['role']}');
         DshLog.w('gw committed role=${payload['role']}');
