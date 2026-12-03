@@ -38,6 +38,23 @@ void main() {
     expect(a.onBinaryText(), isTrue);
   });
 
+  test('binaryCopied 标记：没见过二进制也照样丢弃（确定性路径）', () {
+    final a = DeltaSourceArbiter();
+    expect(a.acceptJsonDelta('text', binaryCopied: true), isFalse);
+  });
+
+  test('binaryCopied 标记优先于 kind：任何 kind 都丢弃这条复本', () {
+    final a = DeltaSourceArbiter();
+    expect(a.acceptJsonDelta('reasoning', binaryCopied: true), isFalse);
+  });
+
+  test('无标记时行为不变（老桥兼容）', () {
+    final a = DeltaSourceArbiter();
+    expect(a.acceptJsonDelta('text', binaryCopied: false), isTrue);
+    a.onBinaryText();
+    expect(a.acceptJsonDelta('text', binaryCopied: false), isFalse);
+  });
+
   test('reset 后回到「走 JSON」状态（重连口径）', () {
     final a = DeltaSourceArbiter();
     a.onBinaryText();

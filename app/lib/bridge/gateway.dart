@@ -739,7 +739,12 @@ class GatewayClient {
         // 桥对 kind=text 同时发二进制块与 JSON 事件（ws-event-bridge.ts:160-172），
         // 二进制通道在用的时候 JSON 这条是复本，丢弃，否则正文整段翻倍。
         final delta = MessageDelta.from(payload);
-        if (!_deltaArbiter.acceptJsonDelta(delta.kind)) {
+        // 桥对已发二进制副本的文本事件带 `binaryCopied: true`（确定性丢弃）；
+        // 老桥没这个标记时退回「见过二进制就丢文本」的自适应判定。
+        if (!_deltaArbiter.acceptJsonDelta(
+          delta.kind,
+          binaryCopied: payload['binaryCopied'] == true,
+        )) {
           _deltaDupJson++;
           if (_deltaDupJson % 200 == 1) {
             debugPrint('[dsh-gw] drop dup text delta #$_deltaDupJson');

@@ -10,7 +10,10 @@
 /// 客户端如果两条都接，每段文本会**原样翻倍**（真机实测：`ok` 渲染成 `okok`，
 /// 长回答里「第 18/20 轮」渲染成「第 18/20第 18/20 轮」）。
 ///
-/// 所以这里做**自适应**判定，而不是查能力位：
+/// 桥 2026-12-03 晚起对**已发二进制副本**的那条文本事件加 `data.binaryCopied: true`
+/// （`ws-event-bridge.ts` fanOut），客户端见到这个标记就**确定性丢弃**——这是首选路径。
+///
+/// 标记之外还留一层**自适应**兜底，而不是查能力位（老桥没有这个标记）：
 /// - 桥对同一条 delta 先发二进制、后发 JSON，所以「已收到过二进制文本增量」
 ///   就是「这条连接的二进制通道确实在用」；
 /// - 此后同连接的 JSON 文本增量一律丢弃；非文本 kind（reasoning / tool-call）
@@ -38,7 +41,10 @@ class DeltaSourceArbiter {
   /// 收到一条 JSON 事件里的增量：返回 true 表示可以应用。
   ///
   /// [kind] 是 `MessageDelta.kind`（'text' / 'reasoning' / 'tool-call' / …）。
-  bool acceptJsonDelta(String kind) {
+  /// [binaryCopied] 是事件上的 `data.binaryCopied`：桥明确告知「这一份已用二进制块
+  /// 发过」，此时无论见过没见过二进制都丢弃（确定性，不依赖到达顺序）。
+  bool acceptJsonDelta(String kind, {bool binaryCopied = false}) {
+    if (binaryCopied) return false;
     if (_sawBinaryText && kind == 'text') return false;
     return true;
   }
