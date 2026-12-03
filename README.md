@@ -11,12 +11,12 @@
 </p>
 
 <p align="center">
-  <a href="https://gitee.com/westanke/dsh-Chat/releases/tag/v1.0.46"><code>下载 v1.0.46 · APK / HAP</code></a>
+  <a href="https://gitee.com/westanke/dsh-Chat/releases/tag/v1.0.47"><code>下载 v1.0.47 · APK / HAP</code></a>
 </p>
 
 <p align="center">
   <a href="./README.en.md">English</a> ·
-  <img alt="Version" src="https://img.shields.io/badge/version-1.0.46-087f8c">
+  <img alt="Version" src="https://img.shields.io/badge/version-1.0.47-087f8c">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-2da44e">
   <img alt="Platforms" src="https://img.shields.io/badge/platform-Android%20%7C%20iOS%20%7C%20HarmonyOS-586069">
   <img alt="Built with Flutter" src="https://img.shields.io/badge/built%20with-Flutter-02569B">
@@ -31,9 +31,9 @@
 **它适合谁**：把 DSH 当主力工具、又不想被“必须坐在电脑前”绑住的人。手机只负责显示和输入，
 会话、工作区与文件都留在你自己的机器上；bridge 默认只监听回环地址，不会因为装了客户端就暴露机器。
 
-**边界**：不是任何官方客户端的分支，不连接官方服务器，不复用其图标、字体或二进制资源。
-界面尺寸与配色以官方 App 的实测像素为视觉基准（见 [`docs/design-tokens.md`](docs/design-tokens.md)），
-但品牌触点（启动页标记、显示名、包名）全部是本工程自己的。
+**边界**：本工程是独立的客户端实现，不连接任何官方服务器，不复用官方图标、字体或二进制资源；
+品牌触点（启动页标记、显示名、包名）全部是本工程自己的。设计基准见
+[`docs/design-tokens.md`](docs/design-tokens.md)。
 
 ## 实际效果
 
@@ -86,19 +86,19 @@
 | **iOS** | 原生桥已补齐 IANA 时区、私有目录、通知、TTS、分享、选图、打开文件；CI 已构建出未签名 IPA。**未在 iPhone 真机验证**；安装/更新走 App Store |
 | **HarmonyOS** | **Flutter-OH 版已真机验证**（API 26）：配对、聊天、会话、分享、TTS、选图、通知与点击回跳均通过。正式 release HAP 需 AGC 正式签名 |
 
-当前版本：`app/pubspec.yaml` 为 `1.0.46+47`，tag `v1.0.46`。
+当前版本：`app/pubspec.yaml` 为 `1.0.47+48`，tag `v1.0.47`。
 
 未验证的功能不会被写成“已完成”。真机截图是唯一验收证据。
 
 ## 下载安装
 
-最新版 **v1.0.46**（Gitee 主站；GitHub 镜像同步同一 tag）：
+最新版 **v1.0.47**（Gitee 主站；GitHub 镜像同步同一 tag）：
 
 | 产物 | 大小 | SHA-256 |
 |---|---|---|
-| [APK](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.46/dsh-Chat-v1.0.46.apk) | 27,868,770 字节 | `32a778c72e4273067083834e617bfd700f822fe81e5d5bfdec24f6ffe9542917` |
-| [HAP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.46/dsh-Chat-v1.0.46-unsigned.hap) | 35,420,224 字节 | `e3519bc19c63f285cb0d42cf422e3980e39b6056e1bf761a8e096b6b95dab9d0`（未签名，本机验证用） |
-| [APP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.46/dsh-Chat-v1.0.46-harmony.app) | 16,835,861 字节 | `44dfc216835b19fc0a93889bf51fdcbdaba5308a9cd7060bea83197bcefc6537` |
+| [APK](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.47/dsh-Chat-v1.0.47.apk) | 27,868,770 字节 | `df5ef2d83a73f0e0d50c6ff351082ee106f93e41221f7c2349d75decdc407295` |
+| [HAP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.47/dsh-Chat-v1.0.47-unsigned.hap) | 35,485,760 字节 | `f12e41930c78e1b83404a021316467795a535ba3154f2d1918a5fcb23fbf5c16`（未签名，本机验证用） |
+| [APP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.47/dsh-Chat-v1.0.47-harmony.app) | 16,869,444 字节 | `12c6349a75f45b1ace59e0bb91d71b61f0882cd06a8de65c15ee8b7319b15bd1` |
 
 - Android：直接安装 APK；部分机型会弹风险拦截页，勾选确认后继续。
 - HarmonyOS：`.app` 是上架包（发布证书签名，AppGallery 侧发布）；`.hap` 是安装包，
@@ -242,7 +242,7 @@ dsh-Chat/
   assets/       ← README hero 图与实际效果截图
   screenshots.json ← README/市场截图清单
   docs/         ← STRUCTURE.md（文件清单）/ design-tokens.md（设计基准）/ project/（文档索引）
-  ref/          ← 官方界面基准截图、样式表与抓包记录，只读，不参与构建、不被 app/ 引用
+  ref/          ← 界面参考截图、样式表与抓包记录，只读，不参与构建、不被 app/ 引用
   app/          ← Flutter 工程根（lib/ 下仅 design/、bridge/、ui/ 三个子目录）
   app/ohos/     ← Flutter-OH 鸿蒙宿主工程（bundleName com.dsh.dshchat）
   app/vendor/   ← 本仓打补丁的第三方包（gpt_markdown，见其 README.dsh.md）
@@ -260,7 +260,6 @@ dsh-Chat/
 | [`docs/design-tokens.md`](docs/design-tokens.md) | 颜色/字号/间距的唯一事实来源 |
 | [`docs/project/README.md`](docs/project/README.md) | 项目文档索引与待建清单 |
 | [`docs/project/RELEASE.md`](docs/project/RELEASE.md) | 三端构建、签名、发布与回读流程 |
-| [`docs/终版对比-官方vs本工程.png`](docs/终版对比-官方vs本工程.png) | 终版并排对照图 |
 
 ## 已知限制
 
