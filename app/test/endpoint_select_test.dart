@@ -319,4 +319,19 @@ void main() {
       );
     });
   });
+
+  group('IPv4 优先建连（审核端无 IPv6，2026-12-01 驳回③）', () {
+    test('lookupIpv4 对 IPv4 字面量返回自身', () async {
+      final a = await lookupIpv4('127.0.0.1');
+      expect(a, isNotNull);
+      expect(a!.address, '127.0.0.1');
+      expect(a.type, InternetAddressType.IPv4);
+    });
+
+    test('buildIpv4PreferredClient 返回可用 HttpClient', () {
+      final c = buildIpv4PreferredClient();
+      expect(c, isA<HttpClient>());
+      c.close(force: true);
+    });
+  });
 }

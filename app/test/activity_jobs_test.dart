@@ -1,6 +1,7 @@
 // 活动条承载后台任务绿色胶囊（2026-11-28 用户要求）。
 import 'package:dshchat/design/tokens.dart';
 import 'package:dshchat/ui/activity_strip.dart';
+import 'package:dshchat/ui/ai_origin_mark.dart';
 import 'package:dshchat/ui/tool_present.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -17,8 +18,6 @@ Future<void> _pump(
   LiveActivity? activity,
   int jobs = 0,
   VoidCallback? onOpenJobs,
-  bool showSchedule = false,
-  VoidCallback? onOpenSchedule,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -28,8 +27,6 @@ Future<void> _pump(
           colors: const DsColors(false),
           jobsRunning: jobs,
           onOpenJobs: onOpenJobs,
-          showSchedule: showSchedule,
-          onOpenSchedule: onOpenSchedule,
         ),
       ),
     ),
@@ -53,15 +50,6 @@ void main() {
     expect(find.text('后台 1'), findsOneWidget);
   });
 
-  testWidgets('定时任务收起成浅黄时钟图标，只有它时也占位', (tester) async {
-    var taps = 0;
-    await _pump(tester, showSchedule: true, onOpenSchedule: () => taps++);
-    expect(find.byIcon(Icons.schedule_outlined), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.schedule_outlined));
-    await tester.pump();
-    expect(taps, 1);
-  });
-
   testWidgets('没有活动也没有任务时不占位', (tester) async {
     await _pump(tester);
     expect(find.byType(ActivityStrip), findsOneWidget);
@@ -70,5 +58,23 @@ void main() {
       tester.getSize(find.byType(ActivityStrip)).height,
       0,
     );
+  });
+
+  testWidgets('空闲时刻活动条提示内容由AI生成', (tester) async {
+    await _pump(tester, activity: _a);
+    expect(find.textContaining(kAiGeneratedNotice), findsOneWidget);
+  });
+
+  testWidgets('有细节时不显示空闲提示', (tester) async {
+    await _pump(
+      tester,
+      activity: const LiveActivity(
+        kind: ToolActivityKind.commands,
+        label: '运行命令',
+        detail: 'ls -al',
+        since: null,
+      ),
+    );
+    expect(find.textContaining(kAiGeneratedNotice), findsNothing);
   });
 }

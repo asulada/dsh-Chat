@@ -10,6 +10,7 @@ import 'package:gpt_markdown/gpt_markdown.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../design/tokens.dart';
+import 'ai_origin_mark.dart';
 import 'md_code_block.dart';
 import 'md_table.dart';
 import 'chat_media.dart';
@@ -88,6 +89,7 @@ class DsMarkdownView extends StatelessWidget {
     this.onLinkTap,
     this.onOpenPath,
     this.mediaFetcher,
+    this.aiMark = false,
   });
 
   final String text;
@@ -109,6 +111,9 @@ class DsMarkdownView extends StatelessWidget {
   /// 正文里的 markdown 图片语法要原位出图，就得在这里把目标接住，
   /// 走与尾部媒体列表同一套取字节路径（roots/resolve → content）。
   final MediaBytesFetcher? mediaFetcher;
+  /// 行内 AI 显式标识：正文末尾的最后一个字后面挂一个「AI」角标
+  /// （鸿蒙 50104 §12.17；见 ui/ai_origin_mark.dart）。仅助手回复正文开启。
+  final bool aiMark;
 
   @override
   Widget build(BuildContext context) {
@@ -197,10 +202,15 @@ class DsMarkdownView extends StatelessWidget {
     return GptMarkdownTheme(
       gptThemeData: theme,
       child: GptMarkdown(
-        normalizeTables(normalizeTaskLists(text)),
+        aiMark
+            ? injectAiMarkDirective(normalizeTables(normalizeTaskLists(text)))
+            : normalizeTables(normalizeTaskLists(text)),
         style: base,
         isStreaming: streaming,
         useDollarSignsForLatex: true,
+        // 行内 AI 角标的哨兵段在此换回角标控件（inline_directive.dart 两段式）。
+        inlineDirectives:
+            aiMark ? [aiMarkDirective(colors)] : const <InlineDirective>[],
         // 链接可点（真机反馈第四轮 5）：外接浏览器打开，失败静默
         // （desktop/无法处理 scheme 时 launchUrl 抛异常，不打断聊天）。
         onLinkTap: (url, _) => _openLink(url),

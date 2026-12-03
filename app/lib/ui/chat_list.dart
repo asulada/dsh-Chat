@@ -37,6 +37,7 @@ import 'window_class.dart';
 import 'chat_row_view.dart';
 import 'chat_rows.dart';
 import 'chat_state.dart';
+import 'chat_sticky_collapse.dart';
 import 'pinned_question.dart';
 import 'quote_preview.dart';
 import 'scroll_follow.dart';
@@ -96,6 +97,9 @@ class _ChatListState extends State<ChatList> {
   /// before 段的 sliver key（center 段要指向它，见 CustomScrollView.center）。
   final _beforeKey = GlobalKey();
   final _centerKey = GlobalKey();
+
+  /// 列表容器（量粘性条与标题行的相对位置用）。
+  final _stackKey = GlobalKey();
 
   /// 粘性「想贴底」意图：只有用户真拖拽才撤销，滚回底部才恢复。
   /// 对照 companion ChatScrollDiag.kt:254-273：不用瞬时 isAtBottom 当跟随守卫，
@@ -222,7 +226,75 @@ class _ChatListState extends State<ChatList> {
     // 滚一下就重新量提问行（钉住卡跟着显隐）。放到帧末量：滚动通知可能发生在
     // 布局阶段，那时 setState 会炸。
     _scheduleQuestionPinSync();
+    _updateSticky();
   }
+
+  // ---- 顶部粘性收起条 ----
+
+  /// 粘性条的显示与否：被跟踪块的标题行完全滑出视口顶后接管。
+  ///
+  /// 只跟一个块（用户 2026-11-30 拍板）：展开新块时旧的解除锁定但保持展开。
+  void _updateSticky() {
+    final state = widget.state;
+    final entry = state.trackedEntry;
+    if (entry == null) {
+      if (state.stickyVisible) state.setStickyVisible(false);
+      return;
+    }
+    final stackBox =
+        _stackKey.currentContext?.findRenderObject() as RenderBox?;
+    final headerBox =
+        entry.headerKey.currentContext?.findRenderObject() as RenderBox?;
+    if (stackBox == null || headerBox == null || !headerBox.hasSize) {
+      if (state.stickyVisible) state.setStickyVisible(false);
+      return;
+    }
+    final top = headerBox.localToGlobal(Offset.zero, ancestor: stackBox).dy;
+    final visible = top + headerBox.size.height <= 0;
+    if (visible != state.stickyVisible) state.setStickyVisible(visible);
+  }
+
+  /// 收起粘性块：折叠后补偿滚动位置，视线不跳。
+  void _collapseSticky() {
+    final state = widget.state;
+    final entry = state.trackedEntry;
+    if (entry == null) return;
+    // 被折叠掉、且位于视口顶以上的高度 = 折叠后要把滚动位置补回去的量。
+    var delta = 0.0;
+    final stackBox =
+        _stackKey.currentContext?.findRenderObject() as RenderBox?;
+    final bodyBox =
+        entry.bodyKey.currentContext?.findRenderObject() as RenderBox?;
+    if (stackBox != null && bodyBox != null && bodyBox.hasSize) {
+      final top = bodyBox.localToGlobal(Offset.zero, ancestor: stackBox).dy;
+      final h = bodyBox.size.height;
+      delta = (-top).clamp(0.0, h);
+    }
+    entry.onCollapse();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients) return;
+      if (delta <= 0) return;
+      final pos = _scroll.position;
+      final target = (pos.pixels + delta).clamp(
+        pos.minScrollExtent,
+        pos.maxScrollExtent,
+      );
+      _scroll.jumpTo(target);
+    });
+  }
+
+  /// 点粘性条标题：回到该块的展开处。
+  void _jumpToSticky() {
+    final state = widget.state;
+    final entry = state.trackedEntry;
+    if (entry == null) return;
+    final ctx = entry.headerKey.currentContext;
+    if (ctx == null) return;
+    Scrollable.ensureVisible(
+      ctx,
+      alignment: 0.0,
+      duration: const Duration(milliseconds: 200),
+    );
 
   /// 帧末量一次钉住卡（同一帧里多次请求只排一次）。
   void _scheduleQuestionPinSync() {
@@ -553,6 +625,11 @@ class _ChatListState extends State<ChatList> {
     final sid = widget.state.sessionId;
     if (sid != _sessionId) _resetForSession();
     _followBottom();
+    // 展开/收起会改块的高度与位置，粘性条的可见性要跟着重算。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _updateSticky();
+    });
   }
 
   void _followBottom() {
@@ -771,8 +848,10 @@ class _ChatListState extends State<ChatList> {
         // 钉住卡：每帧布局完量一次（行可能刚被构建/回收，位置只有这时才准）。
         _scheduleQuestionPinSync();
 
-        return Stack(
-          children: [
+        return KeyedSubtree(
+          key: _stackKey,
+          child: Stack(
+            children: [
             NotificationListener<ScrollNotification>(
               onNotification: _onScrollNotification,
               // SelectionArea（第二轮反馈 E）：长按可选字复制，assistant 的
@@ -860,6 +939,27 @@ class _ChatListState extends State<ChatList> {
                   ),
                 ),
               ),
+            // 顶部粘性收起条：被跟踪块的标题行滑出视口顶后接管「收起」。
+            ListenableBuilder(
+              listenable: state,
+              builder: (context, _) {
+                final entry = state.trackedEntry;
+                if (!state.stickyVisible || entry == null) {
+                  return const SizedBox.shrink();
+                }
+                return Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: StickyCollapseBar(
+                    colors: colors,
+                    title: entry.title,
+                    onCollapse: _collapseSticky,
+                    onTapTitle: _jumpToSticky,
+                  ),
+                );
+              },
+            ),
             // 跳转最新 FAB：!atBottom && !scrolling 时渐显，点击只滚到底。
             Positioned(
               right: DsSpacing.fabMargin,

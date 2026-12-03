@@ -343,7 +343,7 @@ class TeamSheet extends StatelessWidget {
             },
             borderRadius: BorderRadius.circular(8),
             child: _row(c, s.label.isEmpty ? s.id : s.label,
-                s.mode.isEmpty ? 'subagent' : s.mode),
+                subagentModeLabel(s.mode)),
           ));
         }
       }

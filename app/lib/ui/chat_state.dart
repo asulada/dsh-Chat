@@ -18,6 +18,7 @@ import 'chat_command_actions.dart';
 import 'chat_history_actions.dart';
 import 'chat_queue_actions.dart';
 import 'chat_expand_state.dart';
+import 'chat_sticky_collapse.dart';
 import 'chat_hitl_actions.dart';
 import 'history_snapshot_cache.dart';
 import 'chat_setup_state.dart';
@@ -60,7 +61,8 @@ class BatchArchiveResult {
   int get total => archived + failed;
 }
 
-class ChatState extends ChangeNotifier with GroupExpandState, ChatSetupState {
+class ChatState extends ChangeNotifier
+    with GroupExpandState, ChatSetupState, StickyCollapseState {
   ChatState(this._gateway) {
     _sub = _gateway.events.listen(_handleGatewayEvent);
     _stateSub = _gateway.state.listen(_onGatewayState);
@@ -811,7 +813,8 @@ class ChatState extends ChangeNotifier with GroupExpandState, ChatSetupState {
     if (!streaming || id == null || id.isEmpty) return;
     streaming = false;
     _turnClosed = true; // 已请求停止：迟到的 delta 不再点亮
-    _clearStream();
+    // 用户点停止也要留住已经写的正文（endStream 先固化再清缓冲）。
+    endStream();
     lastError = null;
     notifyListeners();
     try {
@@ -907,6 +910,143 @@ class ChatState extends ChangeNotifier with GroupExpandState, ChatSetupState {
   void clearStreamText() {
     streamText = '';
     streamReasoning = '';
+    _held.clear();
+  }
+
+  /// 已 committed、但接替它的历史还没到屏的正文分段（见 [holdStreamText]）。
+  ///
+  /// 内核一轮里会提交**多条** assistant 消息，中途那条也可能带正文
+  /// （真机 2026-12-01：seq33 带正文 + 工具调用，seq40 才是最终回答，
+  /// 间隔 11.4s）。committed 只是「已落库」，替换它的 `reloadHistory()`
+  /// 还要一次网络往返——旧实现在 committed 当帧就 `clearStreamText()`，
+  /// 于是正文先上屏、随即凭空消失，等历史回来才重新出现，用户看到的是
+  /// 「回答出来了又被收回去」。改为：committed 时只记下「已落库到正文第
+  /// 几个字符」，流式缓冲照旧留在屏上；等重拉回来的历史真的含这条正文，
+  /// 再把这一段前缀摘掉（[settleStreamTextIfCommitted]），失败则保留。
+  ///
+  /// 一轮里可能**连读提交两次**（seq33 带正文 + 工具调用，工具跑完 seq40
+  /// 又带正文），所以按分段记：每段一个 seq 与它在 [streamText] 里的结束
+  /// 位置。只用单个 seq 记的话，第二次 hold 会覆盖第一次——历史只回了后
+  /// 一条时前一段会被一并摘掉，正文照样丢（2026-12-01 复查发现）。
+  final List<_HeldSegment> _held = <_HeldSegment>[];
+
+  /// committed（带正文）时调用：记下此刻正文长度作为「已落库前缀」。
+  ///
+  /// 不清空、不打断渲染；之后的 delta 继续追加（内核中断续写时属同一段
+  /// 正文的下一条消息，历史到屏后前缀与本段会各自归位）。
+  void holdStreamText(int seq) {
+    final textEnd = streamText.length;
+    final reasoningEnd = streamReasoning.length;
+    if (_held.isNotEmpty && _held.last.seq == seq) {
+      // 同一个 seq 重新提交（重发/重放）：位置更新为最新，不新增分段。
+      _held[_held.length - 1] = _HeldSegment(seq, textEnd, reasoningEnd);
+      return;
+    }
+    _held.add(_HeldSegment(seq, textEnd, reasoningEnd));
+  }
+
+  /// reloadHistory 换上 messages 后调用：历史里已经有这条 committed 正文
+  /// 才把已落库的前缀从流式缓冲里摘掉；没有（页被裁剪 / 404 / 只拿到更早
+  /// 的页）就继续攥着，宁可重复显示也不要凭空消失。
+  ///
+  /// 只从**最早那段**往前摘：分段是前缀关系，跳过没接住的段去摘后一段会
+  /// 把 buffer 从中间剪一段，屏上正文会错位。
+  void settleStreamTextIfCommitted() {
+    var dropped = 0;
+    while (_held.isNotEmpty) {
+      final seg = _held.first;
+      // 只认同一个 seq：committed 帧的 seq 就是服务端序号，历史里若有这条
+      // 正文必是同一个 seq。放宽到 `>=` 会在「这页只截到后面的消息」时把
+      // 仍在屏上的正文误判为已接住而摘掉——正是要避免的丢失。
+      final settled = messages.any(
+        (m) => m.role == 'assistant' && m.seq == seg.seq && m.text.trim().isNotEmpty,
+      );
+      if (!settled) break;
+      dropped = seg.textEnd;
+      final droppedReasoning = seg.reasoningEnd;
+      _held.removeAt(0);
+      for (var i = 0; i < _held.length; i++) {
+        final rest = _held[i];
+        _held[i] = _HeldSegment(
+          rest.seq,
+          rest.textEnd - dropped,
+          rest.reasoningEnd - droppedReasoning,
+        );
+      }
+      streamText = _tailAfter(streamText, dropped);
+      streamReasoning = _tailAfter(streamReasoning, droppedReasoning);
+    }
+  }
+
+  /// 轮结束时调用：还没被历史接住的流式正文就地固化成本地消息。
+  ///
+  /// `streaming=false` 会让流式行整行消失，若此时正文还攥在 buffer 里
+  /// （历史没拉回来 / 页被裁剪 / 404），用户看到的就是「答完了，正文也没了」。
+  /// 固化时用已 committed 的 seq 作消息序号：下次历史真带上这条时，
+  /// `mergeRefreshedHistory` 按 seq 用服务端版本替换掉它，不会重复。
+  ///
+  /// 多段未接住时按段各固化一条（段与段是不同 seq 的不同正文）；最后一段
+  /// 兜到 buffer 末尾，收下 committed 之后继续流出来的尾巴。
+  void flushHeldStreamText() {
+    if (_held.isEmpty) return;
+    final tailText = streamText;
+    final tailReasoning = streamReasoning;
+    final segments = List<_HeldSegment>.of(_held);
+    _held.clear();
+    streamText = '';
+    streamReasoning = '';
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final added = <ChatMessage>[];
+    var prevTextEnd = 0;
+    var prevReasoningEnd = 0;
+    for (var i = 0; i < segments.length; i++) {
+      final seg = segments[i];
+      final isLast = i == segments.length - 1;
+      // 分段记的是**累计**结束位置：本段正文 = [上一段结尾, 本段结尾)。
+      // 最后一段兜到 buffer 末尾：committed 之后继续流出来、还没被历史接住
+      // 的尾巴也归它，不能因为「本段结尾就是 hold 那一刻的长度」而被截掉。
+      final text = isLast
+          ? _sliceRange(tailText, prevTextEnd, tailText.length)
+          : _sliceRange(tailText, prevTextEnd, seg.textEnd);
+      final reasoning = isLast
+          ? _sliceRange(tailReasoning, prevReasoningEnd, tailReasoning.length)
+          : _sliceRange(tailReasoning, prevReasoningEnd, seg.reasoningEnd);
+      prevTextEnd = seg.textEnd;
+      prevReasoningEnd = seg.reasoningEnd;
+      if (text.trim().isEmpty && reasoning.trim().isEmpty) continue;
+      final exists = messages.any(
+        (m) => m.role == 'assistant' && m.seq == seg.seq && m.text.trim().isNotEmpty,
+      );
+      if (exists) continue;
+      added.add(
+        ChatMessage(
+          role: 'assistant',
+          text: text.trim(),
+          reasoning: reasoning.trim(),
+          seq: seg.seq,
+          finishedAt: now,
+          localEcho: true,
+        ),
+      );
+    }
+    if (added.isEmpty) return;
+    messages = [...messages, ...added];
+  }
+
+  /// 取 [s] 的 [start, end) 区间（越界夹取，不抛）。
+  static String _sliceRange(String s, int start, int end) {
+    if (end <= start) return '';
+    final from = start < 0 ? 0 : (start > s.length ? s.length : start);
+    final to = end > s.length ? s.length : end;
+    if (to <= from) return '';
+    return s.substring(from, to);
+  }
+
+  /// 取 [s] 在 [offset] 之后的部分（offset 越界时从尾部截断，不抛）。
+  static String _tailAfter(String s, int offset) {
+    if (offset <= 0) return s;
+    if (offset >= s.length) return '';
+    return s.substring(offset);
   }
 
   /// reloadHistory 后按 callId 去掉已持久化的流式工具行，防止同一工具
@@ -942,6 +1082,15 @@ class ChatState extends ChangeNotifier with GroupExpandState, ChatSetupState {
   /// 历史重拉后按服务端的持久化真相校正「生成中」标记（实现见
   /// `chat_state_watchdog.dart`）。
   void reconcileStreamingFromHistory() => reconcileStreaming(this);
+
+  /// 轮结束：先把还没被历史接住的正文固化成消息，再清流式缓冲。
+  ///
+  /// 直接 `_clearStream()` 会让「答完了正文也消失」（streaming=false 后
+  /// 流式行整行不再渲染，而历史可能还没拉回来）。
+  void endStream() {
+    flushHeldStreamText();
+    _clearStream();
+  }
 
   /// 服务端统计投影（`session-stats` 帧：sessionStats/tokenUsage/contextPressure）。
   /// null = 没拉过，或桥太老（< 2.12 没有这一帧，回 UNKNOWN_TYPE）。
@@ -1053,4 +1202,22 @@ Future<T> _retryTransient<T>(
       await Future<void>.delayed(Duration(milliseconds: 600 * (i + 1)));
     }
   }
+}
+
+/// 流式正文里「已 committed」的一段（[ChatState.holdStreamText]）。
+///
+/// [textEnd]/[reasoningEnd] 是**累计**结束位置（相对当时的 streamText /
+/// streamReasoning），不是本段长度：一轮里可能连续提交多次，分段之间靠
+/// 相邻位置相减还原各自正文。
+class _HeldSegment {
+  const _HeldSegment(this.seq, this.textEnd, this.reasoningEnd);
+
+  /// 服务端序号（committed 帧的 seq），历史里同 seq 即视为已接住。
+  final int seq;
+
+  /// 正文累计结尾（不含）。
+  final int textEnd;
+
+  /// 思考累计结尾（不含）。
+  final int reasoningEnd;
 }

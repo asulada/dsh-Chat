@@ -702,18 +702,24 @@ extension GatewayApi on GatewayClient {
   /// data.type=='select-model' 才是本帧的应答（ws-models.ts:74-80）——
   /// request() 的 pending 按 requestId 关联（data 里回显），而本桥的
   /// sent 应答也带 requestId，所以可以直接 await，取 data.type 判别。
+  ///
+  /// 超时给 12s（比通用 30s 短）：桥侧失败走 `reportError` 只发
+  /// `{kind:'error',code,message}`、**不回 requestId**，客户端这条在途请求
+  /// 关联不上，只能等超时。等 30 秒才报「切换失败」在真机上就是「卡住不动」
+  /// （2026-12-01 反馈「切换比较慢」）。
   Future<Map<String, dynamic>> selectModel({
     required String sessionId,
     required String provider,
     required String model,
     String? reasoningEffort,
+    Duration timeout = const Duration(seconds: 12),
   }) async {
-    return request('select-model', {
+    return requestWithTimeout('select-model', {
       'sessionId': sessionId,
       'provider': provider,
       'model': model,
       'reasoningEffort': ?reasoningEffort,
-    });
+    }, timeout);
   }
 
   /// 回答一条提问（question-answer 帧，ws-protocol.ts:275-281）。

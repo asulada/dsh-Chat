@@ -27,10 +27,14 @@ class EmptyGreeting extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final loc = state.pendingLocation;
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
+    // 软键盘弹起时可用高度会骤减（鸿蒙上键盘占下半屏），固定高度的空态列
+    // 会直接溢出（黄黑斜纹 + "BOTTOM OVERFLOWED BY ..."）。改成「可滚动 +
+    // 空间够时才居中」：高度不足时内容顶对齐并允许上下滑。
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final content = Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
           DsBrandMark(
             color: colors.brandMark,
             bellyColor: colors.bgBase,
@@ -110,8 +114,16 @@ class EmptyGreeting extends StatelessWidget {
               child: EmptyTip(colors: colors),
             ),
           ),
-        ],
-      ),
+          ],
+        );
+        // 高度够 → 垂直居中；高度不够（键盘弹起）→ 顶对齐并允许上下滑。
+        return SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: constraints.maxHeight),
+            child: Center(child: content),
+          ),
+        );
+      },
     );
   }
 }

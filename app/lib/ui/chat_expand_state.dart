@@ -64,6 +64,15 @@ mixin GroupExpandState on ChangeNotifier {
     notifyListeners();
   }
 
+  /// 显式收起该组（视觉上从展开变收起）。
+  ///
+  /// [toggleProcessGroup] 的 open 参数语义是「当前是否展开」，容易读反，
+  /// 粘性收起条等外部调用一律走这两个显式方法。
+  void collapseProcessGroup(String key) => toggleProcessGroup(key, open: true);
+
+  /// 显式展开该组。
+  void expandProcessGroup(String key) => toggleProcessGroup(key, open: false);
+
   /// 「回答结束后」收起时机：assistant committed 时收起最后一轮（最后一条
   /// user 之后）内展开的组。verbose 与其他时机直接返回。
   void collapseOnAssistantCommitted(List<ChatMessage> messages) {

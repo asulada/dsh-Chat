@@ -19,8 +19,12 @@ import 'preset_sheet.dart';
 /// 选模型：已有会话直接切（服务端回传的那份为准）；还没有会话就记成草稿
 ///（建会话后补应用）。
 ///
-/// 返回 true 表示「有变化」，调用方据此刷新历史 / 模型文案。
-Future<bool> pickSessionModel(
+/// 2026-12-01 真机反馈「切换时好时坏、且比较慢」：原先切完要 `reloadHistory`
+/// 再 `refreshModelLabel`，两次串行往返（隧道下历史重拉上限 90 秒），而
+/// `refreshModelLabel` 失败是静默吞掉的——chip 就停在旧模型名。切模型不改
+/// 历史，`showModelSheet` 回的 `selected` 本来就是服务端确认的那份，直接用它
+/// 更新文案即可，一次往返都不用加。
+Future<void> pickSessionModel(
   BuildContext context,
   ChatState state,
   DsColors colors,
@@ -32,16 +36,13 @@ Future<bool> pickSessionModel(
     gateway: state.gateway,
     sessionId: sid,
   );
-  if (picked == null) return false;
+  if (picked == null) return;
   if (sid == null || sid.isEmpty) {
     state.setup.model = picked;
     state.notifyUi();
-    return true;
+    return;
   }
-  await state.reloadHistory();
-  // 显示的模型名跟服务端实际运行的一致：切完立刻重读一次（问题2）。
-  await state.refreshModelLabel();
-  return true;
+  state.applyModelSelection(picked);
 }
 
 /// 选模式（Agent 预设）：已有会话立即切（bridge 只允许空白会话切）；

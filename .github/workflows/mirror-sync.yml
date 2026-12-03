@@ -72,7 +72,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      # ref: main 是关键：mirror job 刚把 Gitee 的 main 推上来，checkout 必须取这条
+      # 新 ref 才能拿到 scripts/ci/sync-releases.py。用默认 ref 会取到触发事件那一刻的
+      # 旧 GitHub main —— 历史上前 52 个提交没同步时，此 job 每次都因脚本不在树里
+      # 而走「自举竞态」分支空跑成功（run 46793935589 即此情形）。
       - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -80,8 +87,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [ -f scripts/ci/sync-releases.py ]; then
-            python3 scripts/ci/sync-releases.py
-          else
-            echo "scripts/ci/sync-releases.py 尚不在当前提交（自举竞态），等下一轮定时同步即可"
+          if [ ! -f scripts/ci/sync-releases.py ]; then
+            echo "::error::scripts/ci/sync-releases.py 不在 main 上，Release 同步无法进行"
+            echo "（确认该文件已随提交推到 Gitee，并已由 mirror job 镜像到 GitHub main）"
+            exit 1
           fi
+          python3 scripts/ci/sync-releases.py

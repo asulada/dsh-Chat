@@ -397,9 +397,12 @@ class _ChatPageState extends State<ChatPage>
 
   Widget _buildChatScaffold(BuildContext context) {
     // 当前活动（dsh-go runActivityOf 的同口径本地版）：不在跑就是 null。
+    // 流式缓冲（工具行刚下发、还没进持久历史）也要一起看，否则工具在跑的
+    // 那几秒条子还停在「思考中」（2026-12-01 真机反馈）。
     final activity = liveActivityOf(
       messages: st.messages,
       streaming: st.streaming,
+      streamingProcess: st.streamingProcess,
     );
     // 任务条摘要（dsh-go TodoDock 同口径）：没有清单时为 null，不占位。
     final todoDock = TodoDockSummary.of(
@@ -425,6 +428,9 @@ class _ChatPageState extends State<ChatPage>
           onOpenTeam: st.sessionId == null
               ? null
               : () => showTeamSheet(context, st, c),
+          teamCount:
+              agentTeamProjectionOf(st.projections)?.subagents.length ?? 0,
+          teamWorking: _teamWorking,
           trailing: ChatOverflowMenu(colors: c, state: st),
         ),
         body: buildChatBody(state: st, colors: c, composerKey: _composerKey),
@@ -450,16 +456,12 @@ class _ChatPageState extends State<ChatPage>
               ),
             // 当前活动条（dsh-go ActivityStrip 移植）：这一轮在跑时显示
             // 「思考中 / 正在调用工具 + 细节 + 实时秒表」，不跑就不占位。
-            if (activity != null ||
-                _jobs.runningCount > 0 ||
-                scheduleEntryVisible(st))
+            if (activity != null || _jobs.runningCount > 0)
               ActivityStrip(
                 activity: activity,
                 colors: c,
                 jobsRunning: _jobs.runningCount,
                 onOpenJobs: () => unawaited(_openJobs()),
-                showSchedule: scheduleEntryVisible(st),
-                onOpenSchedule: () => showScheduleSheet(context, st, c),
               ),
             // 输入条上方的任务条（dsh-go TodoDock 移植）：没有清单时不占位。
             if (todoDock != null)
@@ -496,7 +498,20 @@ class _ChatPageState extends State<ChatPage>
         todoDock: todoDock,
         onAppCommand: _runAppCommand,
         onPickModel: _pickModel,
+        showSchedule: scheduleEntryVisible(st),
+        onOpenSchedule: () => showScheduleSheet(context, st, c),
       );
+
+  /// 智能团队里有没有人正在跑：provisioning 或对应会话 running。
+  bool get _teamWorking {
+    final team = agentTeamProjectionOf(st.projections);
+    if (team == null) return false;
+    for (final m in team.members) {
+      if (m.phase == 'provisioning') return true;
+      if (st.sessions.any((s) => s.id == m.id && s.running)) return true;
+    }
+    return false;
+  }
 
   /// 顶栏状态：连接态 + 生成态 + 等待审批/回答（dsh-go 的顶栏状态机）。
   ChatHeaderStatus get _headerStatus => chatHeaderStatus(
@@ -521,8 +536,9 @@ class _ChatPageState extends State<ChatPage>
       case 'model':
         // 有会话 → 切当前会话的模型；没有会话 → 选一个「接下来要用的模型」
         // （存草稿，建会话后补应用，见 chat_setup.dart）。
-        final selection = await pickSessionModel(context, st, c);
-        if (selection) await st.reloadHistory();
+        // 切完不再重拉历史：pickSessionModel 已按服务端回传的 selected 更新
+        // 了输入条文案，切模型不改历史（2026-12-01 真机反馈「切换比较慢」）。
+        await pickSessionModel(context, st, c);
       case 'export':
         final body = sessionMarkdown(st);
         if (body.trim().isEmpty) return;

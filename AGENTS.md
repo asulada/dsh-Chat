@@ -195,9 +195,14 @@ flutter build hap --debug --no-codesign    # 产物 app/build/ohos/hap/entry-def
 | `atomgit` | AtomGit | `git@atomgit.com:westanke163/dsh-Chat.git` | **备站**，与主站同批推 |
 | `origin` | GitHub | `git@github.com:westanke/dsh-Chat.git` | **从站**，不手工推 |
 
-- GitHub 是**镜像从站**：由 `.github/workflows/mirror-sync.yml` 每 3 小时从 Gitee
-  `push --mirror`（含 tag）单向同步。本机到 github.com:443 长期被阻断，所以
-  默认不推 GitHub；确有需要手工补推用 `INCLUDE_GITHUB=1 bash scripts/push-all.sh`。
+- GitHub 是**镜像从站**：由 `.github/workflows/mirror-sync.yml` 每 3 小时从 Gitee 单向同步，
+  **refs（`push --mirror`，含 tag）与 Release 对象/资产都同步** —— 后者由仓库脚本
+  `scripts/ci/sync-releases.py` 回填（幂等：Release 缺则建、资产缺则补，源码包交给 GitHub 自动生成）。
+  本机到 github.com:443 长期被阻断，所以默认不推 GitHub；确有需要手工补推用
+  `INCLUDE_GITHUB=1 bash scripts/push-all.sh`。
+- 本机也可手工跑同一脚本回填（`api.github.com` / `uploads.github.com` 本机可达）：
+  `GH_TOKEN=<~/.git-credentials 里的 github token> GITHUB_REPOSITORY=westanke/dsh-Chat \
+   python3 scripts/ci/sync-releases.py`（加 `DRY_RUN=1` 只打印）。
 - 三远端一律走 **SSH**（`~/.ssh/id_ed25519_{gitee,atomgit,github}`），本机没有
   PAT（`~/.config/dsh-git/tokens.conf` 为空），不要改成 HTTPS —— 那会要求 token。
 - 首次配远端：`bash scripts/setup-remotes.sh`（幂等，可反复跑）。
@@ -221,6 +226,9 @@ flutter build hap --debug --no-codesign    # 产物 app/build/ohos/hap/entry-def
   `ref/deepseek.apk`、`ref/apk-resources.txt` 已在 `.gitignore`（§3 的 ref/ 例外）。
 - **绝不提交凭证**：`ref/probe-token.json`、`ref/pairing.json`、`ref/math-session.txt`
   含真实 token/配对码/会话 id，已在 `.gitignore` 拉黑。往 git 历史里塞一次就得改写历史。
+- **绝不提交上架资质与主体材料**：《安全评估报告》、`DSH-CHAT自评估.pdf`、标识说明函、
+  `审核报告/` 等含**主体实名**与资质办理细节的材料，只在仓库外保管（`.gitignore` 已拉黑）。
+  这类文件一旦入库，光 `git rm` 治不了远端历史 —— 按 §11「历史里的隐私文件」清理。
 
 **CI 口径**（`.github/workflows/ci.yml`，三道闸门）：
 
@@ -253,10 +261,14 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
   3. `bash scripts/sync-gitee-release.sh v<ver> <run-id> ios-ipa` 把 IPA 传上 Gitee Release。
   4. ⚠️ 该脚本会删 Gitee release 旧附件再传——APK/SHA256SUMS 会被删，须用
      `POST /repos/westanke/dsh-Chat/releases/<id>/attach_files -F file=@…` 重传。
-- 阶段 D（GitHub Release + CI 绿检查）：GitHub Release 对象**不随 mirror**，必须 API 补建：
-  `POST /releases -d '{"tag_name":"v<ver>",…}'`；附件 APK/SHA 从 artifacts/ 上传、IPA 从 Gitee
-  Release 下载后上传（uploads.github.com）。最后查 Actions 全绿（ci.yml 门禁 +
-  release.yml 的 Android / iOS job；HAP job 启用时也要绿）。
+- 阶段 D（GitHub Release + CI 绿检查）：**Release 对象已随 mirror-sync 自动同步**
+  （`mirror-sync.yml` 的 `releases` job 调 `scripts/ci/sync-releases.py`；每次 `workflow_dispatch`
+  或 3h cron 都会补齐 Gitee 上已有、GitHub 上缺的 Release 与资产，幂等）。
+  要立刻补一次就 `POST /actions/workflows/mirror-sync.yml/dispatches -d '{"ref":"main"}'`，或本机直接跑同一脚本
+  （命令见 §10）。历史上需手工 `POST /releases` 的那段已废弃，保留本机脚本仅作兜底。
+  ⚠️ GitHub Release 资产的扩展名白名单**不收 `.app`**：上架包以 `…-harmony.app.zip` 名上传
+  （**只改名不改字节**，脚本已在正文注明），`SHA256SUMS.txt` 的哈希是对未改名文件的。
+  最后查 Actions 全绿（ci.yml 门禁 + release.yml 的 Android / iOS job；HAP job 启用时也要绿）。
   release.yml Android job 曾因 runner 走阿里云 maven 镜像超时失败——gradle 仓库段已改为
   `GITHUB_ACTIONS=true`（GitHub 自动注入）时跳过国内镜像直连官方源；本机与 AtomGit 国内
   runner 仍走阿里云镜像（settings.gradle.kts / build.gradle.kts）。
@@ -282,6 +294,17 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
 - `gpt_markdown 任务列表圆点` —— 源码 `- [x] foo` 会先被 listMarker 吃掉成无序列表项：渲染前用 `normalizeTaskLists()` 去掉列表符号。
 - `外部写入不刷新` —— bridge 只在 `chat.session.event` 推 eventType（无事件体），且 `committed role=user` 分支容易漏：所有 session event 都要防抖重拉 history。
 - `markdown 吃掉 Windows 路径的反斜杠` —— CommonMark 会把 `\` 当转义符，`D:\…\data\.tmp\…png` 解析成 `data.tmp`，客户端拿不存在的路径去取字节、桥回 404、界面报「不在授权目录内」——看着像授权问题。已在 vendor 的 `plusparse` 打补丁（`looksLikeWindowsPath()` / `unescapeDestination()`，见 `vendor/gpt_markdown/README.dsh.md` 第 2 条），回归 `test/md_destination_test.dart`；改 `plusparse` 后要顺手确认这条用例仍绿。
+- `正文出来又被收回去` —— 一轮可连续提交多条带正文的 `assistant/message`（工具前一句、工具后一句），`hasReplyContent` 为真时**不许当帧清 `streamText`**：接替它的 `reloadHistory` 是一次网络往返（真机实测空窗 11.4s），失败/裁剪/归档 404 时正文永远接不回来。口径是「攥住（`holdStreamText` 按段记 seq）→ 历史真含该 seq 才摘前缀；轮结束没接住就固化成 `localEcho` 消息」。回归用例 `app/test/stream_settle_test.dart`。
+- `鸿蒙发版版本未同步` —— `scripts/harmony-release.sh` 把 `AppScope/app.json5` 的 `versionCode`/`versionName` 与 `pubspec` 的一致性当**硬闸门**（AGC 会拒收同版本号），版本 bump 后忘了同步会直接报「AppScope/app.json5 版本(…) 与 pubspec(…) 不一致，先同步」并中止 `.app` 打包。**发版阶段 A 之前先同步 `app/ohos/AppScope/app.json5`**（上一个版本也是在发版提交里同步的）；跑 `scripts/release.sh` 前必须 `source tools/env.sh`，否则走系统 `/usr/lib/android-sdk` 报 `LicenceNotAcceptedException: ndk;28.2.13676358`。
+
+- `历史里的隐私文件` —— 含真名/资质的材料一旦进过库，`git rm` 只治 HEAD 不治历史，
+  而 GitHub 从站的 `push --mirror` 会把老 ref 原样搬过去。清理口径：仓库外备份（文件 + `git bundle --all`）
+  → `git filter-branch --prune-empty --tag-name-filter cat --index-filter 'git rm --cached --ignore-unmatch -q -- <路径>' -- --all`
+  → `rm -rf .git/refs/original` → `git reflog expire --expire=now --all` → `git gc --prune=now`
+  → 三个远端逐个 `--force-with-lease=<ref>:<远端旧SHA>` 强推（**改写会重写 tag 对象，不用裸 `--force`**）。
+  坑：`filter-branch` 前工作区必须干净（有 unstaged 改动会直接拒跑）；`git stash` 出来的改动要记得取回。
+  跑完用 `git log --all --find-object=<旧blob>` 与 `git cat-file -e <旧blob>` 双查是否真的没了；
+  fork 网络里旧对象仍可能被他人 fork 保留，只能删掉自仓引用、无法回收别人的。
 
 **Flutter-OH 构建坑位（`app/ohos/`，2026-11-25 实跑踩出，全部已修）**：
 
@@ -302,10 +325,23 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
 - `release 要补 product 版 patched SDK` —— AOT 构建要 `artifacts/engine/common/flutter_patched_sdk_product/`
   （含 `platform_strong.dill`），缺了报一串次生错（`dart:async is not available`、`Type 'Color' not found`）。
   下载 URL **不带 `common/` 这一层**（带 404、不带 206）。
-- `HAP 构建默认要签名` —— 本机没有 AGC 账号，`flutter build hap` 会卡在「Auto-signing: AGC login required」。
-  本机验证一律加 `--no-codesign`（产物 unsigned，不上架）。要本地签名用
-  `scripts/sign-hap.sh`（release/debug 材料都在 `harmony/signing/`）；上架仍走 AGC。
-- `上架用 .app 不是 .hap` —— `flutter build` 顶层有 `app` 子命令（Build an Ohos App file），上架用那个。
+- `HAP 构建默认要签名` —— `flutter build hap` 会卡在「Auto-signing: AGC login required」。
+  验证一律加 `--no-codesign`（产物 unsigned，不上架）；本地签名用
+  `scripts/sign-hap.sh`（备用流程，材料在 `harmony/signing/`）。
+- `上架用 .app 不是 .hap` —— 上架包是 `.app`。**主流程**：`scripts/harmony-release.sh`
+  （skill `hmos-connect-api-cli-skill` v1.1.4 + hvigor `assembleApp`，出发布证书签名的 .app，
+  可 `--upload` 上传 AGC、`--submit` 提交审核）；旧 `scripts/sign-hap.sh` 降为备用。
+  坑：`build-profile.json5` 口令必须用 skill 的 `provision encrypt-pwd` 换 hex
+  （明文 → `00303116 ... less than 32`）；`harmony/signing/material` 缺失 → `00308018 ENOENT`；
+  skill CLI 要在**工作区根** `/media/wangke/OFFICE/workspace` 下跑（凭证在那儿）；
+  `-p buildMode` 必须**驼峰** `release`。
+- `AGC 在架应用不能换包` —— 应用已上架（`app-info.releaseState == 4`）后，正式通道
+  `upload file -r 1` 会回 `204144743 app state can not be modified!`；只能走**测试分发
+  （公开测试）**：`upload -r 6`（只传 OBS）→ `test version-create --test-type 4`
+  → `test pkg-add` → `test version-update`（绑 `pkgId` + `appInfo.{registeredIdType,
+  registeredIdNumber}` 实名 + `openTestInfo.{startTime,endTime,testTaskInfo.publicTestInstallLimit}`）
+  → `test version-submit`。少给实名或配额会被 `204144692` 挡下（错误文案见
+  `docs/project/RELEASE.md` §5 的对照表）。
 - `上游 Flutter 编不过 ohos fork` —— `TargetPlatform.ohos` 只在 Flutter-OH SDK 里有；
   用上游 SDK 编 material_ui 的 ohos fork 会挂在 `case TargetPlatform.ohos:` → **三端必须统一用 `tools/flutter-oh`**。
 - `material_ui 穷尽 switch` —— pub.dev 的 material_ui 1.11.1 / cupertino_ui 1.1.7 有 62/90 处穷尽

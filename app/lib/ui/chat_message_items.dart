@@ -10,11 +10,13 @@ import '../bridge/media.dart';
 import '../bridge/models.dart';
 import '../design/app_settings.dart';
 import '../design/tokens.dart';
+import 'ai_origin_mark.dart';
 import 'chat_expand_state.dart';
 import 'chat_image.dart';
 import 'chat_media.dart';
 import 'media_player.dart';
 import 'chat_state.dart';
+import 'chat_sticky_collapse.dart';
 import 'chat_thinking.dart';
 import 'file_open.dart';
 import 'md_view.dart';
@@ -119,9 +121,15 @@ class MessageItem extends StatelessWidget {
 
   /// 双击复制整条消息（对照 companion ChatMessageItems.kt 的
   /// combinedClickable onDoubleClick + ClipboardManager）。
+  ///
+  /// 助手消息是 AI 生成内容：复制出去的文本按《人工智能生成合成内容标识
+  /// 办法》第四条须自带显式标识，故追加 [withAiExportMark]；用户消息不加。
   Future<void> _copyAll(BuildContext context) async {
     if (message.text.isEmpty) return;
-    await Clipboard.setData(ClipboardData(text: message.text));
+    final text = message.role == 'assistant'
+        ? withAiExportMark(message.text)
+        : message.text;
+    await Clipboard.setData(ClipboardData(text: text));
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('已复制整条消息')),
@@ -160,18 +168,32 @@ class MessageItem extends StatelessWidget {
       final forceOpen = turnRunning &&
           detail.foldCompletedTurns &&
           !state.isForceOpenDismissed(key);
+      // 粘性收起条：展开的组滑出视口顶后，顶部留一条「收起」快捷条。
+      final stickyKey = 'proc$key';
+      bool isOpen() => state.isGroupExpanded(key) || forceOpen;
       return DsProcessGroup(
         group: message,
         colors: colors,
         detail: detail,
         expanded: state.isGroupExpanded(key),
         forceOpen: forceOpen,
-        onToggle: () => state.toggleProcessGroup(
-          key,
-          open: state.isGroupExpanded(key) || forceOpen,
-        ),
+        onToggle: () {
+          // 展开时跟踪该块（旧的解除锁定但保持展开）。
+          final opening = !isOpen();
+          state.toggleProcessGroup(
+            key,
+            open: isOpen(),
+          );
+          if (opening) state.trackStickyBlock(stickyKey);
+        },
         reasoningHint: _reasoningHint(turn, index),
         answerable: _answerable,
+        sticky: StickyCollapseWiring(
+          state: state,
+          blockKey: stickyKey,
+          onCollapse: () => state.collapseProcessGroup(key),
+          isExpanded: isOpen,
+        ),
       );
     }
     // 文件卡（第四轮反馈 6）：present 工具交付的文件列表。
@@ -342,6 +364,21 @@ class MessageItem extends StatelessWidget {
                   // concise 档折叠态只留标题，不显示正文预览。
                   showPreview:
                       appSettings.workStepsDetail.settledReasoningPreview,
+                  // 粘性收起条：展开的思考全文滑出视口顶后，顶部留快捷收起。
+                  stickyState: state,
+                  stickyKey: 'think${message.seq}_$index',
+                ),
+              // 助手消息自带的图片块（桥把正文里的图片标记换成 {type:'image'}，
+              // 见 bridge chat/assistant-images.ts）。用户气泡早就渲染 message.images，
+              // 助手这一侧此前只认交接占位符 —— 于是「助手发图」在手机上永远看不见。
+              for (final ref in imageRefsOf(message.images))
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: DsChatImage(
+                    ref: ref,
+                    colors: colors,
+                    fetcher: imageFetcher!,
+                  ),
                 ),
               // 纯文本模型的图片交接（反馈第 8 条手机端显示回路）：
               // 文本里的 [Image: source: .../<sha256>.<ext>] 占位换成取回的图。
@@ -354,9 +391,12 @@ class MessageItem extends StatelessWidget {
                     fetcher: imageFetcher!,
                   ),
                 ),
+              // AI 显式标识：行内挂在正文最后一个字后面（鸿蒙 50104 §12.17），
+              // 见 ui/ai_origin_mark.dart 与 DsMarkdownView 的 aiMark。
               DsMarkdownView(
                 text: message.text,
                 colors: colors,
+                aiMark: true,
                 // 正文里的工作区路径（`/abs/x.md`、`docs/x.md`）点击进全屏查看；
                 // http/https 仍走系统浏览器（见 md_view 的兜底分支）。
                 onOpenPath: (raw) => openWorkspacePath(
@@ -409,11 +449,15 @@ class StreamingItem extends StatelessWidget {
             colors: colors,
             streaming: true,
             answerStarted: state.streamText.isNotEmpty,
+            stickyState: state,
+            stickyKey: 'thinkStream',
           ),
+        // 流式回复同样带行内 AI 显式标识（内容一边生成一边可读）。
         DsMarkdownView(
           text: state.streamText,
           colors: colors,
           streaming: true,
+          aiMark: true,
           onOpenPath: (raw) =>
               openWorkspacePath(context, state, raw, colors: colors),
         ),

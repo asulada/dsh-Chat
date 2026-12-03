@@ -38,17 +38,33 @@ int? oldestSeqOf(ChatState state) {
       .where((m) => m.role == 'user' && m.seq < 0)
       .where((p) => !fresh.any((m) => m.role == 'user' && m.text == p.text))
       .toList();
+  // 本地固化、服务端还没回显的回复（轮结束时正文就地留下，见
+  // ChatState.flushHeldStreamText）：历史这次没带回同一条时不能丢，
+  // 否则「回答出来了又消失」；真带回来了（seq 或文本相同）就让位给服务端版本。
+  final echoes = previous
+      .where((m) => m.localEcho && m.text.trim().isNotEmpty)
+      .where(
+        (e) => !fresh.any(
+          (m) =>
+              m.role == 'assistant' &&
+              (m.seq == e.seq || m.text.trim() == e.text.trim()),
+        ),
+      )
+      .toList();
   final firstSeq = fresh.where((m) => m.seq >= 0).isEmpty
       ? null
       : fresh.firstWhere((m) => m.seq >= 0).seq;
   if (firstSeq == null) {
-    return (messages: [...fresh, ...pending], keptOlder: false);
+    return (messages: [...fresh, ...echoes, ...pending], keptOlder: false);
   }
   final older = previous.where((m) => m.seq >= 0 && m.seq < firstSeq).toList();
   if (older.isEmpty) {
-    return (messages: [...fresh, ...pending], keptOlder: false);
+    return (messages: [...fresh, ...echoes, ...pending], keptOlder: false);
   }
-  return (messages: [...older, ...fresh, ...pending], keptOlder: true);
+  return (
+    messages: [...older, ...fresh, ...echoes, ...pending],
+    keptOlder: true,
+  );
 }
 
 /// 原始事件同口径合并（轨迹面板依赖它，旧页事件不能丢）。
@@ -212,6 +228,9 @@ Future<void> reloadChatHistory(ChatState state) async {
     if (state.lastError?.startsWith('加载历史失败') ?? false) {
       state.lastError = null;
     }
+    // 已 committed 的流式正文：历史里真有这条才把它的前缀摘掉。没拿到
+    // （页被裁剪 / 只回更早的页）就继续留着——宁可重复也不凭空消失。
+    state.settleStreamTextIfCommitted();
     _rememberSnapshot(state, id);
     state.notifyUi();
   } on RequestException catch (e) {

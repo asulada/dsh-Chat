@@ -16,6 +16,7 @@ import 'package:material_ui/material_ui.dart';
 import '../bridge/history_page.dart';
 import '../bridge/tool_call.dart';
 import '../design/tokens.dart';
+import 'ai_origin_mark.dart';
 import 'chat_header_chips.dart';
 import 'tool_present.dart';
 import 'tool_titles.dart';
@@ -37,16 +38,24 @@ import 'work_steps.dart';
 LiveActivity? liveActivityOf({
   required List<ChatMessage> messages,
   required bool streaming,
+  ChatMessage? streamingProcess,
 }) {
   if (!streaming) return null;
   // 渲染层兜底：`streaming` 是会过期的变化标记（收尾帧丢一次就永久为真），
   // 而历史里末轮的 turn 边界不会过期。末轮已收尾就当作没在生成，
   // 否则「思考中 · 秒表」会一直挂在输入条上方（真机 2026-12-02）。
   if (lastTurnClosedInHistory(messages)) return null;
+  // 当前这一轮的工具行先落流式缓冲（ChatState.streamingProcess），等 committed
+  // 之后才并进持久 messages（chat_state.dart 的 dropPersisted）。只扫 messages
+  // 会让「工具正在跑」的那几秒什么都不显示——条子卡在「思考中」不跟内容走
+  // （2026-12-01 真机反馈）。缓冲是更新的那一组，排在末尾先被看到。
+  final all = streamingProcess == null
+      ? messages
+      : <ChatMessage>[...messages, streamingProcess];
   final turn = lastTurnOf(messages);
   final from = turn?.start ?? 0;
-  for (var i = messages.length - 1; i >= from; i--) {
-    final m = messages[i];
+  for (var i = all.length - 1; i >= from; i--) {
+    final m = all[i];
     if (!m.isProcess) continue;
     final rows = m.processRows.isNotEmpty
         ? m.processRows
@@ -94,6 +103,15 @@ class LiveActivity {
   /// 这一步的墙钟起点（epoch ms）；缺时间就不显示秒表，绝不假造。
   final int? since;
 
+  /// 空闲态：没有可展示的细节（思考无输出、命令无结果、等待中）。
+  ///
+  /// 这种时刻条上只剩「思考中」这类状态词，屏幕内容其实全部来自 AI，
+  /// 所以额外挂一句「内容由AI生成，请注意甄别使用」。
+  bool get isIdle {
+    final d = detail;
+    return d == null || d.trim().isEmpty;
+  }
+
   /// 已用时文案：`m:ss`（超过一小时给 `h:mm:ss`）。[now] 由调用方给，
   /// 纯函数便于单测。
   String? elapsedLabel(int now) {
@@ -119,8 +137,6 @@ class ActivityStrip extends StatefulWidget {
     required this.colors,
     this.jobsRunning = 0,
     this.onOpenJobs,
-    this.showSchedule = false,
-    this.onOpenSchedule,
   });
 
   final LiveActivity? activity;
@@ -129,10 +145,6 @@ class ActivityStrip extends StatefulWidget {
   /// 正在跑的后台任务数：>0 时在活动条右端挂浅绿小胶囊。
   final int jobsRunning;
   final VoidCallback? onOpenJobs;
-
-  /// 定时任务入口：默认收起成活动条右端的浅黄时钟图标。
-  final bool showSchedule;
-  final VoidCallback? onOpenSchedule;
 
   @override
   State<ActivityStrip> createState() => _ActivityStripState();
@@ -178,16 +190,38 @@ class _ActivityStripState extends State<ActivityStrip> {
     final c = widget.colors;
     final a = widget.activity;
     final jobs = widget.jobsRunning;
-    final showSchedule = widget.showSchedule;
-    if (a == null && jobs <= 0 && !showSchedule) {
+    if (a == null && jobs <= 0) {
       return const SizedBox.shrink();
     }
     final elapsed = a?.elapsedLabel(DateTime.now().millisecondsSinceEpoch);
     final detail = a?.detail;
     final hasDetail = detail != null && detail.trim().isNotEmpty;
-    // 右端有任务胶囊 / 定时任务时统一收矮，保证两者能同居一行。
-    final compact = jobs > 0 || showSchedule;
+    // 只有后台任务、没有活动文案时，不画整条底色——一条空胶囊横在
+    // 输入框上方只会显得多余。把胶囊收成右对齐的一小簇。
+    if (a == null) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(
+          DsSpacing.screenPad,
+          DsSpacing.dockStackGap,
+          DsSpacing.screenPad,
+          0,
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            ChatJobsPill(
+              colors: c,
+              running: jobs,
+              onTap: widget.onOpenJobs,
+            ),
+          ],
+        ),
+      );
+    }
+    // 右端有任务胶囊时统一收矮。
+    final compact = jobs > 0;
     return Container(
+      key: const ValueKey('activityStripSurface'),
       margin: const EdgeInsets.fromLTRB(
         DsSpacing.screenPad,
         DsSpacing.dockStackGap,
@@ -206,48 +240,47 @@ class _ActivityStripState extends State<ActivityStrip> {
       ),
       child: Row(
         children: [
-          if (a != null) ...[
-            Icon(_icon(a.kind), size: DsSpacing.menuIconSize, color: c.brand),
-            const SizedBox(width: DsSpacing.activityStripIconGap),
-            Flexible(
-              child: Text.rich(
-                TextSpan(
-                  children: [
+          Icon(_icon(a.kind), size: DsSpacing.menuIconSize, color: c.brand),
+          const SizedBox(width: DsSpacing.activityStripIconGap),
+          Flexible(
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: a.label,
+                    style: DsTypography.smallStrong.copyWith(
+                      color: c.labelPrimary,
+                    ),
+                  ),
+                  if (hasDetail)
                     TextSpan(
-                      text: a.label,
-                      style: DsTypography.smallStrong.copyWith(
-                        color: c.labelPrimary,
+                      text: '  $detail',
+                      style: DsTypography.codeBlockLabel.copyWith(
+                        color: c.labelTertiary,
                       ),
                     ),
-                    if (hasDetail)
-                      TextSpan(
-                        text: '  $detail',
-                        style: DsTypography.codeBlockLabel.copyWith(
-                          color: c.labelTertiary,
-                        ),
+                  // 空闲时刻（思考无输出 / 命令无结果 / 等待中）：条上只有
+                  // 状态词，补一句 AI 免责提示，提醒内容来自 AI。
+                  if (a.isIdle)
+                    TextSpan(
+                      text: '  $kAiGeneratedNotice',
+                      style: DsTypography.codeBlockLabel.copyWith(
+                        color: c.labelTertiary,
                       ),
-                  ],
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                    ),
+                ],
               ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
-            if (elapsed != null) ...[
-              const SizedBox(width: DsSpacing.activityStripIconGap),
-              Text(
-                elapsed,
-                style: DsTypography.codeBlockLabel.copyWith(
-                  color: c.labelTertiary,
-                ),
-              ),
-            ],
-          ] else
-            const Spacer(),
-          if (showSchedule) ...[
+          ),
+          if (elapsed != null) ...[
             const SizedBox(width: DsSpacing.activityStripIconGap),
-            _ScheduleClock(
-              colors: c,
-              onTap: widget.onOpenSchedule,
+            Text(
+              elapsed,
+              style: DsTypography.codeBlockLabel.copyWith(
+                color: c.labelTertiary,
+              ),
             ),
           ],
           if (jobs > 0) ...[
@@ -272,39 +305,4 @@ class _ActivityStripState extends State<ActivityStrip> {
     ToolActivityKind.webSearch || ToolActivityKind.webFetch => Icons.language,
     _ => Icons.build_outlined,
   };
-}
-
-/// 活动条右端的定时任务入口：默认收起成浅黄时钟图标。
-class _ScheduleClock extends StatelessWidget {
-  const _ScheduleClock({required this.colors, this.onTap});
-
-  final DsColors colors;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = colors;
-    return Semantics(
-      button: true,
-      label: '定时任务',
-      excludeSemantics: true,
-      child: Material(
-        color: c.chatStatusWarn.withValues(alpha: DsSpacing.statusTintAlpha),
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: SizedBox(
-            width: DsSpacing.activityExtraSize,
-            height: DsSpacing.activityExtraSize,
-            child: Icon(
-              Icons.schedule_outlined,
-              size: DsSpacing.chipIconSize + 2,
-              color: c.chatStatusWarn,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }

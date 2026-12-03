@@ -26,6 +26,7 @@ import '../bridge/models.dart';
 import '../design/app_settings.dart';
 import '../design/tokens.dart';
 import 'ask_present.dart';
+import 'chat_sticky_collapse.dart';
 import 'code_diff.dart';
 import 'md_code_block.dart';
 import 'thinking_ticker.dart';
@@ -51,6 +52,7 @@ class DsProcessGroup extends StatelessWidget {
     required this.onToggle,
     this.reasoningHint,
     this.answerable,
+    this.sticky,
   });
 
   final ChatMessage group; // role == 'process'
@@ -70,6 +72,9 @@ class DsProcessGroup extends StatelessWidget {
   /// ask_user_question 的 answerable 查询（HITL 挂起表里有同 callId 提问）。
   final bool Function(String callId)? answerable;
 
+  /// 粘性收起条接线（顶层会话列表传；单测/预览可不给）。
+  final StickyCollapseWiring? sticky;
+
   @override
   Widget build(BuildContext context) {
     final c = colors;
@@ -88,66 +93,74 @@ class DsProcessGroup extends StatelessWidget {
     );
 
     // 行间距由列表行框统一给（chat_row_gap.dart），这里不再自带顶距。
+    final header = InkWell(
+      onTap: canExpand ? onToggle : null,
+      child: SizedBox(
+        height: DsSpacing.processRowHeight,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(
+                right: DsSpacing.processIconGap,
+              ),
+              child: ToolGlyph(
+                colors: c,
+                kind: _groupActivityKind(group),
+              ),
+            ),
+            // 官方 ProcessGroupHeader：chevron 紧跟图标、都在标题左侧。
+            if (canExpand)
+              Padding(
+                padding: const EdgeInsets.only(
+                  right: DsSpacing.chipIconGap,
+                ),
+                child: Icon(
+                  open ? Icons.expand_less : Icons.expand_more,
+                  size: 16,
+                  color: headColor,
+                ),
+              ),
+            Flexible(
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: DsTypography.small.copyWith(color: headColor),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        InkWell(
-          onTap: canExpand ? onToggle : null,
-          child: SizedBox(
-            height: DsSpacing.processRowHeight,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(
-                    right: DsSpacing.processIconGap,
-                  ),
-                  child: ToolGlyph(
-                    colors: c,
-                    kind: _groupActivityKind(group),
-                  ),
-                ),
-                // 官方 ProcessGroupHeader：chevron 紧跟图标、都在标题左侧。
-                if (canExpand)
-                  Padding(
-                    padding: const EdgeInsets.only(
-                      right: DsSpacing.chipIconGap,
-                    ),
-                    child: Icon(
-                      open ? Icons.expand_less : Icons.expand_more,
-                      size: 16,
-                      color: headColor,
-                    ),
-                  ),
-                Flexible(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: DsTypography.small.copyWith(color: headColor),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+        // 标题行接粘性收起条：滑出视口顶后顶栏接管「收起」。
+        if (sticky != null)
+          sticky!.wrapHeader(title: title, child: header)
+        else
+          header,
         if (canExpand && open)
-          Padding(
-            padding: const EdgeInsets.only(top: 4, bottom: 4),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // 思考与工具**按到达顺序混排**（dsh-go 折叠列表就是这么排的）。
-                // processRows 为空时（老装配路径/纯工具组）退回「先思考后工具」。
-                for (final t in _rowsOf(group))
-                  DsToolRow(
-                    call: t,
-                    colors: c,
-                    // standard 只到工具行（标题+摘要），不渲染详情。
-                    allowDetail: detail != WorkStepsDetail.standard,
-                    answerable: answerable,
-                  ),
-              ],
+          KeyedSubtree(
+            key: sticky?.bodyKey,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 4, bottom: 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // 思考与工具**按到达顺序混排**（dsh-go 折叠列表就是这么排的）。
+                  // processRows 为空时（老装配路径/纯工具组）退回「先思考后工具」。
+                  for (final t in _rowsOf(group))
+                    DsToolRow(
+                      call: t,
+                      colors: c,
+                      // standard 只到工具行（标题+摘要），不渲染详情。
+                      allowDetail: detail != WorkStepsDetail.standard,
+                      answerable: answerable,
+                    ),
+                ],
+              ),
             ),
           ),
       ],

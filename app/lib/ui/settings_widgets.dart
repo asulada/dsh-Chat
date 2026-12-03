@@ -48,6 +48,64 @@ class _Section extends StatelessWidget {
   }
 }
 
+/// 可点击行（右侧带 chevron）：隐私政策 / 用户协议 / 投诉与举报的入口。
+class _LinkRow extends StatelessWidget {
+  const _LinkRow({
+    required this.colors,
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final DsColors colors;
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = colors;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(DsSpacing.settingsCardRadius),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: DsSpacing.settingsCardPadH,
+          vertical: DsSpacing.settingsCardPadV,
+        ),
+        child: Row(
+          children: [
+            Icon(icon, size: 20, color: c.brand),
+            const SizedBox(width: DsSpacing.settingsIconGap),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: DsTypography.base.copyWith(color: c.labelPrimary),
+                  ),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: DsTypography.small.copyWith(
+                      color: c.labelTertiary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(Icons.chevron_right, size: 20, color: c.labelTertiary),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _InfoRow extends StatelessWidget {
   const _InfoRow({
     required this.colors,

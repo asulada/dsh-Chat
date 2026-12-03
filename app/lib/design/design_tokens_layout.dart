@@ -124,6 +124,7 @@ class DsSpacing {
 
   /// 两个圆按钮中心间距（官方 (931-878)/3 ≈ 17.7dp → 按钮间空隙约 10dp）。
   static const composerButtonGap = 6.0;
+  static const composerScheduleSize = 24.0;
 
   /// 待发送图片缩略图的边长（真机反馈 2026-11-30：「上传图片在输入区的上方
   /// 不能预览」——原来那行是文件名 chip，只看得见名字、看不见图）。
@@ -280,6 +281,14 @@ class DsSpacing {
 
   /// 抽屉内文字行高（官方会话条目墨高 33px，行高约 24dp）。
   static const drawerLineHeight = 24.0;
+
+  // ---- AI 显式标识角标（docs/design-tokens.md §4.26）----
+  /// 角标左右内边距：字号 9 的「AI」两侧各 4，视觉上像上标。
+  static const aiMarkPadH = 4.0;
+  /// 角标上下内边距：压到 1，避免撑高正文首行。
+  static const aiMarkPadV = 1.0;
+  /// 角标圆角：与 inlineCodeRadius 同档，小尺寸下不显生硬。
+  static const aiMarkRadius = 4.0;
 
   /// 内容命中条目的标题与片段之间的间距（docs/design-tokens.md §4.14）。
   /// 比条目上下内边距小一档：片段是标题的注脚，不该把行撑成两段等重内容。
@@ -530,10 +539,23 @@ class DsSpacing {
   static const chatVeilFeather = 14.0;
 
   /// 输入条底部的安全区余量（键盘弹起时贴着键盘上沿）。
-  static const chatComposerBottomPad = 8.0;
+  ///
+  /// 2026-11-30 从 8 收到 2：底部免责声明要尽量贴住屏幕下沿，
+  /// 多余的空白全部让给会话列表的可视空间（见 docs/design-tokens.md §4.12）。
+  static const chatComposerBottomPad = 2.0;
 
   /// 顶栏状态点直径。
   static const chatStatusDot = 6.0;
+
+  // ---- 顶部粘性收起条（2026-11-30，会话页展开块）----
+  /// 粘性收起条的上下内边距。
+  static const stickyBarPadV = 6.0;
+
+  /// 粘性收起条「收起」按钮的左右内边距。
+  static const stickyBarBtnPadH = 8.0;
+
+  /// 粘性收起条「收起」按钮的上下内边距。
+  static const stickyBarBtnPadV = 2.0;
 
   /// 后台任务小胶囊：高 20dp，左右内边距 8dp（2026-11-28 顶栏收口）。
   static const jobsPillHeight = 20.0;

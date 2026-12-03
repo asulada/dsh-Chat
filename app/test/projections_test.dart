@@ -470,4 +470,14 @@ void main() {
       );
     });
   });
+
+  test('子会话 mode 翻成中文，未知值原样保留', () {
+    expect(subagentModeLabel('continuable'), '可续聊');
+    expect(subagentModeLabel('one-shot'), '一次性');
+    expect(subagentModeLabel('one_shot'), '一次性');
+    expect(subagentModeLabel('external'), '外部');
+    expect(subagentModeLabel(''), '未知');
+    expect(subagentModeLabel('unknown'), '未知');
+    expect(subagentModeLabel('hybrid'), 'hybrid');
+  });
 }

@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dsh-Chat 隐私政策</title>
+<style>
+  :root { --ink:#1b1f24; --muted:#5b6470; --line:#e6e9ef; --brand:#2f6fed; --bg:#f6f8fc; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font: 16px/1.75 -apple-system, "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei", sans-serif; }
+  main { max-width: 820px; margin: 0 auto; padding: 40px 22px 72px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:16px; padding: 34px 30px 38px; }
+  h1 { font-size: 26px; margin: 0 0 6px; letter-spacing:.2px; }
+  .sub { color: var(--muted); font-size: 14px; margin-bottom: 26px; }
+  h2 { font-size: 18px; margin: 30px 0 8px; padding-left: 10px; border-left: 4px solid var(--brand); }
+  p, li { color: #252b33; }
+  ul { padding-left: 22px; }
+  code { background:#f1f3f7; padding:1px 5px; border-radius:4px; font-size: 14px; }
+  .note { background:#f2f6ff; border:1px solid #dbe6ff; border-radius:10px; padding:12px 14px; margin:16px 0; }
+  a { color: var(--brand); }
+  footer { color: var(--muted); font-size: 13px; margin-top: 28px; }
+</style>
+</head>
+<body>
+<main>
+<div class="card">
+  <h1>dsh-Chat 隐私政策</h1>
+  <div class="sub">适用应用：dsh-Chat（HarmonyOS 应用，包名 com.dsh.dshchat）｜更新日期：2026 年 11 月 29 日</div>
+
+  <div class="note">
+    <strong>一句话说明：</strong>dsh-Chat 是一个 AI 对话客户端，本身不收集、不上传、不出售任何个人信息。
+    您的对话内容只会发送到<strong>您自己填写并控制的服务器地址</strong>，开发者不运营中转服务器，也看不到这些内容。
+  </div>
+
+  <h2>一、适用范围</h2>
+  <p>本政策说明 dsh-Chat 应用（下称"本应用"）在 HarmonyOS 设备上运行时，如何处理与您有关的信息。
+     本应用由开源项目 dsh-Chat 提供，源码公开可查（<a href="https://gitee.com/westanke/dsh-Chat">https://gitee.com/westanke/dsh-Chat</a>），
+     本政策描述的行为均可通过源码核对。</p>
+
+  <h2>二、我们收集哪些信息</h2>
+  <p><strong>开发者不收集任何个人信息。</strong>本应用：</p>
+  <ul>
+    <li>不要求注册账号，不采集手机号、邮箱、姓名、身份证件等任何身份信息；</li>
+    <li>不采集设备标识符（IMEI、OAID、序列号、MAC、Android/OpenHarmony ID 等）；</li>
+    <li>不采集通讯录、短信、通话记录、相册、麦克风、摄像头、精确位置等信息；</li>
+    <li>不含任何第三方统计分析 SDK、广告 SDK、崩溃上报 SDK 或推送 SDK；</li>
+    <li>无自动上报的日志、埋点或使用统计。</li>
+  </ul>
+
+  <h2>三、保存在您设备本地的信息</h2>
+  <p>为实现免重复配置，本应用会在应用私有沙盒内（HarmonyOS 应用首选项存储，其他应用无法读取）保存：</p>
+  <ul>
+    <li>您填写的服务器地址（例如 <code>wss://…</code> 或 <code>http(s)://…</code>）与显示名称；</li>
+    <li>访问该服务器所需的连接令牌（token）；</li>
+    <li>界面偏好（主题、字号、是否开启本地通知等）与未发送的输入草稿；</li>
+    <li>会话列表与消息的本地缓存，用于离线时仍可查看历史对话。</li>
+  </ul>
+  <p>上述信息全部留在本机，不上传至开发者，也不会同步到任何第三方。您可以在应用内删除服务器配置或清空会话，
+     也可以直接卸载本应用，以上本地数据会随之删除（HarmonyOS 卸载应用会清除其私有目录）。</p>
+
+  <h2>四、网络传输</h2>
+  <p>本应用只在您主动操作时产生网络通信，且通信对象<strong>仅限您在设置中填写的服务器</strong>：</p>
+  <ul>
+    <li>发送您输入的提示词、附带的文本/文件，以获取 AI 回复；</li>
+    <li>读取该服务器上的会话列表与历史消息；</li>
+    <li>您可选的"检查更新"功能会访问公开的代码托管站点（Gitee/AtomGit）获取版本号，请求中不含任何个人信息。</li>
+  </ul>
+  <p>该服务器的运营者是您本人或您指定的第三方，其对数据的处理适用其自身的隐私政策，与开发者无关。
+     本应用不设置任何开发者中转服务器，因此开发者无法获取您的对话内容、令牌或服务器地址。</p>
+
+  <h2>五、系统权限使用说明</h2>
+  <ul>
+    <li><code>ohos.permission.INTERNET</code>（网络访问）：本应用为纯客户端，必须联网才能访问您配置的服务器并收发消息。这是本应用申请的唯一权限。</li>
+  </ul>
+
+  <h2>六、第三方共享与委托处理</h2>
+  <p>开发者不与任何第三方共享、转让或公开披露您的信息，也不存在委托处理情形。本应用未集成任何第三方 SDK。</p>
+
+  <h2>七、广告与个性化推荐</h2>
+  <p>本应用不含广告，不做个性化推荐，不进行用户画像。</p>
+
+  <h2>八、未成年人保护</h2>
+  <p>本应用不面向未成年人单独提供服务，也不收集未成年人信息。若未成年人在监护人指导下使用，
+     其与所配置服务器的交互由监护人负责。</p>
+
+  <h2>九、信息安全</h2>
+  <p>本应用建议并支持使用 HTTPS/WSS 加密连接您自己的服务器；连接令牌保存在应用私有沙盒内，
+     不写入日志、不外发。请注意：服务器地址与令牌的保密责任由您自行承担，请勿在公共设备上填写他人服务器的凭据。</p>
+
+  <h2>十、您的权利</h2>
+  <p>由于开发者不持有您的任何个人信息，您对本应用相关数据的查询、更正、删除均可直接在应用内完成
+     （删除服务器配置、清空会话、卸载应用）。如仍有疑问，可通过下方渠道联系我们。</p>
+
+  <h2>十一、政策更新</h2>
+  <p>本政策如发生变更，将更新本页面顶部日期并在应用更新说明中提示。继续使用即表示您接受更新后的政策。</p>
+
+  <h2>十二、联系我们</h2>
+  <p>问题反馈与隐私相关咨询：<a href="https://gitee.com/westanke/dsh-Chat/issues">https://gitee.com/westanke/dsh-Chat/issues</a></p>
+
+  <footer>dsh-Chat · 开源项目，AGPL-3.0 许可 · 本页为应用市场上架所需的隐私政策公开页面。</footer>
+</div>
+</main>
+</body>
+</html>

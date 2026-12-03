@@ -22,6 +22,56 @@ enum EndpointKind { lan, virtualNet, tunnel, other }
 /// 再长会让「两条都不通」的等待变得难以忍受。
 const Duration kEndpointProbeTimeout = Duration(milliseconds: 2500);
 
+/// 建立「IPv4 优先」的 [HttpClient]（探活与 WebSocket 握手共用）。
+///
+/// 背景（2026-12-01 华为审核驳回③「连接地址和令牌提示配对失败」）：隧道域名
+/// （trycloudflare 等）是 A/AAAA 双栈，审核端机器**没有 IPv6** 时系统解析仍会
+/// 优先返回 AAAA，TCP 连接挂起到超时，表现为「地址都探不通 / 配对失败」。
+/// 这里在 `connectionFactory` 层把 TCP 钉到 IPv4 地址，同时**保留 URL 域名的
+/// TLS SNI 与证书校验**——裸 socket 用 [SecureSocket.secure] 按域名升级，因此
+/// 安全性不降级、也不需要把域名换成 IP。
+///
+/// 解析不到 IPv4（IPv6-only 地址）时回退系统默认解析，不影响纯 IPv6 场景。
+HttpClient buildIpv4PreferredClient({
+  Duration connectTimeout = const Duration(seconds: 5),
+}) {
+  final client = HttpClient();
+  // 直连：系统代理会把 LAN/隧道地址也转给代理，探活就成了假阳性。
+  client.findProxy = (_) => 'DIRECT';
+  client.connectionFactory = (Uri url, String? proxyHost, int? proxyPort) async {
+    assert(proxyHost == null && proxyPort == null);
+    final port = url.port != 0
+        ? url.port
+        : (url.scheme == 'https' || url.scheme == 'wss' ? 443 : 80);
+    final ipv4 = await lookupIpv4(url.host);
+    final raw = ipv4 == null
+        ? await Socket.connect(url.host, port, timeout: connectTimeout)
+        : await Socket.connect(ipv4.address, port, timeout: connectTimeout);
+    if (url.scheme == 'https' || url.scheme == 'wss') {
+      final secure = await SecureSocket.secure(raw, host: url.host);
+      return ConnectionTask.fromSocket(Future.value(secure), () {});
+    }
+    return ConnectionTask.fromSocket(Future.value(raw), () {});
+  };
+  return client;
+}
+
+/// 解析主机名的第一个 IPv4 地址；解析失败或只有 AAAA 返回 null。
+Future<InternetAddress?> lookupIpv4(
+  String host, {
+  Duration timeout = const Duration(seconds: 2),
+}) async {
+  try {
+    final addrs = await InternetAddress.lookup(host).timeout(timeout);
+    for (final a in addrs) {
+      if (a.type == InternetAddressType.IPv4) return a;
+    }
+  } on Object {
+    // 解析失败交给调用方回退默认解析路径。
+  }
+  return null;
+}
+
 EndpointKind classifyEndpoint(String baseUrl) {
   final host = Uri.tryParse(baseUrl)?.host ?? '';
   if (host.contains('trycloudflare.com') ||
@@ -134,7 +184,7 @@ Future<EndpointProbe> probeEndpoint(
   HttpClient? client,
 }) async {
   final own = client == null;
-  final http = client ?? HttpClient();
+  final http = client ?? buildIpv4PreferredClient(connectTimeout: timeout);
   // 候选地址（LAN/隧道）必须直连：系统代理会把 127.0.0.1/192.168.x 也
   // 转给代理，探活结果就成了「代理通 = 地址通」的假阳性。
   http.findProxy = (uri) => 'DIRECT';
@@ -190,7 +240,7 @@ Future<List<EndpointProbe>> probeEndpoints(
 }) async {
   if (baseUrls.isEmpty) return const [];
   final own = client == null;
-  final http = client ?? HttpClient();
+  final http = client ?? buildIpv4PreferredClient(connectTimeout: timeout);
   try {
     // 并发探活：总耗时≈最慢那条；共用连接池，结束才关。
     return await Future.wait(

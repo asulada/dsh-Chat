@@ -61,6 +61,22 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(p.completer.isCompleted, isTrue);
     });
+
+    test('takeLast：取最后登记的一条（error 帧既无 requestId 也无 type 时兜底）',
+        () {
+      final reg = PendingRegistry();
+      final a = Completer<Map<String, dynamic>>();
+      final b = Completer<Map<String, dynamic>>();
+      reg.add('r1', 'history', a);
+      reg.add('r2', 'select-model', b);
+      final last = reg.takeLast();
+      expect(last, isNotNull);
+      expect(last!.type, 'select-model');
+      expect(reg.length, 1);
+      // 空表再取回 null，不抛。
+      reg.takeLast();
+      expect(reg.takeLast(), isNull);
+    });
   });
 
   group('LinkClosedEvent', () {

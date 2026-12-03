@@ -346,7 +346,10 @@ ioCard/轮尾行/思考行全部复用既有语义色（mdCodeBlockBg/borderL1/b
 | 正文与顶栏之间的呼吸位 | `DsSpacing.chatBodyTopGap` | 8 | 本仓独有：dsh-go 顶栏浮在内容上、靠渐隐过渡；我们是分槽布局，留 8 才能让首行不贴死胶囊 |
 | 底部渐隐带高度（羽化） | `DsSpacing.chatVeilFeather` | 14 | dsh-go `BackdropVeil.feather` |
 | 列表底部留白（末尾 spacer，与 anchor 同值） | `DsSpacing.chatListOverlap` + `DsSpacing.chatVeilFeather` | 20 | dsh-go `chat_list.dart` 末尾 `SliverToBoxAdapter(SizedBox(height: bottomPad))`，其 bottomPad 同时喂给 anchor |
-| 输入条底部安全区余量 | `DsSpacing.chatComposerBottomPad` | 8 | dsh-go composer 槽 SafeArea minimum |
+| 输入条底部安全区余量 | `DsSpacing.chatComposerBottomPad` | 2 | composer 槽 SafeArea minimum；2026-11-30 由 8 收到 2，让底部免责声明贴住屏幕下沿，把空白让给会话列表 |
+| 粘性收起条垂直内距 | `DsSpacing.stickyBarPadV` | 6 | 顶部粘性条（展开块收起快捷条，2026-11-30） |
+| 粘性条「收起」按钮水平内距 | `DsSpacing.stickyBarBtnPadH` | 8 | 同上 |
+| 粘性条「收起」按钮垂直内距 | `DsSpacing.stickyBarBtnPadV` | 2 | 同上 |
 | 顶栏状态点直径 | `DsSpacing.chatStatusDot` | 6 | dsh-go `chat_header.dart` `_dot` |
 | 状态点与文字间距 | `DsSpacing.chatStatusDotGap` | 5 | dsh-go `_dotGap` |
 | 顶栏状态行高 | `DsSpacing.chatStatusRowHeight` | 20 | 本工程自定（官方单行顶栏 44 + 状态行） |
@@ -395,13 +398,14 @@ ioCard/轮尾行/思考行全部复用既有语义色（mdCodeBlockBg/borderL1/b
 | `chatVeilFeather` | 14 | 渐隐羽化高 |
 | `chatListBottomPad` | 20 | = overlap + feather |
 | `chatListTopPad` | 8 | 列表顶部留白 |
-| `chatComposerBottomPad` | 8 | composer 底部最小安全区 |
+| `chatComposerBottomPad` | 2 | composer 底部最小安全区（2026-11-30 由 8 收到 2，免责声明贴底） |
 | `chatGapNewTurn` | 24 | 新轮首行 |
 | `chatGapSameTurn` | 8 | 同轮消息 |
 | `chatGapProcess` | 0 | 过程组贴同轮消息 |
 | `chatGapCard` | 12 | 改动卡 / 生成卡 |
 | `chatGapFootnote` | 4 | 脚注 / 轮尾行 |
 | `chatStatusDot` / `chatStatusGap` / `chatStatusRow` | 6 / 6 / 20 | 顶栏状态行（安卓 gap 5 → R003 就近 6） |
+| `stickyBarPadV` / `stickyBarBtnPadH` / `stickyBarBtnPadV` | 6 / 8 / 2 | 顶部粘性收起条（2026-11-30） |
 | `changeCardRadius` / `changeCardIcon` / `changeCardThumb` | 16 / 16 / 40 | 两张卡与 diff 页（§4.17） |
 
 ## 4.13 会话页思考行 · dsh-go 形态（2026-11-20 task-7）
@@ -794,23 +798,32 @@ dsh-Go 的「拍照」（本仓原生通道无相机 Intent）、「生成」「
 只登记新组合的尺寸与语义：
 
 - **顶栏单行**：高 56dp。会话列表菜单固定在标题胶囊前面；标题胶囊吃掉剩余宽度；成员、
-  新建、更多排在右侧。后台任务与定时任务都不再占顶栏，收进输入区上方的活动条：
-  - 定时任务默认收起成右端 26dp 浅黄圆形时钟（`activityExtraSize = 26`，`chatStatusWarn`
-    16% 底 + 同色 `schedule_outlined`）。
+  新建、更多排在右侧。后台任务与定时任务都不再占顶栏：
+  - 定时任务收进输入条右侧、上下文环之前：24dp 浅黄圆形时钟（`composerScheduleSize = 24`，
+    `chatStatusWarn` 16% 底 + 同色 `schedule_outlined`），点开定时任务面板。
   - 后台任务胶囊高 20dp、左右内边距 8dp（`jobsPillHeight` / `jobsPillPadH`），浅绿底
-    `chatStatusOk` 16%（`statusTintAlpha`）+ 同色文字，排在时钟右边。
-  - 两者都在时活动条上下内边距收到 4dp、左右各减 2dp，保证一行放下。
+    `chatStatusOk` 16%（`statusTintAlpha`）+ 同色文字，留在活动条右端。
+  - 有后台任务时活动条上下内边距收到 4dp、左右各减 2dp；只有后台任务、没有活动文案时
+    不画整条底色，只留右对齐的胶囊。
 - **状态点（2026-11-28 二次收口）**：模型/上下文/子代理/在线文字都已在输入条或面板有入口，
   顶栏不再重复；连接状态改成标题胶囊前的一枚 `chatStatusDot` 色点：绿常亮=已连接，
   绿呼吸=生成中（工作中），黄常亮=连接中/重连，红常亮=断开/鉴权失败，蓝常亮=等审批/回答，
   灰常亮=未连接。
+- **智能团队圆钮（2026-11-29）**：36dp 圆形，成员数 >0 时浅绿底
+  `chatStatusOk` 16%（`statusTintAlpha`）+ 同色 `groups_outlined`，并在图标人头上方用
+  `DsTypography.citation`（9px，w700）显示成员数，>99 显示 `99+`；有成员正在工作
+  （phase=provisioning 或对应会话 running）时图标 900ms 呼吸（透明度 0.35↔1），
+  读屏追加「工作中」。
 - **后台任务面板**：行高与定时任务面板一致（`scheduleRow` 口径），运行中状态点用
   `chatStatusBusy`，失败用 `chatStatusError`；输出等宽字体 `DsTypography.mono`，长文本在
   sheet 内滚动，truncated 时顶部给「更早输出已省略」提示。
 - **输入条上方 dock 栈**：排队 / 目标 / 活动 / 任务四条 dock 与输入框之间统一用
   `dockStackGap = 4dp`（此前 16 / 6 混用），彼此紧贴，最后一层紧挨输入框上沿。
   有后台任务时活动条上下内边距收到 4dp、左右各减 2dp，右侧放「后台 N」绿色胶囊；
-  没有活动但有任务时也渲染这条紧凑活动条，只显示胶囊。
+  没有活动但有任务时不再画整条底色，只显示右对齐的胶囊。
+- **上下文环内百分比（2026-11-29）**：22dp 圆环（stroke 2.6dp）内居中显示百分比数字，
+  用 `DsTypography.citation`（9px）同环色、w600；不再在环右侧另起「上下文 / N%」文字。
+  环本身仍同时是点击区与会话语义（`上下文 N%`）。
 - **抽屉组织**：置顶分组标题与时间组标题同字号（`DsTypography.caption`，`labelTertiary`）；
   未读圆点 6dp，取 `brand`；多选勾选框行高 +0，复用 `SessionOrgRow` 的 44dp 点击区；底部
   多选操作条高 56dp，归档主按钮用 `brand`，计数文案带成功/失败数。
@@ -841,6 +854,42 @@ dsh-Go 的「拍照」（本仓原生通道无相机 Intent）、「生成」「
   目标还没进构建范围时，按「最近一条已构建行」的位置 + 平均行高往目标方向推一步，避免空转。
 - **跳转不被拽回**：跳之前把 `_wantsBottom` 置 false，生成中的新内容不会把视口拉回底部。
 - **与选区/FAB 共存**：边条只覆盖右沿 20dp，长按选字不受影响；右下角「回到最新」FAB 仍是一键回底。
+
+## 4.26 AI 显式标识角标与首启同意页（2026-11-29 上架合规，2026-12-01 改为行内挂正文末尾）
+
+| token | 值 | 依据 |
+|---|---|---|
+| `DsSpacing.aiMarkPadH` | 4.0 | 字号 9 的「AI」两侧各 4，视觉像上标而不是按钮 |
+| `DsSpacing.aiMarkPadV` | 1.0 | 压到 1，不让角标撑高正文首行 |
+| `DsSpacing.aiMarkRadius` | 4.0 | 与 `inlineCodeRadius` 同档，小尺寸下不显生硬 |
+| `DsPalette.aiMarkFgLight` | `#C0453F` | **行内浅红**（2026-12-01）：白底上可辨又不过艳 |
+| `DsPalette.aiMarkFgDark` | `#B08A84` | 深色底上的浅红，不发闷 |
+| `DsPalette.aiMarkBgLight` | `#FBEEEB` | 浅红淡染底，像一层极浅的红 |
+| `DsPalette.aiMarkBgDark` | `#3A2322` | 深红淡染底，与深色界面一致 |
+| `DsPalette.aiMarkBorderLight` | `#F2C9C4` | 极淡红描边，让角标在底色上有轮廓 |
+| `DsPalette.aiMarkBorderDark` | `#4A2E2C` | 深色主题的描边 |
+
+`DsColors` 侧三个语义别名：`aiMarkFg` / `aiMarkBg` / `aiMarkBorder`，按 `dark` 取上表两套值
+（UI 代码只许走这三个别名，不许裸写色值）。
+
+- **位置（2026-12-01 变更，用户要求）**：助手消息正文**最后一个字的后面**，行内跟随正文；
+  不再放右上角。实现走 `ui/ai_origin_mark.dart` 的 `injectAiMarkDirective()`——先在正文末尾
+  插入一段私有区哨兵 `\u{E020}\u{E021}`（避开引擎自用的 `\u{E010}`–`\u{E013}`），再由
+  `gpt_markdown` 的 `InlineDirective` 在渲染时换回角标控件（`inline_directive.dart` 的
+  mask/expand 两段式）。插入位置做围栏感知：**末尾停在未闭合的代码块里时不插**（哨兵会被
+  引擎当代码原样保留），等围栏闭合后再挂；**末尾是表格行 / 分隔线 / 围栏收尾行时另起一行**，
+  避免角标钻进单元格或代码块。流式回复同样出角标，正文为空不出。
+- **字色/底色**：`aiMarkFg` + `aiMarkBg` + `aiMarkBorder`，字号 `DsTypography.citation`（9）
+  字重 w600、字距 0.5——遵守 50104 §12.17「显式标识须可被用户明显感知」，同时不抢正文注意力。
+  用户要求「浅浅红色，不影响主题」，故两主题各取一套红，不随品牌色。
+- **无障碍**：`Semantics(label)` 与 `Tooltip` 均为「内容由人工智能生成，请注意核实」，读屏可读。
+- **首启同意页（`ui/consent_gate.dart`）**：全部复用既有 token——标题 `h2`、正文 `small`、
+  链接按钮 `OutlinedButton`（边框 `inputBorder`、字色 `brand`、最小高 44）、
+  主按钮 `FilledButton`（`brand` 底 + `onBrand` 字、最小高 48）；页面边距 `settingsPadH/V`，列宽 `readableColumnWidth`。
+  不加新色值。
+- **用户协议第四条**写明「每条 AI 回复正文的末尾、最后一个字的后面显示 AI 角标」，
+  改样式/改位置必须同步改 `ui/legal_docs.dart`（隐私政策第四节同源）。
+
 
 ## 5. 截图资产（ref/）
 - official-login-page.png 登录页（+86 152 1388 0002 / 验证码输入 / 发送验证码按钮）

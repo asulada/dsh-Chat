@@ -41,6 +41,8 @@ Widget buildChatComposer({
   required Object? todoDock,
   required ValueChanged<String> onAppCommand,
   required VoidCallback onPickModel,
+  bool showSchedule = false,
+  VoidCallback? onOpenSchedule,
 }) {
   final composer = Composer(
     key: composerKey,
@@ -82,6 +84,8 @@ Widget buildChatComposer({
     // 输入条上的模型 chip：显示服务端 models 帧的 current.model。
     onPickModel: onPickModel,
     modelLabel: state.modelLabel,
+    showSchedule: showSchedule,
+    onOpenSchedule: onOpenSchedule,
     // 「+」面板：模式（Agent 预设）行。
     presetLabel: state.currentAgentPresetName ?? state.setup.agentPresetName,
     onPickPreset: () => pickSessionPreset(context, state, colors),

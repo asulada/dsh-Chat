@@ -29,10 +29,13 @@ class _ComposerBar extends StatefulWidget {
     required this.onSend,
     required this.onStop,
     required this.answering,
+    required this.streaming,
     this.gateway,
     this.sessionId,
     this.modelLabel,
     this.onPickModel,
+    this.showSchedule = false,
+    this.onOpenSchedule,
   });
 
   final DsColors colors;
@@ -61,6 +64,10 @@ class _ComposerBar extends StatefulWidget {
 
   /// 挂着单题提问：hint 说明这段文字会作为答案提交。
   final bool answering;
+
+  /// 是否有回合在跑：决定 hint 是否写「生成中 · 可直接插话」。
+  /// （不能再拿 onStop 是否为空判断——onStop 是常驻回调，空闲时也非空。）
+  final bool streaming;
   final VoidCallback onSend;
   final VoidCallback? onStop;
 
@@ -73,6 +80,10 @@ class _ComposerBar extends StatefulWidget {
 
   /// 点模型 chip：上层打开模型选择（null = 不显示 chip）。
   final VoidCallback? onPickModel;
+
+  /// 定时任务入口：输入条右侧的浅黄时钟（会话存在时才为 true）。
+  final bool showSchedule;
+  final VoidCallback? onOpenSchedule;
 
   @override
   State<_ComposerBar> createState() => _ComposerBarState();
@@ -192,7 +203,7 @@ class _ComposerBarState extends State<_ComposerBar>
                   ? '未连接到 bridge'
                   : widget.answering
                   ? '直接回答上面的提问…'
-                  : widget.onStop != null
+                  : widget.streaming
                   ? '生成中 · 可直接插话'
                   : '给 DSH 发消息…'),
           hintStyle: DsTypography.inputPlaceholder.copyWith(
@@ -301,6 +312,13 @@ class _ComposerBarState extends State<_ComposerBar>
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (widget.showSchedule) ...[
+          _ComposerScheduleKey(
+            colors: c,
+            onTap: widget.onOpenSchedule,
+          ),
+          const SizedBox(width: DsSpacing.composerButtonGap),
+        ],
         ComposerUsageRing(
           colors: c,
           gateway: widget.gateway,
@@ -419,4 +437,40 @@ Future<bool?> confirmFullPermission(BuildContext context, DsColors c) {
       ],
     ),
   );
+}
+
+
+/// 输入条右侧的定时任务入口：浅黄小时钟，和上下文环同排。
+class _ComposerScheduleKey extends StatelessWidget {
+  const _ComposerScheduleKey({required this.colors, this.onTap});
+
+  final DsColors colors;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = colors;
+    return Semantics(
+      button: true,
+      label: '定时任务',
+      excludeSemantics: true,
+      child: Material(
+        color: c.chatStatusWarn.withValues(alpha: DsSpacing.statusTintAlpha),
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            width: DsSpacing.composerScheduleSize,
+            height: DsSpacing.composerScheduleSize,
+            child: Icon(
+              Icons.schedule_outlined,
+              size: DsSpacing.chipIconSize,
+              color: c.chatStatusWarn,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

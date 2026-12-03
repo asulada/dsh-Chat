@@ -9,7 +9,7 @@ import 'package:dshchat/bridge/gateway.dart';
 import 'package:dshchat/bridge/gateway_schedule.dart';
 import 'package:dshchat/design/tokens.dart';
 import 'package:dshchat/ui/chat_state.dart';
-import 'package:dshchat/ui/activity_strip.dart';
+import 'package:dshchat/ui/composer.dart';
 import 'package:dshchat/ui/schedule_sheet.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -92,8 +92,14 @@ Future<void> _pumpTopBar(WidgetTester tester, ChatState state) async {
     MaterialApp(
       home: Scaffold(
         body: Builder(
-          builder: (context) => ActivityStrip(
+          builder: (context) => Composer(
             colors: const DsColors(false),
+            onSend: (_) {},
+            onSendWithImages: (_, _) {},
+            onCancel: () {},
+            onCommand: (_) {},
+            sessionId: state.sessionId,
+            gateway: state.gateway,
             showSchedule: scheduleEntryVisible(state),
             onOpenSchedule: () => showScheduleSheet(context, state,
                 const DsColors(false)),
