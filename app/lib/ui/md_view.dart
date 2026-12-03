@@ -90,6 +90,7 @@ class DsMarkdownView extends StatelessWidget {
     this.onOpenPath,
     this.aiMark = false,
     this.cwd,
+    this.cwdOf,
     this.loadImageBytes,
   });
 
@@ -108,6 +109,9 @@ class DsMarkdownView extends StatelessWidget {
 
   /// 会话工作目录：正文里的相对图片路径按它拼绝对路径。
   final String? cwd;
+
+  /// cwd 的实时取法（见 `DsMarkdownImage.cwdOf`）。
+  final String? Function()? cwdOf;
 
   /// 工作区图片取字节（绝对路径 → 字节）。为空时本地图片只显示文件卡。
   final WorkspaceImageBytes? loadImageBytes;
@@ -210,8 +214,9 @@ class DsMarkdownView extends StatelessWidget {
         isStreaming: streaming,
         useDollarSignsForLatex: true,
         // 行内 AI 角标的哨兵段在此换回角标控件（inline_directive.dart 两段式）。
-        inlineDirectives:
-            aiMark ? [aiMarkDirective(colors)] : const <InlineDirective>[],
+        inlineDirectives: aiMark
+            ? [aiMarkDirective(colors)]
+            : const <InlineDirective>[],
         // 链接可点（真机反馈第四轮 5）：外接浏览器打开，失败静默
         // （desktop/无法处理 scheme 时 launchUrl 抛异常，不打断聊天）。
         onLinkTap: (url, _) => _openLink(url),
@@ -224,6 +229,7 @@ class DsMarkdownView extends StatelessWidget {
           width: w,
           height: h,
           cwd: cwd,
+          cwdOf: cwdOf,
           loadBytes: loadImageBytes,
         ),
         // 代码块自绘：官方是灰底 + 「python … 复制」纯文字 banner + 分隔线，

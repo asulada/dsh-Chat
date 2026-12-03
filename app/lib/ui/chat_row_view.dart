@@ -116,7 +116,11 @@ Widget chatRowView(
     case HistoryTruncatedRow():
       return _HistoryTruncatedNotice(colors: colors);
     case final StreamingProcessRow r:
-      return _StreamingProcessGroup(state: state, colors: colors, group: r.group);
+      return _StreamingProcessGroup(
+        state: state,
+        colors: colors,
+        group: r.group,
+      );
     case StreamingTextRow():
       return _StreamingText(state: state, colors: colors);
     case MaxTokensRow():
@@ -272,10 +276,9 @@ class _StreamingProcessGroup extends StatelessWidget {
     final detail = appSettings.workStepsDetail;
     final key = processGroupKeyOf(group);
     final forceOpen = !state.isForceOpenDismissed(key);
-    bool answerable(String callId) =>
-        state.hitl.sessionQuestions(state.sessionId).any(
-          (q) => q.callId == callId,
-        );
+    bool answerable(String callId) => state.hitl
+        .sessionQuestions(state.sessionId)
+        .any((q) => q.callId == callId);
     // 粘性收起条：流式组同样支持钉顶收起（收起走 collapseProcessGroup，
     // 会写 _forceDismissed，后续不再强推展开）。
     final stickyKey = 'stream$key';
@@ -340,6 +343,7 @@ class _StreamingText extends StatelessWidget {
           // 流式正文同样带行内 AI 显式标识。
           aiMark: true,
           cwd: sessionCwdOf(state),
+          cwdOf: () => sessionCwdOf(state),
           loadImageBytes: (path) => loadWorkspaceImageBytes(state, path),
         ),
       ],

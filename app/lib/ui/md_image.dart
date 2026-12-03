@@ -82,6 +82,7 @@ class DsMarkdownImage extends StatefulWidget {
     this.width,
     this.height,
     this.cwd,
+    this.cwdOf,
     this.loadBytes,
     this.maxWidth = 320,
   });
@@ -95,6 +96,13 @@ class DsMarkdownImage extends StatefulWidget {
 
   /// 会话工作目录：相对路径按它拼绝对路径。
   final String? cwd;
+
+  /// 取 cwd 的**实时**回调（优先于 [cwd]）。
+  ///
+  /// 不能用构造时传进来的静态 cwd：`GptMarkdown` 只在正文文本变化时重建
+  /// span，新会话第一帧拿不到 cwd 时，之后 `sessions` 填好了它也不会重调
+  /// `imageBuilder`（2026-12-03 鸿蒙真机实测：卡片永远停在「待定位工作目录」）。
+  final String? Function()? cwdOf;
 
   final WorkspaceImageBytes? loadBytes;
   final double maxWidth;
@@ -117,10 +125,16 @@ class _DsMarkdownImageState extends State<DsMarkdownImage> {
 
   bool get _isData => widget.url.trimLeft().toLowerCase().startsWith('data:');
 
+  /// cwd 还没到时的补加载定时器（拿到 cwd 或重试用尽就停）。
+  Timer? _cwdRetry;
+  int _cwdTries = 0;
+
+  String? get _cwd => widget.cwdOf?.call() ?? widget.cwd;
+
   @override
   void initState() {
     super.initState();
-    _path = workspaceImagePathOf(widget.url, cwd: widget.cwd);
+    _path = workspaceImagePathOf(widget.url, cwd: _cwd);
     if (_isData) {
       _bytes = _decodeDataUrl(widget.url);
     } else if (!_isNetwork && _path != null) {
@@ -131,6 +145,30 @@ class _DsMarkdownImageState extends State<DsMarkdownImage> {
         unawaited(_load());
       }
     }
+    if (!_isNetwork && !_isData && _path == null) _scheduleCwdRetry();
+  }
+
+  /// cwd 迟到时的补加载：1s 一次、最多 6 次（会话列表通常在首帧后 1s 内到）。
+  void _scheduleCwdRetry() {
+    if (widget.cwdOf == null) return;
+    _cwdRetry?.cancel();
+    _cwdRetry = Timer(const Duration(seconds: 1), () {
+      if (!mounted || _cwdTries >= 6) return;
+      _cwdTries++;
+      final path = workspaceImagePathOf(widget.url, cwd: _cwd);
+      if (path == null) {
+        _scheduleCwdRetry();
+        return;
+      }
+      setState(() => _path = path);
+      unawaited(_load());
+    });
+  }
+
+  @override
+  void dispose() {
+    _cwdRetry?.cancel();
+    super.dispose();
   }
 
   @override
@@ -142,7 +180,7 @@ class _DsMarkdownImageState extends State<DsMarkdownImage> {
     if (old.url != widget.url || old.cwd != widget.cwd) {
       _bytes = null;
       _error = null;
-      _path = workspaceImagePathOf(widget.url, cwd: widget.cwd);
+      _path = workspaceImagePathOf(widget.url, cwd: _cwd);
       final cached = _path == null ? null : _cache[_path!];
       if (cached != null) {
         _bytes = cached;
@@ -153,7 +191,7 @@ class _DsMarkdownImageState extends State<DsMarkdownImage> {
   }
 
   Future<void> _load() async {
-    _path ??= workspaceImagePathOf(widget.url, cwd: widget.cwd);
+    _path ??= workspaceImagePathOf(widget.url, cwd: _cwd);
     final path = _path;
     final loader = widget.loadBytes;
     if (path == null || loader == null || _loading) return;
