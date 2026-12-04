@@ -62,6 +62,10 @@ String? workspacePathOf(String raw, {String? cwd}) {
   }
   if (path.contains('://')) return null;
 
+  // 反斜杠一律归一成正斜杠：桥只认正斜杠，下面的「以 / 开头 = 绝对路径」也只看
+  // 正斜杠，否则 `D:\a\b.md` 会被当相对路径拼到 cwd 后面（与 md_image 同口径）。
+  path = path.replaceAll('\\', '/');
+
   // 去掉行尾标点（句号、逗号、右括号、引号），正文里常把路径写在句子里。
   path = path.replaceAll(RegExp(r'[.,;:)\]}' "'" r']+$'), '');
   if (path.isEmpty) return null;
@@ -69,8 +73,9 @@ String? workspacePathOf(String raw, {String? cwd}) {
   final lower = path.toLowerCase();
   final readable = kReadableExtensions.any(lower.endsWith);
 
-  // 3) 绝对路径：只要看起来有扩展名，或者本来就以 / 开头，都算。
-  if (path.startsWith('/')) {
+  // 3) 绝对路径：`/…` 或 Windows 盘符（`D:/…`，反斜杠上面已归一）；只要看起来
+  //    有扩展名就算。
+  if (path.startsWith('/') || RegExp(r'^[A-Za-z]:/').hasMatch(path)) {
     return readable || path.contains('.') ? path : null;
   }
 

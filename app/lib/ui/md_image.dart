@@ -16,6 +16,7 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../bridge/dlog.dart';
 import '../bridge/gateway_events.dart';
 import '../design/tokens.dart';
 import 'image_viewer.dart';
@@ -54,6 +55,11 @@ String? workspaceImagePathOf(String raw, {String? cwd}) {
     path = Uri.tryParse(text)?.toFilePath() ?? text.substring(7);
     path = path.replaceAll('\\', '/');
   }
+  // Windows 绝对路径的反斜杠：桥只认正斜杠，下面「以 / 开头 = 绝对路径」的判据
+  // 也只看正斜杠。不在这里归一，`D:\a\b.png` 会落进相对路径分支、被 cwd 前缀
+  // 拼成 `D:/proj/D:\a\b.png` 这种垃圾路径（2026-12-04 真机：正文里的
+  // `D:\Programs\…\plus4_f0.png` 卡片显示「取图失败」）。
+  path = path.replaceAll('\\', '/');
   if (path.contains('://')) return null;
 
   // Markdown 里常把路径写在句子里，行尾标点要剔掉（与 workspacePathOf 同口径，
@@ -70,6 +76,9 @@ String? workspaceImagePathOf(String raw, {String? cwd}) {
   if (!kImageExtensions.any(path.toLowerCase().endsWith)) return null;
 
   if (path.startsWith('/')) return path;
+  // Windows 盘符绝对路径（`D:/a/b.png`，反斜杠上面已归一）：同样是绝对路径，
+  // 不能再拿 cwd 去拼。
+  if (RegExp(r'^[A-Za-z]:/').hasMatch(path)) return path;
 
   final base = cwd?.trim();
   if (base == null || base.isEmpty) return null;
@@ -212,6 +221,11 @@ class _DsMarkdownImageState extends State<DsMarkdownImage> {
       });
     } on Exception catch (e) {
       if (!mounted) return;
+      // 卡片上只说「取图失败」查不出原因（2026-12-04 真机报障时卡在这儿），
+      // 把路径和桥的 code 写进诊断日志。
+      DshLog.w(
+        'md image failed: $path (${e is RequestException ? '${e.code} ${e.message}' : e})',
+      );
       // 桥的 404 是「不在授权根内」，其余都是网络/权限问题 —— 两者都只给卡片，
       // 不弹错（正文里一张图取不到不该打断阅读）。
       final message = e is RequestException && e.code == 'FILE_404'
