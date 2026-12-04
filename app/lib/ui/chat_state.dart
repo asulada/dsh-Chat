@@ -291,6 +291,14 @@ class ChatState extends ChangeNotifier
   String streamReasoning = '';
   bool streaming = false;
 
+  /// 本端「点了发送」的累计次数，只增不减。
+  ///
+  /// 列表用它判断「这条用户消息是用户自己刚发的」：用户可能正往上翻历史
+  /// （`_wantsBottom` 已被拖拽置 false），此时发消息他一定是想看自己这条和
+  /// 接下来的回答，列表要把贴底意图重新点起来并滚过去（2026-12-04 真机反馈
+  /// 「发送后不会自动拉到正文最底部，还停在原来的地方」）。
+  int sendEpoch = 0;
+
   /// 错误条文案。用 setter 而不是裸字段：任何直接赋值（包括置 null）都要
   /// 清掉上一次的「重试」动作，避免错误内容换了、按钮还挂着旧回调。
   String? _lastError;
@@ -643,6 +651,7 @@ class ChatState extends ChangeNotifier
     // delta 再置回 true（本版本不做多回合队列跟踪，属已知简化）。
     if (!streaming || mode == 'steer') _clearStream();
     streaming = true;
+    sendEpoch += 1; // 列表据此把「贴底」意图点回来（用户自己发的，必须看得见）
     maxTokensNotice = false;
     notifyListeners();
     // 发送期间用户可能切走：这个值在 try 外声明，catch 里也能判断回执属不属于当前视图。
