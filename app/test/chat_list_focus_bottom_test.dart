@@ -1,4 +1,4 @@
-/// 列表里的输入框获得焦点要贴底（2026-12-04 真机反馈）。
+﻿/// 列表里的输入框获得焦点要贴底（2026-12-04 真机反馈）。
 ///
 /// 用户报「输入自定义回答，输入框被下面的思考栏遮挡」。自定义回答框在提问卡
 /// 尾部、也就是列表最后一行；它出现时列表不会自己往下走，于是这一行落在视口
@@ -16,6 +16,13 @@ import 'package:dshchat/ui/chat_state.dart';
 import 'package:dshchat/ui/scroll_follow.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+/// 让测试能主动广播一次状态变化（模拟流式 delta 到达）。
+class _PokeState extends ChatState {
+  _PokeState(super.gateway);
+
+  void poke() => notifyListeners();
+}
 
 void main() {
   testWidgets('自定义回答框拿到焦点，列表自动贴底', (tester) async {
@@ -164,6 +171,101 @@ void main() {
       pos.maxScrollExtent - pos.pixels,
       lessThanOrEqualTo(kAtBottomTolerance),
       reason: '视口变矮后要重新贴到新底部，否则最后一行被新冒出来的条盖住',
+    );
+  });
+
+  // 2026-12-05 真机：「模型在思考的时候，正文长按，功能框刚弹出来就没了」——
+  // 流式期间每个 delta 都贴底滚动一次，而选区菜单是跟着选区锚点走的浮层，
+  // 正文一通滚动菜单就收起来了（探针实测：文本一字不改、只把列表滚一下，
+  // 菜单也会消失——Flutter 的选区菜单跟着选区锚点走，锚点一动就收）。所以有选区时暂停跟随。
+  testWidgets('长按选中后不自动贴底，选区菜单不会被滚掉', (tester) async {
+    tester.view.physicalSize = const Size(1080, 1800);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    final gateway = GatewayClient(baseUrl: 'http://127.0.0.1:1');
+    final state = _PokeState(gateway);
+    addTearDown(state.dispose);
+    state.sessionId = 's1';
+    state.messages = <ChatMessage>[
+      for (var i = 0; i < 30; i++)
+        ChatMessage(
+          role: i.isEven ? 'user' : 'assistant',
+          text: 'message $i lorem ipsum dolor sit amet',
+          seq: i + 1,
+        ),
+    ];
+    // 模型正在思考：流式态才是「跟着贴底」的触发条件。
+    state.streaming = true;
+    state.streamText = 'streaming lorem ipsum dolor sit amet';
+
+    // 尾部内容会在「模型吐字」那一步变高，等价于正文继续长。
+    var tailHeight = 0.0;
+    late StateSetter rebuild;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) {
+              rebuild = setState;
+              return SizedBox(
+                width: 360,
+                height: 600,
+                child: ChatList(
+                  state: state,
+                  colors: DsColors(false),
+                  trailing: SizedBox(height: tailHeight),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final scrollable = find.descendant(
+      of: find.byType(CustomScrollView),
+      matching: find.byType(Scrollable),
+    );
+    final pos = tester.state<ScrollableState>(scrollable.first).position;
+    pos.jumpTo(pos.maxScrollExtent);
+    await tester.pump();
+
+    final body = find.textContaining('message 29', findRichText: true);
+    expect(body, findsWidgets, reason: '先确认正文渲染出来了');
+    await tester.longPress(body.first);
+    await tester.pump();
+    expect(
+      find.byType(AdaptiveTextSelectionToolbar),
+      findsWidgets,
+      reason: '长按正文应当弹出选区菜单',
+    );
+
+    final extentAtPress = pos.maxScrollExtent;
+    final pixelsAtPress = pos.pixels;
+
+    // 模型继续吐字：内容变高，列表收到一次状态变化（原本会跟着贴底）。
+    tailHeight = 400;
+    rebuild(() {});
+    state.poke();
+    await tester.pump();
+    await tester.pump();
+
+    expect(
+      pos.maxScrollExtent,
+      greaterThan(extentAtPress + 20),
+      reason: '内容要真的变高，否则这条用例验不到滚动',
+    );
+    expect(
+      pos.pixels,
+      pixelsAtPress,
+      reason: '有选区时不许自动贴底，否则菜单被滚掉',
+    );
+    expect(
+      find.byType(AdaptiveTextSelectionToolbar),
+      findsWidgets,
+      reason: '有选区时贴底滚动会把菜单收掉，跟随必须暂停',
     );
   });
 }

@@ -110,6 +110,14 @@ class _ChatListState extends State<ChatList> {
   bool _atBottom = true;
   bool _scrolling = false;
 
+  /// 选区菜单开着的时候不自动贴底。
+  ///
+  /// 菜单是跟着选区锚点走的浮层，正文一通滚动它就被收起来；而流式生成时每个
+  /// delta 都会贴底一次——用户长按正文，菜单刚弹出来就没了（2026-12-05 真机：
+  /// 「模型在思考的时候，正文长按，功能框刚弹出来就没了」）。所以只要有选区，
+  /// 跟随就暂停；选区收起后再补一次。
+  bool _selectionHeld = false;
+
   /// 上一帧的视口高度：变矮说明底部多了条东西（排队条/思考中条/键盘），
   /// 见 `_onScrollMetrics`。
   double _lastMetricsViewport = 0;
@@ -668,6 +676,8 @@ class _ChatListState extends State<ChatList> {
     final prev = _lastMetricsViewport;
     _lastMetricsViewport = vp;
     if (prev <= 0 || vp >= prev - 0.5) return false;
+    // 选中正文时不滚：滚一下选区菜单就收起来了（见 `_selectionHeld`）。
+    if (_selectionHeld) return false;
     if (!_wantsBottom || !_scroll.hasClients) return false;
     final pos = _scroll.position;
     if (pos.maxScrollExtent - pos.pixels <= kAtBottomTolerance) {
@@ -776,6 +786,8 @@ class _ChatListState extends State<ChatList> {
       widget.state.historyPageJustLoaded = false;
       return;
     }
+    // 有选区（菜单可能正开着）就别滚：滚动会把选区菜单收掉。
+    if (_selectionHeld) return;
     final hasItems = widget.state.messages.isNotEmpty || widget.state.streaming;
     if (!shouldAutoFollow(
       wantsBottom: _wantsBottom,
@@ -1023,7 +1035,12 @@ class _ChatListState extends State<ChatList> {
                     // 若把空串也记进去，「引用」就拿到空文本了。
                     onSelectionChanged: (content) {
                       final text = content?.plainText ?? '';
+                      final wasHeld = _selectionHeld;
+                      _selectionHeld = text.isNotEmpty;
                       if (text.isNotEmpty) _selectedText = text;
+                      // 选区收起（点了别处、或者菜单项已经执行完）后把攒下的
+                      // 跟随补上：长按期间正文一直在长，不补就停在半路了。
+                      if (wasHeld && !_selectionHeld) _followBottom();
                     },
                     child: CustomScrollView(
                       key: _scrollViewKey,
