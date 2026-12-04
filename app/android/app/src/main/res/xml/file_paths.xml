@@ -2,8 +2,10 @@
 <!-- FileProvider 共享路径：
      - open/：文件卡「系统打开」写的临时文件；
      - install/：App 内下载的更新 APK（2026-12-02 起下载改走 dart:io，
-       落在应用缓存里，再交给系统安装器）。
-     只暴露这两个子目录，不暴露任何其他应用数据。 -->
+       落在应用缓存里，再交给系统安装器）；
+     - share/：`shareFile` 通道写的待分享文件（2026-12-04 补：先前漏登记，
+       `getUriForFile` 直接抛「Failed to find configured root」→ 分享永远回 false）。
+     只暴露这三个子目录，不暴露任何其他应用数据。 -->
 <paths>
     <cache-path
         name="open"
@@ -11,4 +13,7 @@
     <cache-path
         name="install"
         path="install/"/>
+    <cache-path
+        name="share"
+        path="share/"/>
 </paths>

@@ -337,7 +337,9 @@ class _DiagnosticsSection extends StatelessWidget {
   }
 
   /// 剪贴板只能放一段：Android 的 ClipData 走 binder，整份 2 MB 级别会被
-  /// 系统截断（2026-12-04 真机反馈「读取诊断日志不全」）。这里只复制尾部。
+  /// 系统截断（2026-12-04 真机反馈「读取诊断日志不全」）。这里只复制尾部，
+  /// 而且**写完立刻读回来对账**——各家 ROM 的上限差别很大（ColorOS 实测几十行），
+  /// 悄悄截断比失败更害人。
   Future<void> _copyLog(BuildContext context) async {
     final text = DshLog.tailText();
     final messenger = ScaffoldMessenger.of(context);
@@ -350,10 +352,23 @@ class _DiagnosticsSection extends StatelessWidget {
       return;
     }
     await Clipboard.setData(ClipboardData(text: text));
+    String got = '';
+    try {
+      got = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
+    } catch (_) {
+      // 读不回来（部分平台只写不读）就当没截断，别把正常复制说成失败。
+    }
+    final back = got;
+    final kept = back.length < text.length ? back : text;
+    final lines = '\n'.allMatches(kept).length + 1;
+    final truncated = back.isNotEmpty && back.length < text.length;
+    if (truncated) DshLog.w('diag copy truncated kept=$lines lines');
     messenger.showSnackBar(
       SnackBar(
         content: Text(
-          '已复制最近的一段（整份 ${DshLog.sizeLabel()}），要全文请用「分享日志文件」',
+          truncated
+              ? '这台设备只收下前 $lines 行（剪贴板限制），整份 ${DshLog.sizeLabel()} 请用「分享日志文件」'
+              : '已复制最近一段（整份 ${DshLog.sizeLabel()}），要全文请用「分享日志文件」',
           style: DsTypography.small,
         ),
       ),
@@ -379,12 +394,13 @@ class _DiagnosticsSection extends StatelessWidget {
       mime: 'text/plain',
     );
     if (ok) return;
+    DshLog.w('diag share file failed name=${_logShareName()} bytes=${bytes.length}');
     final tail = DshLog.tailText();
     if (tail.isNotEmpty) await Clipboard.setData(ClipboardData(text: tail));
     messenger.showSnackBar(
       SnackBar(
         content: Text(
-          tail.isEmpty ? '分享不可用' : '这台设备没有文件分享通道，已改为复制最近的一段',
+          tail.isEmpty ? '分享没打开，暂无可复制的日志' : '分享没打开，已改为复制最近的一段',
           style: DsTypography.small,
         ),
       ),

@@ -32,6 +32,26 @@ object PlatformFile {
     private fun uriFor(context: Context, file: File) =
         FileProvider.getUriForFile(context, "com.dsh.dshchat.fileprovider", file)
 
+    /**
+     * 失败原因写进 App 自己的 dsh.log（2026-12-04）。
+     *
+     * 原生异常原先被 `catch → false` 吞掉：设置页只能显示「分享没打开」，
+     * 真机上又没有 logcat（vivo/ColorOS 都会滤），等于什么都查不到。
+     * 实测踩过：`share/` 没登记进 file_paths.xml，`getUriForFile` 抛
+     * 「Failed to find configured root」，分享永远回 false 而无人知道为什么。
+     */
+    private fun noteFailure(context: Context, what: String, e: Exception) {
+        try {
+            val stamp = java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.US)
+                .format(java.util.Date())
+            File(context.filesDir, "dsh.log").appendText(
+                "$stamp native $what failed: ${e.javaClass.simpleName} ${e.message}\n",
+            )
+        } catch (_: Exception) {
+            // 日志绝不影响业务。
+        }
+    }
+
     /** 系统「打开方式」。没有可处理的应用返回 false。 */
     fun open(
         activity: Activity,
@@ -55,6 +75,7 @@ object PlatformFile {
             if (hasTarget) activity.startActivity(view)
             hasTarget
         } catch (e: Exception) {
+            noteFailure(activity, "open", e)
             false
         }
     }
@@ -86,6 +107,7 @@ object PlatformFile {
             activity.startActivity(install)
             true
         } catch (e: Exception) {
+            noteFailure(activity, "install", e)
             false
         }
     }
@@ -109,6 +131,7 @@ object PlatformFile {
             activity.startActivity(chooser)
             true
         } catch (e: Exception) {
+            noteFailure(activity, "share", e)
             false
         }
     }
