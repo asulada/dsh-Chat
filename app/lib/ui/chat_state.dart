@@ -700,7 +700,8 @@ class ChatState extends ChangeNotifier
 
   /// 当前会话的工作目录（新建会话时沿用）；会话还没进列表就返回 null。
   /// 不从 [DshSession] 直接取绝对路径当 label：sheet 的候选列表用的是同一套
-  /// `locationLabel(cwd)`，两处显示必须一致。
+  /// `locationTitle(cwd, rootId:)`，两处显示必须一致（根上建的会话要带根名，
+  /// 否则几个根下的「根目录」分不出来）。
   SessionLocation? _currentSessionLocation() {
     final id = sessionId;
     if (id == null || id.isEmpty) return null;
@@ -709,7 +710,7 @@ class ChatState extends ChangeNotifier
       return SessionLocation(
         rootId: s.rootId.isEmpty ? null : s.rootId,
         cwd: s.cwd,
-        label: locationLabel(s.cwd),
+        label: locationTitle(s.cwd, rootId: s.rootId, rootLabels: rootLabels),
       );
     }
     return null;

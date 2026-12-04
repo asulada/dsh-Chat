@@ -72,7 +72,11 @@ class _LocationSheet extends StatelessWidget {
         SessionLocation(
           rootId: s.rootId,
           cwd: s.cwd,
-          label: locationLabel(s.cwd),
+          label: locationTitle(
+            s.cwd,
+            rootId: s.rootId,
+            rootLabels: state.rootLabels,
+          ),
         ),
       );
     }
@@ -127,7 +131,11 @@ class _LocationSheet extends StatelessWidget {
                           ),
                         ),
                         subtitle: Text(
-                          '当前选择',
+                          // 根上建的会话标题就是根名，「当前选择」这四个字看不出
+                          // 目录在哪——补上绝对路径（2026-12-05 真机反馈）。
+                          '当前选择 · ${_absoluteSubtitle(loc)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                           style: DsTypography.small.copyWith(color: c.brand),
                         ),
                         trailing: Icon(Icons.check, size: 18, color: c.brand),
@@ -429,7 +437,11 @@ class _BrowseRootsPageState extends State<_BrowseRootsPage> {
                       SessionLocation(
                         rootId: rootId,
                         cwd: path,
-                        label: locationLabel(path),
+                        label: locationTitle(
+                          path,
+                          rootId: rootId,
+                          rootLabels: widget.state.rootLabels,
+                        ),
                       ),
                     ),
                     child: Text(

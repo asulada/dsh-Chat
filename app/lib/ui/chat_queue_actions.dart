@@ -52,10 +52,12 @@ Future<void> _queueWrite(
   String inboxId,
   String action, {
   String? text,
+  bool retried = false,
 }) async {
   final id = state.sessionId;
   if (id == null) return;
   state.lastError = null;
+  final before = _entryById(state, inboxId);
   try {
     final next = await state.gateway.updateQueue(
       id,
@@ -70,7 +72,35 @@ Future<void> _queueWrite(
       await loadChatQueue(state);
     }
   } on RequestException catch (e) {
-    // QUEUE_TOO_LATE / TURN_ENDED 原样透传（桥 IKX2AE）。
+    // 队列项失配（内核已经把它消费掉，或重新 splice 过、换了 id）：先把
+    // 服务端快照拉回来对齐——否则条上那条永远挂着，怎么点都「取消不了」
+    // （2026-12-05 真机：条目还在条上，提示 queued item is no longer pending）。
+    if (!retried && _isStaleQueueError(e)) {
+      await loadChatQueue(state);
+      final again = _sameTextEntry(state, before);
+      if (again != null && again.inboxId != inboxId) {
+        await _queueWrite(
+          state,
+          again.inboxId,
+          action,
+          text: text,
+          retried: true,
+        );
+        return;
+      }
+      state.reportError(
+        '队列操作失败',
+        RequestException(
+          e.code,
+          _staleText(e),
+          statusCode: e.statusCode,
+          details: e.details,
+        ),
+      );
+      state.notifyUi();
+      return;
+    }
+    // 其它错误原样透传（桥 IKX2AE：QUEUE_TOO_LATE / TURN_ENDED 由内核产生）。
     state.reportError(
       '队列操作失败',
       e,
@@ -79,3 +109,33 @@ Future<void> _queueWrite(
     state.notifyUi();
   }
 }
+
+/// 队列项在本地快照里的那一份（按 id）；找不到返回 null。
+QueueEntry? _entryById(ChatState state, String inboxId) {
+  for (final e in state.queue) {
+    if (e.inboxId == inboxId) return e;
+  }
+  return null;
+}
+
+/// 刷新后的快照里，与 [old] 是「同一条排队输入」的那一项（换了 id 也能认出来）。
+QueueEntry? _sameTextEntry(ChatState state, QueueEntry? old) {
+  if (old == null) return null;
+  for (final e in state.queue) {
+    if (e.text == old.text && e.slot == old.slot && e.mode == old.mode) {
+      return e;
+    }
+  }
+  return null;
+}
+
+/// 是不是「这一项已经不在队列里了」这类失配错误。
+bool _isStaleQueueError(RequestException e) =>
+    e.code == 'QUEUE_TOO_LATE' ||
+    e.code == 'TURN_ENDED' ||
+    e.message.contains('no longer pending');
+
+/// 失配错误给用户看的一句话（内核原话是英文，"queued item is no longer
+/// pending" 直接显示出来没人看得懂）。
+String _staleText(RequestException e) =>
+    e.code == 'TURN_ENDED' ? '这一轮已经结束，队列已清空' : '这条排队输入已经发出去，来不及撤回了';

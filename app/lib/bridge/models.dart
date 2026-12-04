@@ -295,6 +295,21 @@ class SessionLocation {
 /// (rootId, cwd)，ChatState 也得造 [SessionLocation]，文案只能有一份。
 String locationLabel(String cwd) => cwd.isEmpty ? '根目录' : cwd;
 
+/// 目录的**可辨认**显示名：选中根本身时补上根的名字。
+///
+/// 2026-12-05 真机：「新建会话只显示根目录，不知道是哪个根目录」——用户的几个
+/// 授权根本身就是项目目录，会话全都建在根上，于是「最近使用」里四条候选长得
+/// 一模一样。根名取自 `roots` 帧的 label（`ChatState.rootLabels`）。
+String locationTitle(
+  String cwd, {
+  String? rootId,
+  Map<String, String>? rootLabels,
+}) {
+  if (cwd.isNotEmpty) return cwd;
+  final name = (rootId == null || rootId.isEmpty) ? null : rootLabels?[rootId];
+  return (name == null || name.isEmpty) ? '根目录' : name;
+}
+
 /// file-list 应答条目（ws-files.ts handleFileList；openapi §FileEntry）。
 /// [kind] ∈ file|directory|symlink|other；目录选择浏览器只消费 directory。
 class DshFileEntry {

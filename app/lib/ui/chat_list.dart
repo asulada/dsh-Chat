@@ -110,6 +110,10 @@ class _ChatListState extends State<ChatList> {
   bool _atBottom = true;
   bool _scrolling = false;
 
+  /// 上一帧的视口高度：变矮说明底部多了条东西（排队条/思考中条/键盘），
+  /// 见 `_onScrollMetrics`。
+  double _lastMetricsViewport = 0;
+
   /// 上次看到的 `ChatState.sendEpoch`：变了说明用户刚点了发送。
   ///
   /// 用户往上翻历史时 `_wantsBottom` 被置 false，他自己发的消息进来也不会
@@ -657,6 +661,23 @@ class _ChatListState extends State<ChatList> {
     return total / _rows.length;
   }
 
+  /// 视口高度变了（底部条冒出来/收起来、键盘弹起）但滚动位置没变：
+  /// 原本贴着底的那一行就被推到新条下面去了，这里补一次贴底。
+  bool _onScrollMetrics(ScrollMetricsNotification n) {
+    final vp = n.metrics.viewportDimension;
+    final prev = _lastMetricsViewport;
+    _lastMetricsViewport = vp;
+    if (prev <= 0 || vp >= prev - 0.5) return false;
+    if (!_wantsBottom || !_scroll.hasClients) return false;
+    final pos = _scroll.position;
+    if (pos.maxScrollExtent - pos.pixels <= kAtBottomTolerance) {
+      // 仍然算贴着底：通知下面那些行会自己跟上，不用动。
+      return false;
+    }
+    _scrollToBottomDeferred(animated: false);
+    return false;
+  }
+
   bool _onScrollNotification(ScrollNotification n) {
     // 只有 DragScrollActivity 发出的通知带 dragDetails（程序滚动为 null）。
     if (isUserScrollGesture(n)) {
@@ -976,8 +997,14 @@ class _ChatListState extends State<ChatList> {
           key: _stackKey,
           child: Stack(
             children: [
-              NotificationListener<ScrollNotification>(
-                onNotification: _onScrollNotification,
+              // 视口被挤矮（排队条/思考中条冒出来、键盘弹起）时重新贴底：
+              // 那时 ScrollPosition.pixels 没变，原本贴底的最后一行就被推到
+              // 新冒出来的条下面（2026-12-05 真机「排队任务把自定义输入框
+              // 遮住了」）。只在原本贴着底时补，用户正往上翻就什么都不做。
+              NotificationListener<ScrollMetricsNotification>(
+                onNotification: _onScrollMetrics,
+                child: NotificationListener<ScrollNotification>(
+                  onNotification: _onScrollNotification,
                 // 钉住卡不吃正文的点击（2026-12-03 真机反馈）：卡片出现时正文视口
                 // 整体让出一条 lane，内容从卡片下方开始，行本身不被盖住。
                 child: AnimatedPadding(
@@ -1052,6 +1079,7 @@ class _ChatListState extends State<ChatList> {
                     ),
                   ),
                 ),
+              ),
               ),
               // 右侧把手：点一下弹「正文目录」（按轮次列出、点一条跳过去）。
               // 2026-12-02 用户反馈「右侧完全没有提示」——原来只有一条透明的

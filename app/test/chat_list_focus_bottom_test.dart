@@ -87,4 +87,83 @@ void main() {
       reason: '输入框拿到焦点后应当回到最底部，否则它会被输入条盖住',
     );
   });
+
+  // 2026-12-05 真机：「排队任务也把自定义输入框遮住了」——排队条 / 思考中条是
+  // 动态冒出来的，它们一出现正文视口就矮一截，而滚动位置不变，原本贴着底的
+  // 最后一行被推到新冒出来的条底下（自定义回答框只剩上边框）。
+  testWidgets('底部条把视口挤矮，列表重新贴底', (tester) async {
+    tester.view.physicalSize = const Size(1080, 1800);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    final gateway = GatewayClient(baseUrl: 'http://127.0.0.1:1');
+    final state = ChatState(gateway);
+    addTearDown(state.dispose);
+    state.sessionId = 's1';
+    state.messages = <ChatMessage>[
+      for (var i = 0; i < 30; i++)
+        ChatMessage(
+          role: i.isEven ? 'user' : 'assistant',
+          text: '第 $i 条消息，够长一行，用来把可滚区域撑起来。',
+          seq: i + 1,
+        ),
+    ];
+
+    var height = 600.0;
+    late StateSetter reHeight;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) {
+              reHeight = setState;
+              return SizedBox(
+                width: 360,
+                height: height,
+                child: ChatList(
+                  state: state,
+                  colors: DsColors(false),
+                  trailing: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: const [
+                      SizedBox(height: 300),
+                      SelectionContainer.disabled(
+                        child: TextField(
+                          decoration: InputDecoration(hintText: '或输入自定义回答…'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final scrollable = find.descendant(
+      of: find.byType(CustomScrollView),
+      matching: find.byType(Scrollable),
+    );
+    final pos = tester.state<ScrollableState>(scrollable.first).position;
+    pos.jumpTo(pos.maxScrollExtent);
+    await tester.pump();
+    expect(
+      pos.maxScrollExtent - pos.pixels,
+      lessThanOrEqualTo(kAtBottomTolerance),
+    );
+
+    // 底部条冒出来：视口从 600 矮到 470，滚动位置本身不动。
+    height = 470;
+    reHeight(() {});
+    await tester.pumpAndSettle();
+
+    expect(
+      pos.maxScrollExtent - pos.pixels,
+      lessThanOrEqualTo(kAtBottomTolerance),
+      reason: '视口变矮后要重新贴到新底部，否则最后一行被新冒出来的条盖住',
+    );
+  });
 }

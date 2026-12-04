@@ -142,12 +142,31 @@ Future<void> runQueueActions(
                       ),
                     ),
                     subtitle: Text(
-                      queueSlotLabel(entry),
+                      entry.sourceKind == 'user'
+                          ? queueSlotLabel(entry)
+                          : '${queueSlotLabel(entry)} · 引擎自动排入',
                       style: DsTypography.small.copyWith(
                         color: colors.labelTertiary,
                       ),
                     ),
-                    trailing: PopupMenuButton<String>(
+                    trailing: entry.sourceKind != 'user'
+                        // 引擎自己塞进 inbox 的项（sourceKind 不是 user）不是内核
+                        // 队列项，`updateQueue` 会回「queued item is no longer
+                        // pending」——给个菜单只会让人点了又失败（2026-12-05
+                        // 真机「突然冒出来一个排队任务，还取消不了」）。这一项
+                        // 会在本轮结束时由引擎自己消费掉，只说明、不给动作。
+                        ? Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: DsSpacing.chipIconGap,
+                            ),
+                            child: Text(
+                              '自动',
+                              style: DsTypography.small.copyWith(
+                                color: colors.labelTertiary,
+                              ),
+                            ),
+                          )
+                        : PopupMenuButton<String>(
                       color: colors.bgLayer1,
                       icon: Icon(
                         Icons.more_horiz,

@@ -12,14 +12,40 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// 按帧类型应答的假网关：`session-queues` 回 [snapshot]，`queue-update` 只认
+/// `in-new` 这一个 id，别的按内核原话回 QUEUE_TOO_LATE（2026-12-05 真机
+/// 「queued item is no longer pending」）。
 class _FakeGateway extends GatewayClient {
   _FakeGateway() : super(baseUrl: 'http://127.0.0.1:1');
+
+  List<Map<String, dynamic>> snapshot = const [];
 
   @override
   Future<Map<String, dynamic>> request(
     String type,
     Map<String, dynamic> payload,
-  ) async => throw RequestException('NOT_CONNECTED', 'fake gateway');
+  ) async {
+    if (type == 'session-queues') {
+      return <String, dynamic>{
+        'sessionId': payload['sessionId'],
+        'queue': snapshot,
+      };
+    }
+    if (type == 'queue-update') {
+      // 客户端发的是 `inboxId`（`gateway_api.dart` updateQueue），桥两种都收。
+      if (payload['inboxId'] != 'in-new') {
+        throw RequestException(
+          'QUEUE_TOO_LATE',
+          'queued item is no longer pending',
+        );
+      }
+      return <String, dynamic>{
+        'sessionId': payload['sessionId'],
+        'queue': const <Object>[],
+      };
+    }
+    throw RequestException('NOT_CONNECTED', 'fake gateway');
+  }
 }
 
 Map<String, dynamic> _entry({
@@ -133,6 +159,38 @@ void main() {
         ),
       );
       expect(find.textContaining('2 条'), findsOneWidget);
+    });
+  });
+
+  group('撤销已失配的排队项', () {
+    Future<ChatState> ready(_FakeGateway gw) async {
+      // 队列 UI 只在桥声明了能力位时才工作（`loadChatQueue` 也会因此早退）。
+      gw.capabilities = const [queueCapability];
+      final state = ChatState(gw);
+      addTearDown(state.dispose);
+      state.sessionId = 'sid-q';
+      state.queue = QueueEntry.listFrom([_entry(inboxId: 'in-old')]);
+      return state;
+    }
+
+    test('服务端换了 id：刷新快照后按新 id 重试一次', () async {
+      final gw = _FakeGateway()..snapshot = [_entry(inboxId: 'in-new')];
+      final state = await ready(gw);
+
+      await removeQueued(state, 'in-old');
+
+      expect(state.queue, isEmpty);
+      expect(state.lastError, isNull);
+    });
+
+    test('内核说这条已经发出去：不报英文原话，把条上那条清掉', () async {
+      final gw = _FakeGateway();
+      final state = await ready(gw);
+
+      await removeQueued(state, 'in-old');
+
+      expect(state.queue, isEmpty);
+      expect(state.lastError, '队列操作失败：这条排队输入已经发出去，来不及撤回了');
     });
   });
 }

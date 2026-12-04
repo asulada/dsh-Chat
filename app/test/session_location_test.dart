@@ -56,6 +56,45 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
+  group('locationTitle：根上建的会话要能认出是哪个根', () {
+    // 2026-12-05 真机：「新建会话只显示根目录，不知道是哪个根目录」——
+    // 几个授权根本身就是项目目录，候选列表里四条全是「根目录」。
+    const labels = {'root-1': r'D:\Programs\Toonflow-app'};
+
+    test('cwd 为空：用授权根的名字', () {
+      expect(
+        locationTitle('', rootId: 'root-1', rootLabels: labels),
+        r'D:\Programs\Toonflow-app',
+      );
+    });
+
+    test('根名拉不到 / 没有根 id：仍退回「根目录」', () {
+      expect(locationTitle('', rootId: 'root-9', rootLabels: labels), '根目录');
+      expect(locationTitle(''), '根目录');
+    });
+
+    test('子目录只看相对路径（不含根名）', () {
+      expect(
+        locationTitle('work/x', rootId: 'root-1', rootLabels: labels),
+        'work/x',
+      );
+    });
+
+    test('新建会话沿用当前会话时，label 带上根名', () {
+      final gw = RecordingGateway();
+      final state = ChatState(gw);
+      addTearDown(state.dispose);
+      state.rootLabels = labels;
+      state.sessions = [_session('sid-a')];
+      state.sessionId = 'sid-a';
+
+      state.newChat();
+
+      expect(state.pendingLocation?.rootId, 'root-1');
+      expect(state.pendingLocation?.label, r'D:\Programs\Toonflow-app');
+    });
+  });
+
   group('DshSession.cwd 解析（WirePath 相对路径）', () {
     test('fromJson 读取 cwd，缺省空串 = 会话目录就是根', () {
       final s = DshSession.fromJson({
@@ -302,7 +341,9 @@ void main() {
       await openSheet(tester, state: state);
 
       expect(find.text('deep/dir'), findsOneWidget);
-      expect(find.text('当前选择'), findsOneWidget);
+      // 副标题从「当前选择」改成「当前选择 · <绝对路径>」：根上建的会话标题
+      // 就是根名，光有这四个字看不出目录在哪（2026-12-05 真机）。
+      expect(find.textContaining('当前选择 ·'), findsOneWidget);
     });
 
     testWidgets('浏览：进入子目录后「在此目录新建会话」回传相对路径', (tester) async {
