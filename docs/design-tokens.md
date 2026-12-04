@@ -207,7 +207,10 @@ App 实测墨迹高（density 3.0）：H1 71px、H2 61px、H3 57px、正文 45px
 | 顶栏「会话统计」入口 | `ChatHeader.kt` ⋯ 菜单 → `ChatStatsSheet.kt` | 静音图标改为可点；Sheet 用 `DsColors.bgLayer1/labelPrimary/labelSecondary`、`DsTypography.h4/small/smallStrong`，`showModalBottomSheet`；统计由 `chatStatsOf(messages)` 本地计算，零请求 |
 | 双击复制整条消息 | `ChatMessageItems.kt` `combinedClickable onDoubleClick` | `GestureDetector(onDoubleTap)` 包气泡/正文，**刻意不挂 onLongPress**（否则选词手柄不出），`Clipboard.setData` + SnackBar |
 | 发送键三态 | `ChatComposer.kt` `ComposerSendPolicy.resolve` | `enum _SendKeyState { send, stop, disabled }`：有正文→`Icons.arrow_upward`、运行中且空→`Icons.stop` 发 `session-cancel`、其余→`+`/`graphic_eq` 占位；复用 `DsSpacing.composerButtonSize` / `_RoundIconButton` |
-| 待发送图片 chip 宽度上限 | `DsSpacing.composerImageChipMaxWidth` | 128.0 | 真机反馈 2026-11-17：长文件名把 chip 撑成无界宽，挤掉右侧加图钮与发送键（`RenderFlex overflowed`）。取值推导：360dp − 2×`screenPad`(22) − 2×`composerPadH`(10) = 296dp 可用；同排还有权限 chip≈80 + 加图/文件夹两钮 48 + `composerButtonGap`(17) + `composerButtonSize`(24) ≈ 169dp，余 127dp → 封顶 128dp。配套 `Expanded`(右对齐) + label `maxLines:1`/`ellipsis` 双保险 |
+| 待发送图片缩略图边长 | `DsSpacing.composerImageThumb` | 76.0 | 2026-12-03 真机反馈「预览图太小了」。待发图原是文件名 chip（2026-11-17 的 `composerImageChipMaxWidth=128` 就是为它封顶的），chip 看不见图；改缩略图后先取 56 仍嫌小，76 才够看清「拍的是哪张截图」。360dp − 2×`composerMargin`(12) = 336dp，一张 76 + `tabChipGap`(8) ⇒ 一行 4 张（4×76+3×8=328），第 5 张起横滑 |
+| 待发送图片缩略图圆角 | `DsSpacing.composerImageThumbRadius` | 10.0 | 与代码块同量级；放大到 76 后从 8 放宽到 10，避免大图上显得太方 |
+| 缩略图删除键直径 | `DsSpacing.composerImageRemoveSize` | 18.0 | 2026-12-03「预览不好点，一点就删除了」：缩略图点击改为看大图，删图只认这枚叉，故从 20 收小一档，把图面留给预览 |
+| 缩略图删除键命中区 | `DsSpacing.composerImageRemoveHit` | 24.0 | 原来补到 32，在 56dp 缩略图上等于盖住右上大半个方块，想点图预览却落在叉上。收成 24（Material 最小可点尺寸），只占角落一块 |
 | 「重新生成 / 失败重试」 | `ChatRetry.kt`（重发最后一条有正文用户消息） | 协议无 regenerate 帧、未接 fork → 采用「重新提问」语义；`lastUserTextBefore()` 纯函数跳过空正文，`regenerateAt(int)` / `retryLast()` |
 | 停止运行 | `ChatHeader.kt` → WS `session-cancel` | `GatewayClient.cancelTurn(sessionId)` → `request('session-cancel', {'sessionId'})`；应答 `session-cancelled` 会回显 requestId（不在排除表）可 await |
 | 朗读 / 分享 | companion 无对应能力（全仓 grep 核实） | 官方 App 像素图标保留视觉，但明确 SnackBar「暂不支持」，不留 `() {}` 空实现 |
@@ -591,9 +594,10 @@ turnChangesOf(messages, turn)
 
 ## 4.18 输入条：多图 · @ 引用 · 任务条（2026-11-21 工单 1–5）
 
-**多图（工单 2）**：待发送图片从单个字段改成列表，最多 6 张；chip 横排、右对齐、
-超出可横滑，单个 chip 仍受 `composerImageChipMaxWidth` 封顶（沿用 11-17 的防溢出
-修法）；每张单独删。发送时逐张校验 8 MiB（companion `MAX_SOURCE_IMAGE_BYTES` 口径），
+**多图（工单 2）**：待发送图片从单个字段改成列表，最多 6 张；每张单独删。2026-12-03
+起改版：不再是输入条第二行的文件名 chip，而是输入条**上方**一条缩略图带
+（`ui/composer_images.dart`）——撑满一行再横滑、正向排布、单张也贴左边缘；点缩略图
+看大图（复用 `openImageViewer`），删图只认右上角那枚 18dp 的叉（命中区 24）。发送时逐张校验 8 MiB（companion `MAX_SOURCE_IMAGE_BYTES` 口径），
 一帧里多张 `PromptPart.image`，文本可空。
 
 **「+」与文件夹常驻（工单 5）**：两个圆钮不再跟发送键三态联动（旧实现
@@ -749,6 +753,9 @@ dsh-Go 的「拍照」（本仓原生通道无相机 Intent）、「生成」「
   新建、更多排在右侧。后台任务与定时任务都不再占顶栏：
   - 定时任务收进输入条右侧、上下文环之前：24dp 浅黄圆形时钟（`composerScheduleSize = 24`，
     `chatStatusWarn` 16% 底 + 同色 `schedule_outlined`），点开定时任务面板。
+  - 详情页顶部把 `job.label` 当命令全文显示（可换行、可长按复制），框高上限
+    `DsSpacing.jobCommandMaxHeight` = 160（约 10 行 12 号等宽字），超出在框内滚动；
+    列表标题放宽到两行 —— 命令常常长过一屏宽，只露一行等于只看到解释器路径
   - 后台任务胶囊高 20dp、左右内边距 8dp（`jobsPillHeight` / `jobsPillPadH`），浅绿底
     `chatStatusOk` 16%（`statusTintAlpha`）+ 同色文字，留在活动条右端。
   - 有后台任务时活动条上下内边距收到 4dp、左右各减 2dp；只有后台任务、没有活动文案时

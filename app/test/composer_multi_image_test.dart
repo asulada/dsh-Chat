@@ -104,8 +104,9 @@ void main() {
       await tapAdd(tester);
       await tapAdd(tester);
 
-      expect(find.text('pic_1.png'), findsOneWidget);
-      expect(find.text('pic_2.png'), findsOneWidget);
+      // 缩略图带上没有文件名文本，按稳定 key 数图片。
+      expect(find.byKey(pendingImageKey(0)), findsOneWidget);
+      expect(find.byKey(pendingImageKey(1)), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -114,18 +115,12 @@ void main() {
       await tapAdd(tester);
       await tapAdd(tester);
 
-      // 第一个 chip 的删除标记（Chip 内 [avatar, delete] 两个 Icon）。
-      final firstChip = find.ancestor(
-        of: find.text('pic_1.png'),
-        matching: find.byType(Chip),
-      );
-      await tester.tap(
-        find.descendant(of: firstChip, matching: find.byIcon(Icons.cancel)),
-      );
+      // 删除第一张：只剩一张，且它是原来第二张（下标前移，图仍在）。
+      await tester.tap(find.byKey(pendingImageRemoveKey(0)));
       await tester.pumpAndSettle();
 
-      expect(find.text('pic_1.png'), findsNothing);
-      expect(find.text('pic_2.png'), findsOneWidget);
+      expect(find.byKey(pendingImageKey(0)), findsOneWidget);
+      expect(find.byKey(pendingImageKey(1)), findsNothing);
     });
   });
 

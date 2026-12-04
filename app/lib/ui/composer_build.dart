@@ -93,6 +93,15 @@ extension _ComposerBuild on ComposerState {
               ),
             ),
           ),
+          if (_pendingImages.isNotEmpty)
+            _PendingImageStrip(
+              images: List<ComposerDraftImage>.of(_pendingImages),
+              colors: c,
+              onRemove: (i) => _refresh(() {
+                _pendingImages.removeAt(i);
+                _syncImageDraft();
+              }),
+            ),
           _ComposerBar(
             colors: c,
             controller: _controller,
@@ -103,11 +112,7 @@ extension _ComposerBuild on ComposerState {
             permissionLabel: _permissionLabel,
             permissionActive: (widget.currentPermission ?? '').isNotEmpty,
             onPickPermission: _pickPermission,
-            pendingImageNames: [for (final i in _pendingImages) i.name],
-            onRemoveImage: (i) => _refresh(() {
-              _pendingImages.removeAt(i);
-              _syncImageDraft();
-            }),
+            hasPendingImages: _pendingImages.isNotEmpty,
             canPickImage: widget.enabled,
             onPickImage: _openPlusPanel,
             onInsertContent: () {

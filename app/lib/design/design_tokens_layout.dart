@@ -82,6 +82,12 @@ class DsSpacing {
   /// 键与容器边缘/键之间的间隙，dsh-go `composer.dart:175` `_keyGap = 6`。
   static const composerKeyGap = 6.0;
 
+  /// 后台任务详情里命令框的最大高度；超出就在框内滚动。
+  ///
+  /// 命令可以很长（多行脚本），不设上限会把输出区挤没；160 约等于 10 行
+  /// 12 号等宽文字，够看清开头与结尾。
+  static const jobCommandMaxHeight = 160.0;
+
   /// 输入文字字号，dsh-go `composer.dart:178` `_fontSize = 15.0`。
   static const composerFontSize = 15.0;
 
@@ -122,12 +128,30 @@ class DsSpacing {
   static const composerButtonGap = 6.0;
   static const composerScheduleSize = 24.0;
 
-  /// 待发送图片 chip 的宽度上限（真机反馈 2026-11-17）。
-  /// 输入条内容宽 = 360dp 屏 - 2×screenPad(22) - 2×composerPadH(10) = 296dp；
-  /// 同一行还有权限 chip(≈80)、加图/文件夹两钮(48)、按钮间距(17)、发送钮(24)，
-  /// 合计约 169dp，余 127dp；文件名 chip 封顶 128dp 保证右侧按钮永远不被挤出。
-  /// Android 侧原先没有上限（长文件名会把 Spacer 与发送钮顶出 Row ⇒ 发不出去）。
-  static const composerImageChipMaxWidth = 128.0;
+  /// 待发送图片缩略图的边长（2026-12-03 真机反馈「预览图太小了」）。
+  ///
+  /// 原来待发图是**文件名 chip**（只看得见名字、看不见图）；改成缩略图后先取
+  /// 56，仍嫌小 —— 76 才够看清「拍的是哪张截图」，再小只能靠文件名猜。
+  /// 360dp 屏内容宽 = 360 − 2×composerMargin(12) = 336dp，一张 76 + 间距 8
+  /// ⇒ 一行放得下 4 张（4×76 + 3×8 = 328），第 5 张起横滑。
+  static const composerImageThumb = 76.0;
+
+  /// 待发送图片缩略图的圆角：与消息里代码块同量级，看起来像同一套裁切；
+  /// 放大到 76 后同步放宽到 10，避免大图上显得太方。
+  static const composerImageThumbRadius = 10.0;
+
+  /// 缩略图右上角删除键的直径。
+  ///
+  /// 2026-12-03 真机反馈「预览不好点，一点就删除了」：缩略图点击现在是看大图，
+  /// 删图只认这个叉，所以叉收小一档（20 → 18），把图面尽量留给预览。
+  static const composerImageRemoveSize = 18.0;
+
+  /// 删除键的命中区边长。
+  ///
+  /// 原来补到 32dp，在 56dp 的缩略图上等于盖住右上大半个方块 —— 用户想点图
+  /// 预览、手指却落在叉上直接删了。收成 24（Material 最小可点尺寸），只占角落
+  /// 一小块，其余面积归「点开预览」。
+  static const composerImageRemoveHit = 24.0;
 
   /// 输入条上的模型 chip 最大宽度（dsh-go 输入条那枚 `V4.1 Flash` 胶囊）。
   /// 手机 360dp 宽度下，权限 chip + 模型 chip + 两个圆钮 + 环形 + 发送键刚好挤满，

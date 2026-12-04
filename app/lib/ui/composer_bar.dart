@@ -17,8 +17,7 @@ class _ComposerBar extends StatefulWidget {
     required this.permissionLabel,
     required this.permissionActive,
     required this.onPickPermission,
-    required this.pendingImageNames,
-    required this.onRemoveImage,
+    required this.hasPendingImages,
     required this.canPickImage,
     required this.onPickImage,
     required this.onInsertContent,
@@ -46,9 +45,11 @@ class _ComposerBar extends StatefulWidget {
   final bool permissionActive;
   final VoidCallback onPickPermission;
 
-  /// 待发送图片名（空=无图片 chip；多图按顺序横排）。
-  final List<String> pendingImageNames;
-  final ValueChanged<int> onRemoveImage;
+  /// 是否有待发送图片。
+  ///
+  /// 图片本身画在输入条上方的缩略图带里（`composer_images.dart`）；这里只用
+  /// 来判断要不要展开成双行（模型 chip 那一行）。
+  final bool hasPendingImages;
 
   /// 加图/文件夹按钮的可用性（未连接时置灰）。按钮**常驻**，不再随发送键
   /// 三态隐藏——运行中空输入时也要能加图、能 @（2026-11-21 工单 5）。
@@ -104,7 +105,7 @@ class _ComposerBarState extends State<_ComposerBar>
   /// 展开态：有文字或有待发图片。空输入一律单行收起。
   bool get _expanded =>
       widget.controller.text.trim().isNotEmpty ||
-      widget.pendingImageNames.isNotEmpty;
+      widget.hasPendingImages;
 
   @override
   void initState() {
@@ -237,52 +238,9 @@ class _ComposerBarState extends State<_ComposerBar>
               onTap: widget.onPickModel!,
             ),
           ),
-        // 待发送图片（真机反馈 2026-11-17 / 11-21 多图）：从左往右排，
-        // 超出可横滑，单个 chip 单行省略。
-        if (widget.pendingImageNames.isEmpty)
-          const Spacer()
-        else
-          Expanded(
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                reverse: true,
-                child: Row(
-                  children: [
-                    for (var i = 0; i < widget.pendingImageNames.length; i++)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 8),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(
-                            maxWidth: DsSpacing.composerImageChipMaxWidth,
-                          ),
-                          child: Chip(
-                            avatar: Icon(
-                              Icons.image_outlined,
-                              size: DsSpacing.chipIconSize,
-                              color: c.chipSelectedFg,
-                            ),
-                            label: Text(
-                              widget.pendingImageNames[i],
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: DsTypography.caption.copyWith(
-                                color: c.chipSelectedFg,
-                              ),
-                            ),
-                            onDeleted: () => widget.onRemoveImage(i),
-                            backgroundColor: c.chipSelectedBg,
-                            side: BorderSide.none,
-                            visualDensity: VisualDensity.compact,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+        // 待发送图片画在输入条上方的缩略图带里（`composer_images.dart`），
+        // 第二行只剩模型 chip 与右侧按钮，中间永远是一个撑开的 Spacer。
+        const Spacer(),
         // 输入超过可见行数：给一个明确出口，长文可以进全屏编辑。
         if (overflows)
           Padding(

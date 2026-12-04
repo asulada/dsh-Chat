@@ -2,6 +2,7 @@
 /// 「+」「语音」圆钮；容器下方居中免责提示。
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -23,6 +24,7 @@ import '../bridge/slash_commands.dart';
 import '../bridge/speech.dart';
 import '../design/tokens.dart';
 import 'composer_status.dart';
+import 'image_viewer.dart';
 import 'composer_drafts.dart';
 import 'plus_panel.dart';
 import 'window_class.dart';
@@ -33,6 +35,7 @@ part 'composer_panels.dart';
 part 'composer_palette.dart';
 part 'composer_at_sessions.dart';
 part 'composer_bar.dart';
+part 'composer_images.dart';
 part 'composer_rows.dart';
 part 'composer_editor.dart';
 part 'composer_permission.dart';

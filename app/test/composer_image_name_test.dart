@@ -1,13 +1,13 @@
-/// 输入条待发送图片 chip 回归（真机反馈 2026-11-17）：
-/// 图片文件名过长时，旧实现里 Chip 被放在 `Spacer` 之后的无界横排里，
-/// label 没有宽度上限也不会省略 —— Chip 一路撑宽把右侧加图钮与发送钮挤出
-/// Row（表现为「长文件名盖住发送键、发不出去」）。
+/// 输入条待发送图片的版式回归。
 ///
-/// 修法（composer_bar.dart）：有图时把 `Spacer` 换成 `Expanded`（吃剩余空间、
-/// 右对齐），再叠 `ConstrainedBox(maxWidth: DsSpacing.composerImageChipMaxWidth)`
-/// 封顶 + label `maxLines: 1` / `TextOverflow.ellipsis`。
-/// 本用例走真实选图链路（mock dsh/platform 通道 + 真实临时文件）验证：
-/// ①无 RenderFlex 溢出异常；②chip 宽度不超过 token 上限；③发送钮仍在屏内可点。
+/// 2026-11-17 的真机反馈是「长文件名盖住发送键、发不出去」：当时待发图是
+/// 输入条第二行里的**文件名 chip**，无宽度上限的 Chip 把右侧加图钮与发送钮
+/// 挤出 Row。
+/// 2026-12-03 又反馈「预览图太小 / 不好点，一点就删除了」：待发图改成输入条
+/// **上方**的缩略图带（`composer_images.dart`），文件名不再上屏，所以「长名
+/// 撑宽」这条老病根直接没了 —— 本用例改成守新契约：
+/// ①无 RenderFlex 溢出；②缩略图边长 = `composerImageThumb`；③发送钮仍在屏内
+/// 可点；④删除只认右上角那枚叉。
 library;
 
 import 'dart:io';
@@ -100,23 +100,23 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  group('输入条长文件名不挤掉发送键（2026-11-17 真机反馈）', () {
-    testWidgets('长文件名 chip 封顶 + 发送键仍在屏内可点', (tester) async {
+  group('待发送图片是缩略图带（2026-12-03 真机反馈）', () {
+    testWidgets('长文件名不撑宽输入条，缩略图定宽、发送键仍在屏内可点', (tester) async {
       await pumpComposer(tester);
       await pickLongNamedImage(tester);
 
-      // 图片已挂上（chip 的 label 仍是完整文件名，只在渲染时省略号截断）。
-      expect(find.text(_longName), findsOneWidget);
+      // 图片已挂上：文件名不再上屏（缩略图里没有文本），靠稳定 key 找。
+      expect(find.text(_longName), findsNothing);
+      final thumb = find.byKey(pendingImageKey(0));
+      expect(thumb, findsOneWidget);
 
-      // ① 没有任何布局溢出（旧实现这里会抛 RenderFlex overflow）。
+      // ① 没有任何布局溢出（旧 chip 实现这里会抛 RenderFlex overflow）。
       expect(tester.takeException(), isNull);
 
-      // ② chip 宽度受 token 封顶，不会无限吃掉整行。
-      final labelSize = tester.getSize(find.text(_longName));
-      expect(
-        labelSize.width,
-        lessThanOrEqualTo(DsSpacing.composerImageChipMaxWidth),
-      );
+      // ② 缩略图定宽定高：再长的文件名也影响不到它。
+      final thumbSize = tester.getSize(thumb);
+      expect(thumbSize.width, DsSpacing.composerImageThumb);
+      expect(thumbSize.height, DsSpacing.composerImageThumb);
 
       // ③ 发送键（有图 + 空文本 → send 态实心箭头）仍在屏内、可点。
       final sendIcon = find.byIcon(Icons.arrow_upward);
@@ -130,22 +130,26 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('点 chip 的删除标记可清掉待发送图片', (tester) async {
+    testWidgets('点缩略图右上角的叉可清掉待发送图片', (tester) async {
       await pumpComposer(tester);
       await pickLongNamedImage(tester);
-      expect(find.text(_longName), findsOneWidget);
+      expect(find.byKey(pendingImageKey(0)), findsOneWidget);
 
-      // Chip 的删除按钮：本仓 material_ui 主题下是 [avatar icon, delete icon]
-      // 两个 Icon，删除标记取 Chip 内最后一个（Icons.cancel）。
-      final del = find.descendant(
-        of: find.byType(Chip),
-        matching: find.byType(Icon),
+      // 删除只认那枚叉：命中区 24（不再像旧实现那样补到 32、盖住大半个图面）。
+      final del = find.byKey(pendingImageRemoveKey(0));
+      expect(del, findsOneWidget);
+      expect(
+        tester
+            .getSize(
+              find.ancestor(of: del, matching: find.byType(SizedBox)).first,
+            )
+            .width,
+        greaterThanOrEqualTo(DsSpacing.composerImageRemoveHit),
       );
-      expect(del, findsNWidgets(2));
-      await tester.tap(del.last);
+      await tester.tap(del);
       await tester.pumpAndSettle();
 
-      expect(find.text(_longName), findsNothing);
+      expect(find.byKey(pendingImageKey(0)), findsNothing);
       expect(tester.takeException(), isNull);
     });
   });
