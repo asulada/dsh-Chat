@@ -748,7 +748,7 @@ class ChatState extends ChangeNotifier
     // 不再因 streaming 直接拒绝：运行中再发由「繁忙发送模式」决定语义
     // （对照 companion ComposerSendPolicy：queue 排队 / steer 插话）。
     lastError = null;
-    final userText = trimmed.isEmpty ? '[图片]' : trimmed;
+    final userText = trimmed.isEmpty ? kImageOnlyPlaceholder : trimmed;
     messages = [...messages, ChatMessage(role: 'user', text: userText)];
     // 收起时机 = 下次有新消息时：发送即收起（verbose 档永不自动收起）。
     collapseOnNewInput();

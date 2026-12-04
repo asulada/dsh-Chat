@@ -4,6 +4,7 @@ library;
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:dshchat/bridge/content.dart';
 import 'package:dshchat/bridge/history_page.dart';
 import 'package:dshchat/ui/chat_history_actions.dart';
 
@@ -52,6 +53,50 @@ void main() {
     ]);
     expect(echoed.messages.where((m) => m.text == '排队这句').length, 1);
     expect(echoed.messages.last.seq, 4);
+  });
+
+  test('纯图消息：本地占位 [图片] 与服务端「空正文 + images」配成一条', () {
+    // 真机 2026-12-04：发图后会话结束，列表尾部多出一条「[图片]」气泡。
+    final echo = ChatMessage(
+      role: 'user',
+      text: kImageOnlyPlaceholder,
+      seq: -1,
+    );
+    final previous = [msg(1, '一'), echo];
+    final fresh = [
+      msg(1, '一'),
+      ChatMessage(
+        role: 'user',
+        text: '',
+        images: const [ContentImageRef(attachmentId: 'sha256:aa')],
+        seq: 2,
+      ),
+    ];
+    final merged = mergeRefreshedHistory(previous, fresh);
+    expect(merged.messages.where((m) => m.text == kImageOnlyPlaceholder), isEmpty);
+    expect(merged.messages.length, 2);
+    expect(merged.messages.last.images.length, 1);
+  });
+
+  test('连发两条纯图：一条回显只认领一条本地占位', () {
+    final previous = [
+      ChatMessage(role: 'user', text: kImageOnlyPlaceholder, seq: -1),
+      ChatMessage(role: 'user', text: kImageOnlyPlaceholder, seq: -1),
+    ];
+    final fresh = [
+      ChatMessage(
+        role: 'user',
+        text: '',
+        images: const [ContentImageRef(attachmentId: 'sha256:aa')],
+        seq: 5,
+      ),
+    ];
+    final merged = mergeRefreshedHistory(previous, fresh);
+    expect(
+      merged.messages.where((m) => m.text == kImageOnlyPlaceholder).length,
+      1,
+      reason: '另一条还没回显，必须留着，不能两条一起被配掉',
+    );
   });
 
   test('rawEvents 同口径合并：保留新页首条 seq 之前的事件', () {

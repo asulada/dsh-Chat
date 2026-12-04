@@ -55,6 +55,17 @@ bool _headStartsTurn(List<ChatMessage> items) {
   return true;
 }
 
+/// 本地气泡 [local] 与服务端回显 [remote] 是不是同一条用户消息。
+///
+/// 纯图消息的本地文本是占位 `[图片]`，服务端回显是「空正文 + images」，所以
+/// 光比文本永远配不上——那正是「会话结束后又多出一条『[图片]』」的成因。
+bool _sameUserMessage(ChatMessage local, ChatMessage remote) {
+  if (remote.text == local.text) return true;
+  return local.text.trim() == kImageOnlyPlaceholder &&
+      remote.text.trim().isEmpty &&
+      remote.images.isNotEmpty;
+}
+
 /// 刷新结果与「已翻出来的更早历史」合并（companion PITFALLS「刷新历史把『加载更早』
 /// 的成果抹掉」）：重拉拿到的是**最后一页**，整体替换会把用户翻出来的旧页冲掉，
 /// 视口停在原像素偏移上就变成一片空白。
@@ -67,11 +78,21 @@ bool _headStartsTurn(List<ChatMessage> items) {
 ) {
   // 本地已上屏、服务端还没回显的用户消息（seq<0，排队/插话都算）不能因为一次
   // 刷新丢掉：否则「排队中」气泡刚出现就被流式期间的重拉冲掉（真机 2026-11-21）。
-  // 服务端回显同文本后就不再保留本地副本，避免同一句出现两次。
-  final pending = previous
-      .where((m) => m.role == 'user' && m.seq < 0)
-      .where((p) => !fresh.any((m) => m.role == 'user' && m.text == p.text))
-      .toList();
+  // 服务端回显同一条后就不再保留本地副本，避免同一句出现两次。纯图消息按
+  // 「本地占位 ↔ 空正文 + images」配对（见 [kImageOnlyPlaceholder]）。
+  //
+  // 配对用「一条回显只认领一条本地」的多重集：连发两条纯图时文本都是 [图片]，
+  // 若只按「新页里有没有同文本」判断，两条本地占位会同时被一条回显配掉。
+  final unmatched = fresh.where((m) => m.role == 'user').toList();
+  final pending = <ChatMessage>[];
+  for (final p in previous.where((m) => m.role == 'user' && m.seq < 0)) {
+    final hit = unmatched.indexWhere((m) => _sameUserMessage(p, m));
+    if (hit >= 0) {
+      unmatched.removeAt(hit);
+    } else {
+      pending.add(p);
+    }
+  }
   // 本地固化、服务端还没回显的回复（轮结束时正文就地留下，见
   // ChatState.flushHeldStreamText）：历史这次没带回同一条时不能丢，
   // 否则「回答出来了又消失」；真带回来了（seq 或文本相同）就让位给服务端版本。

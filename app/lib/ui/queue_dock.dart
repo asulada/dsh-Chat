@@ -4,6 +4,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../bridge/history_page.dart'; // kImageOnlyPlaceholder
 import '../bridge/queue.dart';
 import '../design/tokens.dart';
 import 'chat_queue_actions.dart';
@@ -133,7 +134,7 @@ Future<void> runQueueActions(
                 for (final entry in state.queue)
                   ListTile(
                     title: Text(
-                      entry.text.isEmpty ? '[图片]' : entry.text,
+                      entry.text.isEmpty ? kImageOnlyPlaceholder : entry.text,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: DsTypography.base.copyWith(
