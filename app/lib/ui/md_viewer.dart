@@ -4,6 +4,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -136,18 +137,53 @@ class _MdViewerPageState extends State<MdViewerPage> {
                 child: ConstrainedBox(
                   // 二级页可读列（§4.16）：手机上就是屏宽，与会话页正文同一竖轴。
                   constraints: BoxConstraints(
-                    maxWidth: readableColumnWidth(MediaQuery.sizeOf(context).width),
-                  ),
-                  child: SingleChildScrollView(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: DsSpacing.hMargin,
-                      vertical: DsSpacing.screenPad,
+                    maxWidth: readableColumnWidth(
+                      MediaQuery.sizeOf(context).width,
                     ),
-                    child: DsMarkdownView(text: _text ?? '', colors: c),
+                  ),
+                  // 长按可选、可复制（2026-12-03 真机反馈「打开 MD 文件不能复制」）：
+                  // 正文与代码块都包进 SelectionArea，整篇按段落拖选，复制菜单由
+                  // 系统给（与对话正文 chat_list.dart:430 同口径）。
+                  child: SelectionArea(
+                    child: SingleChildScrollView(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: DsSpacing.hMargin,
+                        vertical: DsSpacing.screenPad,
+                      ),
+                      // 文档里的相对图片按**这个文件所在的目录**拼（不是会话 cwd）：
+                      // `docs/guide.md` 里写 `![](img/a.png)` 指的是 `docs/img/a.png`。
+                      child: DsMarkdownView(
+                        text: _text ?? '',
+                        colors: c,
+                        cwd: _dirOf(widget.absolutePath),
+                        loadImageBytes: (path) =>
+                            _loadImageBytes(widget.gateway, path),
+                      ),
+                    ),
                   ),
                 ),
               ),
       ),
     );
   }
+}
+
+/// 路径的父目录（以 / 结尾去掉，保证 `$dir/$rel` 不会拼出双斜杠）。
+String _dirOf(String absolutePath) {
+  final at = absolutePath.lastIndexOf('/');
+  return at <= 0 ? absolutePath : absolutePath.substring(0, at);
+}
+
+/// 取文档里的图片字节：`roots/resolve` → `roots/{id}/content`（与会话正文同一条路）。
+Future<Uint8List> _loadImageBytes(
+  GatewayClient gateway,
+  String absolutePath,
+) async {
+  final resolved = await gatewayResolvePath(gateway, absolutePath);
+  final bytes = await gatewayReadFileBytes(
+    gateway,
+    resolved.rootId,
+    resolved.path,
+  );
+  return Uint8List.fromList(bytes);
 }

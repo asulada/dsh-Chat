@@ -23,14 +23,18 @@ import 'package:web_socket_channel/status.dart' as ws_status;
 import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
+import 'binary_frames.dart';
+import 'delta_dedup.dart';
 import 'device.dart';
 import 'endpoint_select.dart';
 import 'gateway_events.dart';
 import 'gateway_kernel.dart';
 import 'gateway_liveness.dart';
+import 'files_transfer.dart' show fileFrameRouterFor;
 import 'gateway_pending.dart';
 import 'mobile_frames.dart';
 import 'models.dart';
+import 'mobile_channel.dart';
 import 'questions.dart';
 import 'queue.dart';
 export 'gateway_api.dart';
@@ -110,6 +114,7 @@ class GatewayClient {
     required this.baseUrl,
     Duration? connectTimeout,
     Duration? helloTimeout,
+    this.channel = MobileChannel.legacy,
   }) : connectTimeout = connectTimeout ?? const Duration(seconds: 10),
        helloTimeout = helloTimeout ?? const Duration(seconds: 8);
 
@@ -123,6 +128,14 @@ class GatewayClient {
   /// 建连与 hello 的等待上限，见构造参数说明。
   final Duration connectTimeout;
   final Duration helloTimeout;
+
+  /// 本连接声明的信道（桥 `X-DSH-Channel` 头）。
+  ///
+  /// 默认 [MobileChannel.legacy]：**不带**该头，桥按老行为收全部帧。
+  /// 老桥不认这个头时，带了也可能被拒 —— 所以只有显式切到 control /
+  /// conversation 才发。分信道是「一条连接承载全部推送」的解药，但切换后
+  /// 会话流与控制面分开，调用方要自己开两条连接。
+  final MobileChannel channel;
 
   /// 按序尝试的候选地址（DSH1 endpoints 全量；老单地址码为空表）。
   /// 当前订阅的会话（null = 未订阅/已退订）。重连后白名单在服务端被重置，
@@ -182,6 +195,10 @@ class GatewayClient {
   HttpClient? _http;
   GatewayState _state = GatewayState.idle;
   int _deltaCount = 0;
+  /// 文本增量双路仲裁（桥 2026-12-03 起对 text 增量同时发二进制块 + JSON 事件）。
+  final DeltaSourceArbiter _deltaArbiter = DeltaSourceArbiter();
+  /// 被丢弃的复本 JSON 文本增量条数（诊断用）。
+  int _deltaDupJson = 0;
   String? token;
   String deviceId = '';
   String deviceName = '';
@@ -218,6 +235,9 @@ class GatewayClient {
   bool _lastSendTooLarge = false;
 
   int _requestSeq = 0;
+
+  /// 二进制帧序号（桥 `binary-framing.ts`：每连接单调递增，从 1 开始）。
+  int _binarySeq = 0;
   final PendingRegistry _pending = PendingRegistry();
   final KernelCallRegistry _kernelCalls = KernelCallRegistry();
 
@@ -264,6 +284,13 @@ class GatewayClient {
   /// 走旁路流：原始帧交给 [SpeechController]，不进 [events]。
   final _speechCtrl = StreamController<Map<String, dynamic>>.broadcast();
 
+  /// 二进制帧（桥 src/host/binary-framing.ts）：上传/下载/图片块走旁路流，
+  /// 消息增量块（kind=3）就地翻译成 [DeltaEvent] 进 [events]。
+  final _binaryCtrl = StreamController<BinaryChunk>.broadcast();
+
+  /// 全部服务端帧的原始广播（见 [frames] getter）。
+  final _frameCtrl = StreamController<Map<String, dynamic>>.broadcast();
+
   Stream<GatewayState> get state => _stateCtrl.stream;
   Stream<GatewayEvent> get events => _eventCtrl.stream;
 
@@ -272,6 +299,9 @@ class GatewayClient {
 
   /// 语音推送原始帧（kind + data），供 `SpeechController.attachPushStream`。
   Stream<Map<String, dynamic>> get speechPushes => _speechCtrl.stream;
+
+  /// 二进制块（上传/下载/图片），供传输层按 [BinaryChunk.id] 归集。
+  Stream<BinaryChunk> get binaryChunks => _binaryCtrl.stream;
   GatewayState get currentState => _state;
 
   String get _wsUrl {
@@ -295,6 +325,7 @@ class GatewayClient {
       headers: {
         'X-DSH-Device-ID': deviceId,
         'X-DSH-Device-Name': base64Encode(utf8.encode(deviceName)),
+        ...channel.headers,
       },
     );
   }
@@ -309,6 +340,7 @@ class GatewayClient {
       headers: <String, String>{
         if (name.isNotEmpty)
           'X-DSH-Device-Name': base64Encode(utf8.encode(DshDevice.displayName)),
+        ...channel.headers,
       },
     );
   }
@@ -385,14 +417,24 @@ class GatewayClient {
 
   void _onFrame(dynamic raw) {
     _live.seenAt(DateTime.now()); // 收到帧就算活着（坏帧也算）
+    // 二进制帧（桥 src/host/binary-framing.ts）：载荷走二进制通道，文本帧
+    // 是 JSON 字符串。IOWebSocketChannel 把二进制帧解成 Uint8List。
+    if (raw is! String) {
+      _onBinaryFrame(raw);
+      return;
+    }
     Map<String, dynamic> frame;
     try {
-      frame = Map<String, dynamic>.from(jsonDecode(raw as String) as Map);
+      frame = Map<String, dynamic>.from(jsonDecode(raw) as Map);
     } catch (_) {
-      return; // 非文本帧或坏 JSON，忽略
+      return; // 坏 JSON，忽略
     }
     final kind = (frame['kind'] ?? '') as String;
     final data = Map<String, dynamic>.from(frame['data'] as Map? ?? const {});
+    // 原始帧广播（见 [rawFrames]）：多步传输的确认帧没有 requestId 回显，
+    // 由传输层按 kind + transferId 自行归集。放在这里而不是进 switch，
+    // 是为了让「已认领」和「未认领」的 kind 都能被外部模块看到。
+    if (!_frameCtrl.isClosed) _frameCtrl.add({'kind': kind, 'data': data});
     // requestId 回显在 data 里（ws-protocol.ts:611 withRequestIdEcho 注入 data.requestId），
     // 顶层没有；两处都兜着读。
     final requestId = (frame['requestId'] ?? data['requestId']) as String?;
@@ -442,6 +484,8 @@ class GatewayClient {
         }
         _backoffIndex = 0;
         _authDead = false;
+        // 新连接重新观察增量通道：上一轮见过二进制不代表这一轮也会发。
+        _deltaArbiter.reset();
         _setState(GatewayState.ready);
         _helloCompleter?.complete();
         _helloCompleter = null;
@@ -471,6 +515,108 @@ class GatewayClient {
       case 'speech-transcript':
         // ws-speech 的三条主动推送；交给语音控制器做跟随/准备/转写结果。
         _speechCtrl.add({'kind': kind, 'data': data});
+      case 'approval-resolved':
+        // 审批终态广播（桥 src/host/ws-hitl.ts:51）。**不回显 requestId**
+        // （在 REQUEST_ID_ECHO_EXCLUDED 里），走 default 分支兜不住 —— 不接
+        // 这个分支的话「审批在别处被拒」客户端永远不知道。
+        DshLog.w(
+          'gw approval-resolved id=${data['approvalId']} '
+          'outcome=${data['outcome']}',
+        );
+        _eventCtrl.add(
+          ApprovalBroadcastEvent(
+            sessionId: (data['sessionId'] ?? '') as String,
+            approvalId: (data['approvalId'] ?? '') as String,
+            outcome: (data['outcome'] ?? '') as String,
+          ),
+        );
+      case 'goal-updated':
+        // 目标整份快照推送（桥 src/host/ws-pushes.ts:280）。**不回显 requestId**：
+        // 目标是「别的会话 / 别的窗口改了也要看得到」，不能只靠请求应答。
+        DshLog.w(
+          'gw goal-updated sid=${data['sessionId']} '
+          'activation=${data['activation']}',
+        );
+        _eventCtrl.add(
+          GoalUpdatedEvent(
+            sessionId: (data['sessionId'] ?? '') as String,
+            goal: data['goal'] is Map
+                ? Map<String, dynamic>.from(data['goal'] as Map)
+                : null,
+            activation: (data['activation'] ?? '') as String,
+            clearedAt: data['clearedAt'] is int ? data['clearedAt'] as int : null,
+          ),
+        );
+      case 'turn-outline-updated':
+        // 轮次大纲快照（桥 src/host/ws-pushes.ts:315），能力位 turn-outline-v1。
+        // 桥在宿主没挂 turnOutline 投影时**不推**这一帧（推空数组会被当成
+        // 「这个会话一轮都没有」），所以空数组就按「真的没有轮次」处理。
+        final outline = data['turnOutline'];
+        final entries = <TurnOutlineEntry>[];
+        if (outline is List) {
+          for (final e in outline) {
+            if (e is Map) {
+              entries.add(
+                TurnOutlineEntry.fromJson(Map<String, dynamic>.from(e)),
+              );
+            }
+          }
+        }
+        DshLog.w(
+          'gw turn-outline sid=${data['sessionId']} n=${entries.length}',
+        );
+        _eventCtrl.add(
+          TurnOutlineUpdatedEvent(
+            sessionId: (data['sessionId'] ?? '') as String,
+            asOfSeq: data['asOfSeq'] is int ? data['asOfSeq'] as int : 0,
+            outline: entries,
+          ),
+        );
+      case 'subscribed':
+        // 订阅确认（桥 src/host/ws-handler.ts:1212）。**不回显 requestId**。
+        // 功能上「已订阅」状态客户端自己置，但订阅失败（会话不存在）此前
+        // 完全无感知 —— 这一帧让失败能被看见。
+        final subSid = (data['sessionId'] ?? '') as String;
+        DshLog.w('gw subscribed sid=$subSid');
+        _eventCtrl.add(SubscribedEvent(subSid));
+      case 'file-upload-chunk-accepted':
+        // 上传块确认（桥 src/host/ws-file-transfer.ts:715）。**不回显 requestId**，
+        // 但数据里带 requestId（handler 自己写的）+ nextOffset —— 断点续传
+        // 要靠 nextOffset 校验「服务端收到哪了」。
+        DshLog.w(
+          'gw upload-chunk-accepted upload=${data['uploadId']} '
+          'next=${data['nextOffset']}',
+        );
+        fileFrameRouterFor(this).ingestFrame('file-upload-chunk-accepted', data);
+        break;
+      case 'file-download-chunk':
+        // 下载块元数据（桥 src/host/ws-file-transfer.ts:533）。**不回显 requestId**。
+        // 客户端目前走 REST 下载（gateway_rest.dart），这帧只在客户端改用
+        // WS 下载时需要；这里只记日志，不做传输归集。
+        DshLog.w(
+          'gw download-chunk transfer=${data['transferId']} '
+          'offset=${data['offset']}',
+        );
+        fileFrameRouterFor(this).ingestFrame('file-download-chunk', data);
+        break;
+      case 'plugin-update-state':
+        // 插件更新进度（桥 src/host/ws-plugin-update.ts 推 `{requestId, step}`）。
+        // **带 requestId 但绝不能结算在途请求**：结算掉的话随后真正的
+        // `plugin-update-result` 会被当成「没人等的应答」丢弃，调用方永远挂到超时。
+        // 进度由 `PluginUpdateProgress.onProgressFrame` 从 [rawFrames] 里筛。
+        DshLog.w(
+          'gw plugin-update-state rid=$requestId step=${data['step']}',
+        );
+        break;
+      case 'device-tool-invoke':
+      case 'device-tool-cancel':
+        // 设备工具代理（桥 src/host/ws-protocol.ts:498-504）。**不回显 requestId**：
+        // 桥把 `{callId, tool, args, consent}` 推过来，客户端执行完用
+        // `device-tool-result` / `device-tool-cancelled` 回（同样不带 requestId）。
+        // 由 `DeviceToolsController.ingestInvoke/ingestCancel` 从 [rawFrames] 消费；
+        // 原生工具未实现时不向桥登记，桥不会推这两帧。
+        DshLog.w('gw $kind call=${data['callId']}');
+        break;
       case 'event':
         _onEventData(data);
       case 'connection-resync-required':
@@ -540,6 +686,48 @@ class GatewayClient {
     }
   }
 
+  /// 处理一个二进制帧（桥 src/host/binary-framing.ts）。
+  ///
+  /// 三种载荷分家：
+  /// - kind=3（消息增量）：载荷自带元信息前缀，就地翻译成 [DeltaEvent]；
+  /// - kind=1/2/4（上传/下载/图片块）：只透传给传输层，客户端这轮不消费；
+  ///   桥也可能同时发同名**文本**帧（`file-download-chunk` 等）说明是哪一次传输。
+  void _onBinaryFrame(dynamic raw) {
+    final bytes = raw is Uint8List
+        ? raw
+        : (raw is List<int> ? Uint8List.fromList(raw) : null);
+    if (bytes == null) return;
+    final decoded = decodeBinaryChunk(bytes);
+    switch (decoded) {
+      case BinaryDecodeFail(:final error):
+        DshLog.w('gw binary decode fail error=$error');
+      case BinaryDecodeOk(:final chunk):
+        if (chunk.isDelta) {
+          final delta = decodeBinaryDelta(chunk.payload);
+          if (delta == null) {
+            DshLog.w('gw binary delta bad payload');
+            return;
+          }
+          _deltaCount++;
+          _deltaArbiter.onBinaryText();
+          _eventCtrl.add(
+            DeltaEvent(
+              MessageDelta.from({
+                'sessionId': delta.meta.sessionId,
+                'kind': delta.meta.kind,
+                'index': delta.meta.index,
+                'turn': delta.meta.turn,
+                'step': delta.meta.step,
+                'text': delta.text,
+              }),
+            ),
+          );
+          return;
+        }
+        if (!_binaryCtrl.isClosed) _binaryCtrl.add(chunk);
+    }
+  }
+
   void _onEventData(Map<String, dynamic> data) {
     final type = (data['type'] ?? '') as String;
     final payload = Map<String, dynamic>.from(data['data'] as Map? ?? const {});
@@ -549,9 +737,24 @@ class GatewayClient {
     }
     switch (type) {
       case 'chat.message.delta':
+        // 桥对 kind=text 同时发二进制块与 JSON 事件（ws-event-bridge.ts:160-172），
+        // 二进制通道在用的时候 JSON 这条是复本，丢弃，否则正文整段翻倍。
+        final delta = MessageDelta.from(payload);
+        // 桥对已发二进制副本的文本事件带 `binaryCopied: true`（确定性丢弃）；
+        // 老桥没这个标记时退回「见过二进制就丢文本」的自适应判定。
+        if (!_deltaArbiter.acceptJsonDelta(
+          delta.kind,
+          binaryCopied: payload['binaryCopied'] == true,
+        )) {
+          _deltaDupJson++;
+          if (_deltaDupJson % 200 == 1) {
+            debugPrint('[dsh-gw] drop dup text delta #$_deltaDupJson');
+          }
+          break;
+        }
         _deltaCount++;
         if (_deltaCount % 25 == 1) debugPrint('[dsh-gw] delta #$_deltaCount');
-        _eventCtrl.add(DeltaEvent(MessageDelta.from(payload)));
+        _eventCtrl.add(DeltaEvent(delta));
       case 'chat.message.committed':
         debugPrint('[dsh-gw] committed role=${payload['role']}');
         DshLog.w('gw committed role=${payload['role']}');
@@ -803,6 +1006,44 @@ class GatewayClient {
       _sendRaw({'type': 'ping'});
     });
   }
+
+  /// 发送一个二进制帧（`binary-framing-v1`：图片块/文件块/增量）。
+  ///
+  /// 与文本帧共用同一条 WS：`web_socket_channel` 的 sink 收 `List<int>` 即按
+  /// 二进制帧发。桥按同一个 `maxFrameBytes` 上限收，所以先本地拦一次——
+  /// 超限的二进制帧发出去只会换来 close 1009（服务端直接断链），
+  /// 本地拒绝能把「哪一块超了」说清楚。
+  bool sendBinary(List<int> bytes) {
+    final ws = _ws;
+    if (ws == null) return false;
+    if (bytes.length > frameLimitBytes) {
+      _lastSendTooLarge = true;
+      DshLog.w('gw binary too large bytes=${bytes.length} limit=$frameLimitBytes');
+      return false;
+    }
+    try {
+      ws.sink.add(bytes);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 取下一个二进制帧序号（每连接单调递增，从 1 开始；桥不做连续性校验，
+  /// 但要单调，重连后从头开始是本连接的语义）。
+  int takeBinarySequence() => ++_binarySeq;
+
+  /// 全部服务端帧的广播（含已由 [events] 认领的 kind），见 [rawFrames]。
+  ///
+  /// 为什么需要：图片/文件这类**多步传输**的确认帧（`image-upload-chunk-accepted`
+  /// 等）既不是 request 应答、也没有 requestId 回显，只带 transferId/imageId。
+  /// 让每个传输自己监听 [events] 不行（那些 kind 不进 `events`），所以在
+  /// `_onFrame` 里统一广播一份原始帧，由 `ImageTransfer` 之类的模块按
+  /// kind + id 自行归集。
+  ///
+  /// 开销：只有真正有监听者时才有 map 拷贝成本；无监听者时 broadcast controller
+  /// 的 add 是空转。
+  Stream<Map<String, dynamic>> get rawFrames => _frameCtrl.stream;
 
   bool _sendRaw(Map<String, dynamic> frame) {
     _lastSendTooLarge = false;

@@ -656,12 +656,12 @@ base64 在 `_PendingImageStripState._decoded` 里按路径缓存
 视觉复用 `bgLayer1` / `borderL2` / `brand` / `diffAdd` / `settingsCardRadius`，
 不新增颜色字号。
 
-**斜杠面板（2026-11-21，逐条对齐 dsh-go `slash_palette.dart`）**：三态（候选 /
-参数提示 / 不显示）与关闭语义（点外部 · 返回键 · Esc 只关面板、文本不变不重弹）
-见 `docs/FEATURE-PARITY.md`；视觉全部走新增的 `DsSpacing.palette*` 与
+**斜杠面板（2026-11-21）**：三态（候选 / 参数提示 / 不显示）与关闭语义（点外部 ·
+返回键 · Esc 只关面板、文本不变不重弹）固定为实现与测试口径；视觉全部走新增的
+`DsSpacing.palette*` 与
 `DsColors.paletteRowHighlight`，无裸值：
 
-| 位置 | token | 值（= dsh-go） | 说明 |
+| 位置 | token | 值 | 说明 |
 |---|---|---|---|
 | 容器圆角 | `DsSpacing.paletteRadius` | 28 | `AppShape.xl` |
 | 容器最大高 | `DsSpacing.paletteMaxHeight` | 308 | 行高 56 × 5.5 行 |

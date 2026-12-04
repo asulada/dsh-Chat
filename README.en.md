@@ -11,12 +11,12 @@
 </p>
 
 <p align="center">
-  <a href="https://gitee.com/westanke/dsh-Chat/releases/tag/v1.0.46"><code>Download v1.0.46 · APK / HAP</code></a>
+  <a href="https://gitee.com/westanke/dsh-Chat/releases/tag/v1.0.47"><code>Download v1.0.47 · APK / HAP</code></a>
 </p>
 
 <p align="center">
   <a href="./README.md">中文</a> ·
-  <img alt="Version" src="https://img.shields.io/badge/version-1.0.46-087f8c">
+  <img alt="Version" src="https://img.shields.io/badge/version-1.0.47-087f8c">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-2da44e">
   <img alt="Platforms" src="https://img.shields.io/badge/platform-Android%20%7C%20iOS%20%7C%20HarmonyOS-586069">
   <img alt="Built with Flutter" src="https://img.shields.io/badge/built%20with-Flutter-02569B">
@@ -89,17 +89,17 @@ Right: settings, with connection state, device permissions, appearance and notif
 | **iOS** | Native bridge covers IANA time zone, private directory, notifications, TTS, sharing, image picker and file opening. CI builds an unsigned IPA. **Not verified on an iPhone**; updates go through the App Store |
 | **HarmonyOS** | **Flutter-OH build verified on HarmonyOS hardware / API 26**: pairing, chat, sessions, sharing, TTS, picker and notifications (including tap-to-return) passed. Release distribution needs an AGC certificate/profile |
 
-Current version: `app/pubspec.yaml` is `1.0.41-asulada.8+48` (tag `v1.0.41-asulada.8`) — the fork tracks the upstream line and tags its own builds `-asulada.N` pre-releases, so a build can be told apart from upstream (see [`docs/project/RELEASE.md`](docs/project/RELEASE.md) §0.1). Upstream has shipped `v1.0.46`, which is what the download links below point at; the fork's own builds are published on its own Release page (`asulada/dsh-Chat`).
+Current version: `app/pubspec.yaml` is `1.0.46-asulada.3+51` (tag `v1.0.46-asulada.3`) — the fork tracks the upstream line and tags its own builds `-asulada.N` pre-releases, so a build can be told apart from upstream (see [`docs/project/RELEASE.md`](docs/project/RELEASE.md) §0.1). Upstream has shipped `v1.0.47`, whose source is already merged here; the download links below point at upstream builds, while the fork's own builds are published on its own Release page (`asulada/dsh-Chat`).
 
 ## Download and install
 
-Latest **v1.0.46** (Gitee primary; GitHub mirrors the same tag):
+Latest **v1.0.47** (Gitee primary; GitHub mirrors the same tag):
 
 | Artifact | Size | SHA-256 |
 |---|---|---|
-| [APK](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.46/dsh-Chat-v1.0.46.apk) | 27,868,770 bytes | `32a778c72e4273067083834e617bfd700f822fe81e5d5bfdec24f6ffe9542917` |
-| [HAP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.46/dsh-Chat-v1.0.46-unsigned.hap) | 35,420,224 bytes | `e3519bc19c63f285cb0d42cf422e3980e39b6056e1bf761a8e096b6b95dab9d0` (unsigned, for local verification) |
-| [APP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.46/dsh-Chat-v1.0.46-harmony.app) | 16,835,861 bytes | `44dfc216835b19fc0a93889bf51fdcbdaba5308a9cd7060bea83197bcefc6537` |
+| [APK](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.47/dsh-Chat-v1.0.47.apk) | 27,868,770 bytes | `df5ef2d83a73f0e0d50c6ff351082ee106f93e41221f7c2349d75decdc407295` |
+| [HAP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.47/dsh-Chat-v1.0.47-unsigned.hap) | 35,485,760 bytes | `f12e41930c78e1b83404a021316467795a535ba3154f2d1918a5fcb23fbf5c16` (unsigned, for local verification) |
+| [APP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.47/dsh-Chat-v1.0.47-harmony.app) | 16,869,444 bytes | `12c6349a75f45b1ace59e0bb91d71b61f0882cd06a8de65c15ee8b7319b15bd1` |
 
 - Android: install the APK directly. Some Android builds show a risk-interception page; confirm and continue.
 - HarmonyOS: the `.app` is the store package (signed with the release cert, published on

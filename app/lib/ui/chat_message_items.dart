@@ -5,6 +5,8 @@ library;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../bridge/capabilities.dart';
+import '../bridge/capability_gate.dart';
 import '../bridge/gateway.dart';
 import '../bridge/media.dart';
 import '../bridge/models.dart';
@@ -131,9 +133,8 @@ class MessageItem extends StatelessWidget {
         : message.text;
     await Clipboard.setData(ClipboardData(text: text));
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('已复制整条消息')),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('已复制整条消息')));
   }
 
   @override
@@ -163,9 +164,10 @@ class MessageItem extends StatelessWidget {
       // 运行中轮的组默认展开（官方 alwaysOpen），用户收起过则不再强推。
       final key = processGroupKeyOf(message);
       final turn = _turnOfIndex(index);
-      final turnRunning = turn != null &&
-          turnIsRunning(state.messages, turn, state.streaming);
-      final forceOpen = turnRunning &&
+      final turnRunning =
+          turn != null && turnIsRunning(state.messages, turn, state.streaming);
+      final forceOpen =
+          turnRunning &&
           detail.foldCompletedTurns &&
           !state.isForceOpenDismissed(key);
       // 粘性收起条：展开的组滑出视口顶后，顶部留一条「收起」快捷条。
@@ -180,10 +182,7 @@ class MessageItem extends StatelessWidget {
         onToggle: () {
           // 展开时跟踪该块（旧的解除锁定但保持展开）。
           final opening = !isOpen();
-          state.toggleProcessGroup(
-            key,
-            open: isOpen(),
-          );
+          state.toggleProcessGroup(key, open: isOpen());
           if (opening) state.trackStickyBlock(stickyKey);
         },
         reasoningHint: _reasoningHint(turn, index),
@@ -259,9 +258,8 @@ class MessageItem extends StatelessWidget {
                 onTap: () async {
                   await Clipboard.setData(ClipboardData(text: message.text));
                   if (!context.mounted) return;
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('已复制命令与结果')),
-                  );
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(const SnackBar(content: Text('已复制命令与结果')));
                 },
                 child: Padding(
                   padding: const EdgeInsets.only(left: 8),
@@ -302,58 +300,63 @@ class MessageItem extends StatelessWidget {
               final page = MediaQuery.sizeOf(context).width;
               final avail = box.maxWidth.isFinite ? box.maxWidth : page;
               return Align(
-            alignment: Alignment.centerRight,
-            child: Container(
-              margin: const EdgeInsets.only(left: DsSpacing.hMargin),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              constraints: BoxConstraints(
-                maxWidth: avail * DsSpacing.userBubbleMaxFraction,
-              ),
-              decoration: BoxDecoration(
-                color: colors.userBubble,
-                borderRadius: BorderRadius.circular(DsSpacing.bubbleRadius),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // 历史图片（attachment 引用；真机反馈 2026-11-04 第 1 项）。
-                  for (final ref in imageRefsOf(message.images))
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: DsChatImage(
-                        ref: ref,
-                        colors: colors,
-                        fetcher: imageFetcher!,
-                      ),
-                    ),
-                  // 排队中的消息：内核等本轮结束才落 user/message，界面先把
-                  // 状态说清楚（运行中 + 排队模式 + 尚未落库的用户消息；对照
-                  // dsh-go PendingPrompt.queued 的排队气泡）。
-                  if (queued)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: Text(
-                        '排队中 · 本轮结束后发送',
-                        style: DsTypography.caption.copyWith(
-                          color: colors.userBubbleText.withValues(alpha: 0.6),
+                alignment: Alignment.centerRight,
+                child: Container(
+                  margin: const EdgeInsets.only(left: DsSpacing.hMargin),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  constraints: BoxConstraints(
+                    maxWidth: avail * DsSpacing.userBubbleMaxFraction,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.userBubble,
+                    borderRadius: BorderRadius.circular(DsSpacing.bubbleRadius),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // 历史图片（attachment 引用；真机反馈 2026-11-04 第 1 项）。
+                      for (final ref in imageRefsOf(message.images))
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: DsChatImage(
+                            ref: ref,
+                            colors: colors,
+                            fetcher: imageFetcher!,
+                          ),
                         ),
-                      ),
-                    ),
-                  if (message.text.isNotEmpty)
-                    Text(
-                      message.text,
-                      style: DsTypography.base.copyWith(
-                        color: colors.userBubbleText,
-                        height: 24 / 16,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-           ); // Align（气泡容器，return 结束）
-           },
-         )
+                      // 排队中的消息：内核等本轮结束才落 user/message，界面先把
+                      // 状态说清楚（运行中 + 排队模式 + 尚未落库的用户消息；对照
+                      // dsh-go PendingPrompt.queued 的排队气泡）。
+                      if (queued)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Text(
+                            '排队中 · 本轮结束后发送',
+                            style: DsTypography.caption.copyWith(
+                              color: colors.userBubbleText.withValues(
+                                alpha: 0.6,
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (message.text.isNotEmpty)
+                        Text(
+                          message.text,
+                          style: DsTypography.base.copyWith(
+                            color: colors.userBubbleText,
+                            height: 24 / 16,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ); // Align（气泡容器，return 结束）
+            },
+          )
         : Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -397,15 +400,13 @@ class MessageItem extends StatelessWidget {
                 text: message.text,
                 colors: colors,
                 aiMark: true,
+                cwd: sessionCwdOf(state),
+                cwdOf: () => sessionCwdOf(state),
+                loadImageBytes: (path) => loadWorkspaceImageBytes(state, path),
                 // 正文里的工作区路径（`/abs/x.md`、`docs/x.md`）点击进全屏查看；
                 // http/https 仍走系统浏览器（见 md_view 的兜底分支）。
-                onOpenPath: (raw) => openWorkspacePath(
-                  context,
-                  state,
-                  raw,
-                  colors: colors,
-                ),
-                mediaFetcher: mediaFetcher,
+                onOpenPath: (raw) =>
+                    openWorkspacePath(context, state, raw, colors: colors),
               ),
               // 助手正文里提到的媒体（桥 media-blocks-v1，2026-11-27）：
               // 图片出图、视频/音频出文件行；块里只有路径，字节走
@@ -419,16 +420,19 @@ class MessageItem extends StatelessWidget {
                 onQuote: message.seq >= 0 ? state.quoteFrom : null,
                 onRegenerate: () => state.regenerateAt(index),
                 // 只有已落库的消息才有服务端 seq；流式消息 seq=-1 不给入口。
-                onFork: message.seq >= 0
+                // session-fork-v1 缺失时「从此消息分叉」也不给（fork 帧会 404）。
+                onFork:
+                    message.seq >= 0 &&
+                        CapabilityGate.enabled(
+                          state.gateway,
+                          DsCapabilities.sessionFork,
+                        )
                     ? () => state.forkAt(message.seq)
                     : null,
               ),
             ],
           );
-    return GestureDetector(
-      onDoubleTap: () => _copyAll(context),
-      child: bubble,
-    );
+    return GestureDetector(onDoubleTap: () => _copyAll(context), child: bubble);
   }
 }
 
@@ -458,6 +462,9 @@ class StreamingItem extends StatelessWidget {
           colors: colors,
           streaming: true,
           aiMark: true,
+          cwd: sessionCwdOf(state),
+          cwdOf: () => sessionCwdOf(state),
+          loadImageBytes: (path) => loadWorkspaceImageBytes(state, path),
           onOpenPath: (raw) =>
               openWorkspacePath(context, state, raw, colors: colors),
         ),
@@ -539,7 +546,8 @@ class DeliverablesCard extends StatelessWidget {
                               color: colors.labelPrimary,
                             ),
                           ),
-                          if (f.description != null && f.description!.isNotEmpty)
+                          if (f.description != null &&
+                              f.description!.isNotEmpty)
                             Padding(
                               padding: const EdgeInsets.only(top: 2),
                               child: Text(
@@ -555,7 +563,7 @@ class DeliverablesCard extends StatelessWidget {
                       ),
                     ),
                     Icon(
-                      Icons.ios_share,  // md 卡片也用它（点开即预览）
+                      Icons.ios_share, // md 卡片也用它（点开即预览）
                       size: 16,
                       color: colors.labelTertiary,
                     ),

@@ -10,6 +10,8 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../bridge/capabilities.dart';
+import '../bridge/capability_gate.dart';
 import '../bridge/gateway.dart';
 import '../design/tokens.dart';
 import 'chat_state.dart';
@@ -29,6 +31,11 @@ Future<void> pickSessionModel(
   ChatState state,
   DsColors colors,
 ) async {
+  // 老桥没有模型目录：直接不开面板（`/model` 本地命令也会走到这里），
+  // 否则只会弹「模型清单获取失败」。
+  if (!CapabilityGate.enabled(state.gateway, DsCapabilities.modelCatalog)) {
+    return;
+  }
   final sid = state.sessionId;
   final picked = await showModelSheet(
     context,

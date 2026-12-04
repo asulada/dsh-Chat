@@ -3,10 +3,15 @@
 /// - 工作区文件路径（绝对路径 / 相对会话 cwd 的路径 / `file://`）→ 全屏查看页。
 library;
 
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 
+import '../bridge/gateway_rest.dart';
 import '../design/tokens.dart';
 import 'chat_state.dart';
+import 'image_viewer.dart';
+import 'md_image.dart';
 import 'md_viewer.dart';
 
 /// 常见可读文本扩展名：命中这些才当作「工作区文件」去打开。
@@ -87,6 +92,23 @@ Future<bool> openWorkspacePath(
     (s) => s.id == state.sessionId,
   );
   final cwd = current.isEmpty ? null : current.first.cwdAbsolute;
+
+  // 图片链接（`[截图](app/build/shots/x.png)`）先走全屏查看器：这类路径的
+  // 扩展名不在 kReadableExtensions 里，落到下面会当「不是文件」丢给浏览器，
+  // 手机上没有能打开它的程序 —— 点了等于没反应（2026-12-03 真机反馈）。
+  final imagePath = workspaceImagePathOf(raw, cwd: cwd);
+  if (imagePath != null) {
+    try {
+      final bytes = await loadWorkspaceImageBytes(state, imagePath);
+      if (!context.mounted) return true;
+      await openImageViewer(context, bytes: bytes);
+    } on Exception {
+      if (!context.mounted) return true;
+      _toastImageFailure(context, raw);
+    }
+    return true;
+  }
+
   final path = workspacePathOf(raw, cwd: cwd);
   if (path == null) return false;
   if (!context.mounted) return true;
@@ -103,4 +125,44 @@ Future<bool> openWorkspacePath(
     ),
   );
   return true;
+}
+
+/// 当前会话的工作目录（绝对路径）；拿不到就 null。
+///
+/// 正文里的相对图片/文件路径都按它拼（与 [openWorkspacePath] 同一口径）。
+String? sessionCwdOf(ChatState state) {
+  final id = state.sessionId;
+  if (id == null || id.isEmpty) return null;
+  for (final s in state.sessions) {
+    if (s.id != id) continue;
+    final cwd = s.cwdAbsolute;
+    return (cwd == null || cwd.isEmpty) ? null : cwd;
+  }
+  return null;
+}
+
+/// 正文图片的取字节器：绝对路径 → `roots/resolve` → `roots/{id}/content`。
+///
+/// 真机反馈 2026-12-03：`![](app/build/shots/x.png)` 这类工作区图片在手机上
+/// 原本是灰底裂图（手机看不到宿主机的文件）。桥本来就有这两条只读端点
+/// （Bearer 鉴权、限定授权根），只是渲染层从没走过 —— 这里补上。
+Future<Uint8List> loadWorkspaceImageBytes(
+  ChatState state,
+  String absolutePath,
+) async {
+  final resolved = await gatewayResolvePath(state.gateway, absolutePath);
+  final bytes = await gatewayReadFileBytes(
+    state.gateway,
+    resolved.rootId,
+    resolved.path,
+  );
+  return Uint8List.fromList(bytes);
+}
+
+/// 图片取不到时的提示：手机端只弹一条，不打断阅读。
+void _toastImageFailure(BuildContext context, String raw) {
+  final name = raw.split('/').where((s) => s.isNotEmpty).lastOrNull ?? raw;
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(content: Text('取不到这张图：$name')),
+  );
 }

@@ -31,6 +31,7 @@ import 'work_steps.dart';
 export 'hitl_state.dart';
 
 part 'chat_state_events.dart';
+part 'chat_state_push.dart';
 part 'chat_state_watchdog.dart';
 part 'chat_state_ws.dart';
 
@@ -265,6 +266,20 @@ class ChatState extends ChangeNotifier
   /// 拉取成功时已合并进 [projections]（见 `projectionsWithTodos`），
   /// 因此现有页面（chat_page / todo_dock 读 projections）无需改动即可看到权威值。
   SessionTasks? sessionTasks;
+
+  /// 目标激活态（`goal-updated.activation`，bridge `ws-pushes.ts:280-320`）。
+  /// 只对「目标是否曾被用户确认激活」有用；空串 = 桥没给。
+  String goalActivation = '';
+
+  /// 轮大纲（`turn-outline-updated` 整份推送，对照表 §1）。
+  /// 直接替换不做合并：桥推的是全量数组；UI 侧按 turn 号索引渲染。
+  List<TurnOutlineEntry> turnOutline = const [];
+
+  /// 已应用的 `turn-outline-updated.asOfSeq`（跨连接不保证单调，靠它丢弃乱序旧版）。
+  int? turnOutlineAsOfSeq;
+
+  /// 最近一次收到 `subscribed` 确认的会话 id（空串 = 还没确认过）。
+  String lastSubscribedSessionId = '';
 
   /// 每个会话的最近一次 `chat.session.snapshot`（cursor 切点）。
   final Map<String, SessionSnapshot> sessionSnapshots = {};
@@ -557,6 +572,10 @@ class ChatState extends ChangeNotifier
     rawEvents = [];
     projections = null;
     sessionTasks = null;
+    turnOutline = const [];
+    turnOutlineAsOfSeq = null;
+    lastSubscribedSessionId = '';
+    goalActivation = '';
     compactHistoryPrefetch = null;
     historyHasMore = false;
     loadingOlder = historyPageJustLoaded = historyTruncated = false;
@@ -624,6 +643,10 @@ class ChatState extends ChangeNotifier
     rawEvents = [];
     projections = null;
     sessionTasks = null;
+    turnOutline = const [];
+    turnOutlineAsOfSeq = null;
+    lastSubscribedSessionId = '';
+    goalActivation = '';
     compactHistoryPrefetch = null;
     historyHasMore = false;
     loadingOlder = false;

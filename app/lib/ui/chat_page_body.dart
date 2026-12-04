@@ -7,6 +7,8 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../bridge/capabilities.dart';
+import '../bridge/capability_gate.dart';
 import '../design/tokens.dart';
 import 'chat_list.dart';
 import 'chat_state.dart';
@@ -68,4 +70,13 @@ HitlPanel _hitlPanel(ChatState state, DsColors colors) => HitlPanel(
   colors: colors,
   onAnswer: state.answerQuestion,
   onDecide: state.decideApproval,
+  // 老桥不认对应帧：卡片不出现，别让用户以为能作答/审批。
+  questionsEnabled: CapabilityGate.enabled(
+    state.gateway,
+    DsCapabilities.questions,
+  ),
+  approvalsEnabled: CapabilityGate.enabled(
+    state.gateway,
+    DsCapabilities.approvals,
+  ),
 );

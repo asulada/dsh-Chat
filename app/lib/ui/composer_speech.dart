@@ -46,9 +46,20 @@ class _ComposerSpeechKeysState extends State<_ComposerSpeechKeys> {
   }
 
   /// 连接可用时挂一个控制器并探测目录；断开/重建时整体释放。
+  ///
+  /// 还要过 speech-transcription-v1：老桥没有转写能力时麦克风整段不出现，
+  /// 避免「录完一段才发现转写 404」。能力位表为空表示握手还没回来
+  /// （此时输入条本就禁用），沿用旧的目录探测 —— probe 失败会自己隐藏。
   void _sync() {
     final gateway = widget.gateway;
-    if (!widget.enabled || gateway == null) {
+    final capsKnown = gateway != null && gateway.capabilities.isNotEmpty;
+    if (!widget.enabled ||
+        gateway == null ||
+        (capsKnown &&
+            !CapabilityGate.enabled(
+              gateway,
+              DsCapabilities.speechTranscription,
+            ))) {
       _release();
       return;
     }

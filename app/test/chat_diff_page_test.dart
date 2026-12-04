@@ -46,4 +46,20 @@ void main() {
     final pv = tester.widget<PageView>(find.byType(PageView));
     expect(pv.controller!.page, 1);
   });
+
+  // 2026-12-03 真机反馈：「滑动时内容变了、标题也变，但标题不居中」。
+  // 标题 = 正文顶部那行文件路径 + 增删统计，必须居中，且跟着页走。
+  testWidgets('文件标题居中，且随滑动换页', (tester) async {
+    await tester.pumpWidget(_host([_file('a.dart'), _file('b.dart')]));
+    await tester.pumpAndSettle();
+
+    Text titleOf(String path) => tester.widget<Text>(find.text(path));
+
+    expect(titleOf('/w/a.dart').textAlign, TextAlign.center);
+
+    await tester.fling(find.byType(PageView), const Offset(-400, 0), 1200);
+    await tester.pumpAndSettle();
+
+    expect(titleOf('/w/b.dart').textAlign, TextAlign.center);
+  });
 }

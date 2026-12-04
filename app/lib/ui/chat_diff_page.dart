@@ -115,8 +115,11 @@ class _FileBody extends StatelessWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
       children: [
+        // 这一块就是「当前文件的标题」：左右滑页时它会换，居中才像标题
+        // （2026-12-03 真机反馈「内容变了标题也变，但标题不居中」）。
         Text(
           file.path,
+          textAlign: TextAlign.center,
           style: DsTypography.codeBlockLabel.copyWith(
             color: colors.labelSecondary,
           ),
@@ -125,6 +128,7 @@ class _FileBody extends StatelessWidget {
         Text(
           '+${file.added}  −${file.removed}  '
           '修改 ${file.edits} 次  行号未知',
+          textAlign: TextAlign.center,
           style: DsTypography.small.copyWith(color: colors.labelTertiary),
         ),
         const SizedBox(height: 12),
@@ -191,7 +195,7 @@ class _Header extends StatelessWidget {
   }
 }
 
-class _FileTabs extends StatelessWidget {
+class _FileTabs extends StatefulWidget {
   const _FileTabs({
     required this.files,
     required this.index,
@@ -205,10 +209,50 @@ class _FileTabs extends StatelessWidget {
   final ValueChanged<int> onSelect;
 
   @override
+  State<_FileTabs> createState() => _FileTabsState();
+}
+
+class _FileTabsState extends State<_FileTabs> {
+  final ScrollController _ctrl = ScrollController();
+
+  @override
+  void didUpdateWidget(covariant _FileTabs old) {
+    super.didUpdateWidget(old);
+    // 左右滑页时把选中的那枚 chip 带进可视区，否则标题条停在旧位置，
+    // 看起来像是「标题没跟着变」。
+    if (old.index != widget.index) _revealSelected();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _revealSelected() {
+    if (!_ctrl.hasClients) return;
+    // chip 宽度不定（文件名长短不同），按平均宽估一个位置再夹到可滚范围内。
+    const double chipStep = 132;
+    final target = (widget.index * chipStep - 60).clamp(
+      0.0,
+      _ctrl.position.maxScrollExtent,
+    );
+    _ctrl.animateTo(
+      target,
+      duration: DsMotion.scrollSettle,
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final files = widget.files;
+    final index = widget.index;
+    final colors = widget.colors;
     return SizedBox(
       height: 44,
       child: ListView.separated(
+        controller: _ctrl,
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 16),
         itemCount: files.length,
@@ -218,10 +262,13 @@ class _FileTabs extends StatelessWidget {
           final file = files[i];
           return Center(
             child: InkWell(
-              onTap: () => onSelect(i),
+              onTap: () => widget.onSelect(i),
               borderRadius: BorderRadius.circular(18),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
                 decoration: BoxDecoration(
                   color: selected ? colors.brand.withValues(alpha: 0.12) : null,
                   borderRadius: BorderRadius.circular(18),
@@ -293,7 +340,8 @@ class _HunkBlock extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (final line in hunk.lines) _DiffLineRow(line: line, colors: colors),
+                for (final line in hunk.lines)
+                  _DiffLineRow(line: line, colors: colors),
               ],
             ),
           ),
@@ -314,7 +362,11 @@ class _DiffLineRow extends StatelessWidget {
     final (prefix, fg, bg) = switch (line.type) {
       CodeDiffLineType.add => ('+ ', colors.diffAdd, colors.diffAddBg),
       CodeDiffLineType.del => ('- ', colors.diffRemove, colors.diffRemoveBg),
-      CodeDiffLineType.ctx => ('  ', colors.mdCodeBlockText, colors.mdCodeBlockBg),
+      CodeDiffLineType.ctx => (
+        '  ',
+        colors.mdCodeBlockText,
+        colors.mdCodeBlockBg,
+      ),
     };
     return Container(
       color: bg,

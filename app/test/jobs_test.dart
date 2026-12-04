@@ -16,7 +16,12 @@ import 'package:material_ui/material_ui.dart';
 
 class _FakeJobsGateway extends GatewayClient {
   _FakeJobsGateway({this.jobs = const []})
-    : super(baseUrl: 'http://127.0.0.1:1');
+    : super(baseUrl: 'http://127.0.0.1:1') {
+    // 面板按能力位 + 帧双检放行详情：老桥不声明就点不进详情页
+    // （`CapabilityGate.enabled`，见 bridge/capability_gate.dart）。
+    capabilities = const ['job-list-v1', 'job-output-v1', 'job-kill-v1'];
+    supportedFrames = const ['job-list', 'job-output', 'job-kill'];
+  }
 
   final List<Map<String, dynamic>> jobs;
   final List<(String, Map<String, dynamic>)> requests = [];

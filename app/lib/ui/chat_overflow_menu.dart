@@ -5,6 +5,8 @@ library;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../bridge/capabilities.dart';
+import '../bridge/capability_gate.dart';
 import '../bridge/platform.dart';
 import '../design/tokens.dart';
 import 'ai_origin_mark.dart';
@@ -52,7 +54,9 @@ class ChatOverflowMenu extends StatelessWidget {
       },
       itemBuilder: (context) => <PopupMenuEntry<String>>[
         _menuItem('panels', Icons.dashboard_customize_outlined, '会话面板'),
-        _menuItem('model', Icons.tune, '调整模型'),
+        // 老桥没有模型目录时「调整模型」不出现：点开也只会弹加载失败。
+        if (CapabilityGate.enabled(state.gateway, DsCapabilities.modelCatalog))
+          _menuItem('model', Icons.tune, '调整模型'),
         if (state.sessionId != null && state.messages.isNotEmpty) ...[
           const PopupMenuDivider(),
           _menuItem('export', Icons.copy_all_outlined, '复制对话（Markdown）'),
