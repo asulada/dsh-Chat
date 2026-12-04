@@ -24,6 +24,11 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# 锁定 pub 的 hosted 源，理由见 release.yml 同名注释：pubspec.lock 里的 url 都是
+# pub.flutter-io.cn，不设这个变量 pub 会判定源不同、丢掉 lock 重解析到最新版。
+env:
+  PUB_HOSTED_URL: https://pub.flutter-io.cn
+
 jobs:
   # ── 文档契约：零依赖，几秒跑完，放在前面当快速失败闸门 ──────────────────
   docs:

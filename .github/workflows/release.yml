@@ -34,6 +34,13 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+# 锁定 pub 的 hosted 源。pubspec.lock 里每个包的 url 都是 https://pub.flutter-io.cn
+# （本机 tools/env.sh 指的就是这里）。CI 不设这个变量，pub 判定「源不同」→ 整份 lock
+# 作废、按 pub.dev 的最新版重解析：2026-12-04 iOS job 就是这么把
+# video_player_avfoundation 拉到 2.12.6，而它用的是 Swift 6.2 的 load(_:isolation:)。
+env:
+  PUB_HOSTED_URL: https://pub.flutter-io.cn
+
 jobs:
   android:
     name: Android APK (arm64)
@@ -146,7 +153,7 @@ jobs:
       # 并跑 pod install；GitHub runner 需要 CocoaPods（macos-15 镜像自带）。
       - name: 构建 iOS（未签名）
         run: |
-          echo "iOS 版本串：$IPA_BASE（$IPA_BUILD），tag 带的后缀不进 IPA Info.plist"
+          echo "iOS version string: $IPA_BASE ($IPA_BUILD); the tag suffix stays out of IPA Info.plist"
           flutter build ios --release --no-codesign \
             --build-name="$IPA_BASE" --build-number="$IPA_BUILD"
         working-directory: app

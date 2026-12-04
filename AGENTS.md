@@ -314,6 +314,16 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
 - `鸿蒙发版版本未同步` —— `scripts/harmony-release.sh` 把 `AppScope/app.json5` 的 `versionCode`/`versionName` 与 `pubspec` 的一致性当**硬闸门**（AGC 会拒收同版本号），版本 bump 后忘了同步会直接报「AppScope/app.json5 版本(…) 与 pubspec(…) 不一致，先同步」并中止 `.app` 打包。**发版阶段 A 之前先同步 `app/ohos/AppScope/app.json5`**（上一个版本也是在发版提交里同步的）；跑 `scripts/release.sh` 前必须 `source tools/env.sh`，否则走系统 `/usr/lib/android-sdk` 报 `LicenceNotAcceptedException: ndk;28.2.13676358`。
 
 - `analyze 报一堆未定义名字` —— 合并冲突「两边都留」很容易漏掉某个方法的闭合 `}`，之后整个文件的成员被解析进上一个方法体，下游表现却是**别处**报几十上百条 `Undefined name 'xxx'` + `Missing concrete implementation of 'State.build'`（实测 `app/lib/design/app_settings.dart` 少一个 `}` → `app/lib/ui/chat_list.dart` 一次报 123 条）。看到这种「成片未定义」，先 `flutter analyze <单个文件>` 拿到最上游那条 `Expected to find '}'`，别顺着下游名字去找定义。
+- `iOS CI 编不过 video_player_avfoundation` —— release.yml 的 ios job 报
+  `Extra argument 'isolation' in call`（AVFactory.swift:120）+
+  `Extraneous argument label 'isolation:'`（VideoPlayer.swift:565）。两层原因：
+  ① CI 没设 `PUB_HOSTED_URL`，而 `pubspec.lock` 里的 url 全是 `pub.flutter-io.cn`，
+  pub 判定「源不同」就把整份 lock 作废、按 pub.dev 最新版重解析 —— 于是 2026-12-03
+  刚发的 2.12.6 进了构建（本地 lock 还是 2.12.5）；② 2.12.6 把 `AVAsset` 的异步读取
+  换成 `load(_:isolation:)`，那是 iOS 26 SDK / Swift 6.2 才有的签名，而 `macos-15`
+  镜像自带 Xcode 16.x。修法：两个 workflow 顶层都设 `PUB_HOSTED_URL: https://pub.flutter-io.cn`
+  让 lock 生效，并在 `pubspec.yaml` 的 `dependency_overrides` 里钉 `video_player_avfoundation: 2.12.5`
+  兜底。哪天 iOS job 换到 `macos-26`（Xcode 26）再拆掉这条 override。
 - `PUB_CACHE 长路径` —— Windows 上 pub 的 git checkout 会落进 `C:\Users\<name>\AppData\Local\Pub\Cache\git\…\darwin\…\include\…`，超长被截断后 `pub get` 报 `Directory listing failed, path = '…' (OS Error: 系统找不到指定的路径。, errno = 3)` 并 `Failed to update packages`。解法：把缓存挪到短路径 —— `PUB_CACHE=D:/pc flutter pub get`（之后每条 flutter 命令都带上）。
 - `历史里的隐私文件` —— 含真名/资质的材料一旦进过库，`git rm` 只治 HEAD 不治历史，
   而 GitHub 从站的 `push --mirror` 会把老 ref 原样搬过去。清理口径：仓库外备份（文件 + `git bundle --all`）

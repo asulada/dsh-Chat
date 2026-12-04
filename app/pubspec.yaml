@@ -112,6 +112,13 @@ dependency_overrides:
       ref: oh-3.47.7-dev
   gpt_markdown:
     path: vendor/gpt_markdown
+  # video_player_avfoundation 2.12.6（2026-12-03 发）把 AVAsset 的异步读取换成
+  # `load(_:isolation:)` 与 `#isolation`，那是 iOS 26 SDK / Swift 6.2 才有的签名；
+  # GitHub 的 macos-15 runner 自带 Xcode 16.x，编出来就是
+  # `Extraneous argument label 'isolation:' in call`（AVFactory.swift:120、
+  # VideoPlayer.swift:565）。钉在 2.12.5：它还是 ObjC→Swift 迁移阶段的代码，
+  # 不碰这套 API。哪天 runner 换成 Xcode 26（macos-26 镜像）再去掉这条。
+  video_player_avfoundation: 2.12.5
 
 dev_dependencies:
   flutter_test:
