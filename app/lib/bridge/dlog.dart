@@ -2,6 +2,7 @@
 /// app 私有文件（debug 包可用 `adb shell run-as com.dsh.dshchat cat` 读取）。
 library;
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -73,11 +74,65 @@ class DshLog {
       last == msg && lastAt != null && now.difference(lastAt) < dedupeWindow;
 
   /// 纯函数：内容超过 [limit] 时返回「该保留的起点偏移」（对齐到下一行首），否则 0。
-  static int trimOffset(String content, int limit) {
-    if (limit <= 0 || content.length <= limit) return 0;
-    final cut = content.length - limit;
-    final nl = content.indexOf('\n', cut);
-    return nl < 0 ? content.length : nl + 1;
+  ///
+  /// 2026-12-04：按**字节**算，不按字符。原先拿 `content.length`（UTF-16 码元）
+  /// 跟 2 MiB 比，中文日志 3 字节/字，文件涨到 2.5 MiB 时才 ~85 万字，
+  /// 永远够不到「2 MiB 字」的门槛 → 既不裁剪，还每写一行就把整份读出来重写。
+  static int trimByteOffset(List<int> bytes, int limit) {
+    if (limit <= 0 || bytes.length <= limit) return 0;
+    final cut = bytes.length - limit;
+    for (var i = cut; i < bytes.length; i++) {
+      if (bytes[i] == 0x0A) return i + 1;
+    }
+    return bytes.length;
+  }
+
+  /// 整份日志的字节数（设置页显示占了多少、以及「复制不全」时用户能自己看）。
+  static int byteCount() {
+    try {
+      final file = _file;
+      if (file == null || !file.existsSync()) return 0;
+      return file.lengthSync();
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// `1.2 MB` 这种短标签，给设置页提示用。
+  static String sizeLabel() {
+    final bytes = byteCount();
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).round()} KB';
+    return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
+  }
+
+  /// 整份日志的字节（分享文件用；失败返回空）。
+  static List<int> bytes() {
+    try {
+      final file = _file;
+      if (file == null || !file.existsSync()) return const [];
+      return file.readAsBytesSync();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// 剪贴板能装下的量：Android 的 `ClipData` 走 binder，整段文本超过 ~1 MB
+  /// 会被系统截断或直接失败（真机 2026-12-04 反馈「读取诊断日志不全」就是这个）。
+  /// 留 200 KB 给「够看的最近一段」，全文改走系统分享（[DshPlatform.shareFile]）。
+  static const int copyMaxBytes = 200 * 1024;
+
+  /// 日志尾部 [maxBytes] 字节（对齐到行首），给剪贴板复制用；无文件返回空串。
+  static String tailText({int maxBytes = copyMaxBytes}) {
+    try {
+      final file = _file;
+      if (file == null || !file.existsSync()) return '';
+      final all = file.readAsBytesSync();
+      final start = trimByteOffset(all, maxBytes);
+      return utf8.decode(all.sublist(start), allowMalformed: true);
+    } catch (_) {
+      return '';
+    }
   }
 
   static String _stamp(DateTime now) =>
@@ -103,19 +158,10 @@ class DshLog {
       }
       buffer.write('${_stamp(now)} $msg\n');
       if (file.existsSync() && file.lengthSync() > trimAtBytes) {
-        final kept = file.readAsStringSync();
-        file.writeAsStringSync(kept.substring(trimOffset(kept, maxBytes)));
+        final all = file.readAsBytesSync();
+        file.writeAsBytesSync(all.sublist(trimByteOffset(all, maxBytes)));
       }
       file.writeAsStringSync(buffer.toString(), mode: FileMode.append);
     } catch (_) {}
-  }
-
-  /// 设置页「读日志」：返回文件全部文本；无文件/读失败返回空串（不抛）。
-  static String read() {
-    try {
-      return _file?.readAsStringSync() ?? '';
-    } catch (_) {
-      return '';
-    }
   }
 }

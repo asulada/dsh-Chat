@@ -259,4 +259,22 @@ void main() {
     expect(find.textContaining('版本 1.0.13'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('诊断分区：复制只给最近一段，整份走文件分享', (tester) async {
+    // 2026-12-04 真机反馈「读取诊断日志不全」：整份 2 MB 级文本走 Android 剪贴板
+    // 会被系统截断，所以复制降级成「最近 200 KB」，全文改走系统分享。
+    await pump(tester);
+    final copyRow = find.text('读取诊断日志');
+    await tester.ensureVisible(copyRow);
+    expect(find.text('分享日志文件'), findsOneWidget);
+    expect(find.textContaining('最近 200 KB'), findsOneWidget);
+    // 测试环境没有日志文件：点下去要明说「暂无」，不能静默成功。
+    await tester.tap(copyRow);
+    await tester.pump();
+    expect(find.text('暂无诊断日志'), findsOneWidget);
+    await tester.tap(find.text('分享日志文件'));
+    await tester.pump();
+    expect(find.text('暂无诊断日志'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
 }

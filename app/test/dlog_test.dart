@@ -4,6 +4,8 @@
 /// 真机上把真正的现场挤出视野，`run-as cat` 整份还会卡住。
 library;
 
+import 'dart:convert';
+
 import 'package:dshchat/bridge/dlog.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -24,13 +26,33 @@ void main() {
         isFalse);
   });
 
-  test('超限裁剪对齐到行首、保留的不超过上限', () {
+  test('超限裁剪对齐到行首、保留的不超过上限（按字节算）', () {
     final content = List.generate(500, (i) => 'line $i ${'x' * 20}').join('\n');
-    expect(DshLog.trimOffset(content, content.length), 0, reason: '没超不动');
-    final offset = DshLog.trimOffset(content, 1000);
+    final bytes = utf8.encode(content);
+    expect(DshLog.trimByteOffset(bytes, bytes.length), 0, reason: '没超不动');
+    final offset = DshLog.trimByteOffset(bytes, 1000);
     expect(offset, greaterThan(0));
-    expect(content.substring(offset).length, lessThanOrEqualTo(1000));
-    expect(content[offset - 1], '\n', reason: '必须从整行开头保留，别留半行');
-    expect(DshLog.trimOffset('abc', 0), 0, reason: 'limit<=0 视为不裁剪');
+    expect(bytes.length - offset, lessThanOrEqualTo(1000));
+    expect(bytes[offset - 1], 0x0A, reason: '必须从整行开头保留，别留半行');
+    expect(DshLog.trimByteOffset(utf8.encode('abc'), 0), 0,
+        reason: 'limit<=0 视为不裁剪');
+  });
+
+  test('中文日志按字节裁：2 万汉字（60 KB）不会被当成「没超」', () {
+    // 2026-12-04：原先按 UTF-16 码元跟 2 MiB 比，中文永远够不到门槛 →
+    // 既不裁剪，还每写一行把整份读出来重写。
+    final line = '${'中' * 40}\n';
+    final bytes = utf8.encode(line * 500); // ~60 KB
+    expect(bytes.length, greaterThan(60000));
+    final offset = DshLog.trimByteOffset(bytes, 20000);
+    expect(offset, greaterThan(0), reason: '超了 20 KB 就必须裁');
+    expect(bytes.length - offset, lessThanOrEqualTo(20000));
+    expect(bytes[offset - 1], 0x0A, reason: '裁口对齐到行首，别切半个汉字');
+    expect(utf8.decode(bytes.sublist(offset)).startsWith('中'), isTrue);
+  });
+
+  test('剪贴板留量够看：copyMaxBytes 在系统上限之内', () {
+    expect(DshLog.copyMaxBytes, lessThanOrEqualTo(512 * 1024));
+    expect(DshLog.copyMaxBytes, greaterThanOrEqualTo(64 * 1024));
   });
 }

@@ -322,15 +322,24 @@ class _DiagnosticsSection extends StatelessWidget {
           colors: c,
           icon: Icons.description_outlined,
           title: '读取诊断日志',
-          subtitle: '复制全文到剪贴板',
+          subtitle: '复制最近 200 KB 到剪贴板（当前 ${DshLog.sizeLabel()}）',
           onTap: () => _copyLog(context),
+        ),
+        _ActionRow(
+          colors: c,
+          icon: Icons.ios_share,
+          title: '分享日志文件',
+          subtitle: '整份 ${DshLog.sizeLabel()}，走系统分享（剪贴板装不下整份）',
+          onTap: () => _shareLog(context),
         ),
       ],
     );
   }
 
+  /// 剪贴板只能放一段：Android 的 ClipData 走 binder，整份 2 MB 级别会被
+  /// 系统截断（2026-12-04 真机反馈「读取诊断日志不全」）。这里只复制尾部。
   Future<void> _copyLog(BuildContext context) async {
-    final text = DshLog.read();
+    final text = DshLog.tailText();
     final messenger = ScaffoldMessenger.of(context);
     if (text.isEmpty) {
       messenger.showSnackBar(
@@ -343,9 +352,51 @@ class _DiagnosticsSection extends StatelessWidget {
     await Clipboard.setData(ClipboardData(text: text));
     messenger.showSnackBar(
       SnackBar(
-        content: Text('诊断日志已复制', style: DsTypography.small),
+        content: Text(
+          '已复制最近的一段（整份 ${DshLog.sizeLabel()}），要全文请用「分享日志文件」',
+          style: DsTypography.small,
+        ),
       ),
     );
+  }
+
+  /// 整份日志写进系统分享面板：接收方拿到的是文件本体，不受剪贴板容量限制。
+  /// 平台没有文件分享通道（鸿蒙目前回 false）时回退到复制尾部。
+  Future<void> _shareLog(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final bytes = DshLog.bytes();
+    if (bytes.isEmpty) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('暂无诊断日志', style: DsTypography.small),
+        ),
+      );
+      return;
+    }
+    final ok = await DshPlatform.shareFile(
+      name: _logShareName(),
+      bytes: bytes,
+      mime: 'text/plain',
+    );
+    if (ok) return;
+    final tail = DshLog.tailText();
+    if (tail.isNotEmpty) await Clipboard.setData(ClipboardData(text: tail));
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          tail.isEmpty ? '分享不可用' : '这台设备没有文件分享通道，已改为复制最近的一段',
+          style: DsTypography.small,
+        ),
+      ),
+    );
+  }
+
+  /// `dsh-20261204-1705.log`：文件名带分钟，分享出去多份也分得清。
+  String _logShareName() {
+    final n = DateTime.now();
+    String two(int v) => v.toString().padLeft(2, '0');
+    return 'dsh-${n.year}${two(n.month)}${two(n.day)}'
+        '-${two(n.hour)}${two(n.minute)}.log';
   }
 }
 
