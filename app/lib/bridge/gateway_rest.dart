@@ -191,6 +191,7 @@ Future<ResolvedFile> gatewayResolvePath(
       rootId: (j['rootId'] ?? '') as String,
       path: (j['path'] ?? '') as String,
       size: j['size'] as int?,
+      modifiedAt: j['modifiedAt'] as int?,
       contentType: j['contentType'] as String?,
     );
   } on TimeoutException {
@@ -206,6 +207,7 @@ class ResolvedFile {
     required this.rootId,
     required this.path,
     this.size,
+    this.modifiedAt,
     this.contentType,
   });
 
@@ -214,6 +216,12 @@ class ResolvedFile {
   /// 授权根内相对路径（WirePath）——传回 content 端点用。
   final String path;
   final int? size;
+
+  /// 桥 stat 出来的修改时间（epoch 毫秒，可空：老桥或拿不到 stat 的平台）。
+  ///
+  /// 它只用来判断「同一个路径下的文件内容换了没有」（2026-12-04 反馈：
+  /// 模型把一张图原地重画，界面还挂着旧图）。**不是用来显示时间的**。
+  final int? modifiedAt;
   final String? contentType;
 }
 

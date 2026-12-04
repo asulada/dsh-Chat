@@ -26,9 +26,57 @@ import '../design/tokens.dart';
 import 'image_viewer.dart';
 import 'media_player.dart';
 
-/// 进程内字节缓存（键 = 服务器绝对路径）。媒体是不可变文件，命中即复用；
-/// 同一张图在历史里出现多次只下一次。
-final Map<String, Uint8List> _mediaCache = {};
+/// 进程内字节缓存（键 = 服务器绝对路径）。
+///
+/// **不能假设「同一路径下的内容不变」**：模型完全可以把一张图原地重画
+/// （2026-12-04 反馈：上一个回复的图被改成新图，界面还显示旧的那张）。
+/// 所以条目除了字节，还带着桥 stat 出来的 `size` / `modifiedAt`；取字节时
+/// 先 `roots/resolve`（这一步本来就要走），元信息变了就重下。
+/// 桥两样都没给时才退回老的「命中即复用」。
+final Map<String, _MediaEntry> _mediaCache = {};
+
+/// 缓存条目：字节 + 取回时桥报的元信息。
+class _MediaEntry {
+  _MediaEntry({
+    required this.bytes,
+    required this.size,
+    required this.modifiedAt,
+  });
+
+  final Uint8List bytes;
+  final int? size;
+  final int? modifiedAt;
+
+  bool isSameContent({required int? size, required int? modifiedAt}) =>
+      mediaContentUnchanged(
+        cachedSize: this.size,
+        cachedModifiedAt: this.modifiedAt,
+        size: size,
+        modifiedAt: modifiedAt,
+      );
+}
+
+/// 缓存条目与刚 resolve 出来的元信息是否还是同一份内容。
+///
+/// 优先级：`modifiedAt` 两边都有就比它（同 mtime 再核 size）；只有 size 就比
+/// size；两边都比不了（老桥）返回 true —— 宁可少下一次，也别每帧重扫磁盘。
+bool mediaContentUnchanged({
+  required int? cachedSize,
+  required int? cachedModifiedAt,
+  required int? size,
+  required int? modifiedAt,
+}) {
+  if (cachedModifiedAt != null && modifiedAt != null) {
+    if (cachedModifiedAt != modifiedAt) return false;
+    if (cachedSize != null && size != null) return cachedSize == size;
+    return true;
+  }
+  if (cachedSize != null && size != null) return cachedSize == size;
+  return true;
+}
+
+/// 清空字节缓存（测试用；运行时不需要）。
+void clearMediaCache() => _mediaCache.clear();
 
 /// 单张图片/文件的最大下载量：超过就不下（手机上转圈到 OOM 比不显示更糟）。
 /// 桥的 `file-download` 上限是 512 MiB，那是给「存到手机」用的，不是给气泡渲染用的。
@@ -38,12 +86,17 @@ const int maxMediaFetchBytes = 24 * 1024 * 1024;
 typedef MediaBytesFetcher = Future<Uint8List> Function(ContentMediaRef ref);
 
 /// 默认下载器：resolve → content，两步都带 Bearer token。
+///
+/// resolve 每次都走（顺带拿到 size/mtime 判新鲜度），字节按需重下。
 MediaBytesFetcher gatewayMediaFetcher(GatewayClient gateway) {
   return (ContentMediaRef ref) async {
-    final cached = _mediaCache[ref.path];
-    if (cached != null) return cached;
     // 1) 绝对路径 → 授权根内的相对路径（根外 = FILE_404，不再往下走）。
     final resolved = await gatewayResolvePath(gateway, ref.path);
+    final cached = _mediaCache[ref.path];
+    if (cached != null &&
+        cached.isSameContent(size: resolved.size, modifiedAt: resolved.modifiedAt)) {
+      return cached.bytes;
+    }
     final size = resolved.size;
     if (size != null && size > maxMediaFetchBytes) {
       throw RequestException(
@@ -59,7 +112,11 @@ MediaBytesFetcher gatewayMediaFetcher(GatewayClient gateway) {
     );
     if (bytes.isEmpty) throw RequestException('EMPTY', '文件为空');
     final data = Uint8List.fromList(bytes);
-    _mediaCache[ref.path] = data;
+    _mediaCache[ref.path] = _MediaEntry(
+      bytes: data,
+      size: resolved.size,
+      modifiedAt: resolved.modifiedAt,
+    );
     return data;
   };
 }
@@ -147,15 +204,26 @@ class _MediaImageState extends State<_MediaImage> {
     _load();
   }
 
+  @override
+  void didUpdateWidget(covariant _MediaImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 换了文件，或者第一次拿到下载器：重新走一遍（不要拿旧字节顶着）。
+    if (oldWidget.block.path != widget.block.path ||
+        oldWidget.fetcher != widget.fetcher) {
+      _bytes = null;
+      _error = null;
+      _load();
+    }
+  }
+
+  /// 内容可能被原地改写（同路径换图），所以每条路径都要向桥核对一次
+  /// 元信息：**不能**在这里只看本地缓存就返回（2026-12-04 反馈）。
   Future<void> _load() async {
     final fetcher = widget.fetcher;
-    final cached = _mediaCache[widget.block.path];
-    if (cached != null) {
-      _bytes = cached;
-      return;
-    }
     if (fetcher == null) {
-      // ChatPage 还没注入下载器（首帧）。不报错：下一次重建会再试。
+      // ChatPage 还没注入下载器（首帧）：缓存里有就先顶一下，不报错，
+      // 下一次重建会带着 fetcher 再核一遍。
+      _bytes = _mediaCache[widget.block.path]?.bytes;
       return;
     }
     setState(() {
