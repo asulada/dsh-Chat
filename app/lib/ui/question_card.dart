@@ -375,26 +375,27 @@ class _QuestionCardState extends State<_QuestionCard> {
         if (q.options.isEmpty)
           _customField(q)
         else ...[
-          Wrap(
-            spacing: DsSpacing.chipIconGap,
-            runSpacing: DsSpacing.chipIconGap,
-            children: [
-              for (final opt in q.options)
-                FilterChip(
-                  label: Text(opt.label),
-                  selected: picked.contains(opt.label),
-                  onSelected: (on) => setState(() {
-                    if (on) {
-                      // 单选题新选一个时清掉旧的（bridge 每题独立 multiSelect）。
-                      if (!q.multiSelect) picked.clear();
-                      picked.add(opt.label);
-                    } else {
-                      picked.remove(opt.label);
-                    }
-                  }),
-                ),
-            ],
-          ),
+          // 一行一个选项、整行可点（2026-12-04 真机：FilterChip 的标签是单行、
+          // 长标签被裁在字形中间，用户只看到半句）。整行铺满宽度后文字自动折行，
+          // 选中态换底色 + 右侧对勾，宽度不吃字。
+          for (final opt in q.options)
+            Padding(
+              padding: const EdgeInsets.only(bottom: DsSpacing.chipIconGap),
+              child: _OptionRow(
+                colors: c,
+                option: opt,
+                selected: picked.contains(opt.label),
+                onTap: () => setState(() {
+                  if (picked.contains(opt.label)) {
+                    picked.remove(opt.label);
+                  } else {
+                    // 单选题新选一个时清掉旧的（bridge 每题独立 multiSelect）。
+                    if (!q.multiSelect) picked.clear();
+                    picked.add(opt.label);
+                  }
+                }),
+              ),
+            ),
           const SizedBox(height: DsSpacing.chipIconGap),
           _customField(q),
         ],
@@ -413,6 +414,83 @@ class _QuestionCardState extends State<_QuestionCard> {
         border: OutlineInputBorder(),
       ),
       onChanged: (_) => setState(() {}),
+    );
+  }
+}
+
+/// 提问卡的一个选项：整行圆角描边按钮，标签按可用宽度折行。
+///
+/// 不用 [FilterChip] 的原因写在 `_oneQuestion` 的注释里：chip 标签单行、
+/// 放不下就裁字，而提问的选项常常是一整句话（官方 AskQuestion 的 label
+/// 本来就是句子）。这里不设 maxLines，宁可把行撑高也不藏字。
+class _OptionRow extends StatelessWidget {
+  const _OptionRow({
+    required this.colors,
+    required this.option,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final DsColors colors;
+  final UserQuestionOption option;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = colors;
+    final radius = BorderRadius.circular(DsSpacing.settingsChipRadius);
+    final desc = option.description;
+    return Material(
+      // 选中态只换底色，不换字重：文字长度不变，行高也不会跳。
+      color: selected ? c.chipSelectedBg : c.bgLayer1,
+      borderRadius: radius,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: radius,
+            border: Border.all(color: selected ? c.brand : c.borderL1),
+          ),
+          padding: const EdgeInsets.symmetric(
+            horizontal: DsSpacing.settingsChipPadH,
+            vertical: DsSpacing.settingsChipPadV,
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      option.label,
+                      style: DsTypography.small.copyWith(
+                        color: selected ? c.chipSelectedFg : c.labelPrimary,
+                      ),
+                    ),
+                    if (desc != null && desc.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          desc,
+                          style: DsTypography.caption.copyWith(
+                            color: c.labelTertiary,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (selected) ...[
+                const SizedBox(width: DsSpacing.chipIconGap),
+                Icon(Icons.check, size: 16, color: c.chipSelectedFg),
+              ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

@@ -3,6 +3,7 @@ import 'package:dshchat/bridge/gateway.dart';
 import 'package:dshchat/design/tokens.dart';
 import 'package:dshchat/ui/hitl_state.dart';
 import 'package:dshchat/ui/question_card.dart';
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -233,6 +234,58 @@ void main() {
       await tester.tap(find.text('提交'));
       await tester.pump();
       expect(captured?.single.selected, ['方案 B']);
+    });
+
+    testWidgets('长选项整句折行显示，不被裁字（2026-12-04 真机）', (tester) async {
+      // 真机那三条选项都是整句话，FilterChip 的标签单行 → 右边缘被裁在字形中间。
+      const longLabel = '把这份 bunny 工作流转成 API 格式，灌入角色并生成首帧预览';
+      final hitl = HitlState()
+        ..onQuestionRequested(
+          PendingQuestion(
+            callId: 'call-long',
+            sessionId: 's1',
+            questions: const [
+              UserQuestion(
+                id: 'q1',
+                question: '接下来往哪个方向走？',
+                options: [UserQuestionOption(label: longLabel)],
+              ),
+            ],
+          ),
+        );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              // 窄屏（vivo V2080A 逻辑宽 360 一档）才是裁字的现场。
+              child: SizedBox(
+                width: 360,
+                height: 800,
+                child: HitlPanel(
+                  state: hitl,
+                  sessionId: 's1',
+                  colors: DsColors(false),
+                  onAnswer: (_, _) {},
+                  onDecide: (_, _) {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final para = tester.renderObject<RenderParagraph>(find.text(longLabel));
+      expect(para.didExceedMaxLines, isFalse, reason: '长标签不许被截断');
+      expect(
+        tester.getSize(find.text(longLabel)).height,
+        greaterThanOrEqualTo(48.0),
+        reason: 'DsTypography.small 每行 24，两行即 48 —— 360 宽放不下一整句，应当折行',
+      );
+
+      // 整行可点：点文字即选中，右侧出现对勾。
+      await tester.tap(find.text(longLabel));
+      await tester.pump();
+      expect(find.byIcon(Icons.check), findsOneWidget);
     });
   });
 }
