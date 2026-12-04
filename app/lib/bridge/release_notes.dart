@@ -1,11 +1,12 @@
-/// 本次更新的变更清单（从 Gitee / GitHub 的提交记录里取）。
+/// 本次更新的变更清单（从 GitHub 的提交记录里取）。
 ///
-/// 事实来源：
-/// - 上一版 tag：Gitee `GET /api/v5/repos/{repo}/releases`（分页按版本升序），
-///   取「小于本次 tag 的最大版本」作为对比基线。
-/// - 提交清单：Gitee `GET /api/v5/repos/{repo}/compare/{base}...{head}`；
-///   GitHub `GET /repos/{repo}/compare/{base}...{head}`（Gitee 不可达时兜底）。
-///   两边形状一致：`commits[].commit.message`（首行是标题）。
+/// 事实来源（本仓 `asulada/dsh-Chat` 的 GitHub 发布线；上游 `westanke/dsh-Chat`
+/// 主要发在 Gitee，与客户端不是同一发布方，这里不问）：
+/// - 上一版 tag：`GET /repos/{repo}/releases`（按创建时间倒序分页），
+///   取「版本小于本次 tag 的最大者」作为对比基线，版本按 [compareVersions] 比
+///   （含 `-asulada.N` 预发布段，所以 fork tag 也能找到基线）。
+/// - 提交清单：`GET /repos/{repo}/compare/{base}...{head}` →
+///   `commits[].commit.message`（首行是标题）。
 ///
 /// 拿不到就返回空列表：更新提示照常显示，只是没有变更明细，不算失败。
 library;
@@ -14,7 +15,17 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-const String _giteeRepo = 'westanke/dsh-Chat';
+import 'release_check.dart';
+
+/// 本仓的 GitHub 坐标。
+const String _repo = 'asulada/dsh-Chat';
+const String _api = 'https://api.github.com/repos/$_repo';
+
+/// GitHub 强制要求 UA；Dart 默认那个 `Dart/x (dart:io)` 不保证被放行。
+const Map<String, String> _ghHeaders = {
+  'Accept': 'application/vnd.github+json',
+  'User-Agent': 'dshchat-release-notes',
+};
 
 /// 取本次更新的变更条目（提交标题，去重，最多 [limit] 条）。
 ///
@@ -48,18 +59,15 @@ Future<List<String>> fetchReleaseChanges(
 }
 
 /// 上一版 tag（版本号小于 [latestTag] 的最大者）；没有则 null。
+///
+/// 列表按创建时间倒序，所以不能取首项，要扫完全部分页再按版本比。
 Future<String?> _previousTag(http.Client client, String latestTag) async {
-  final target = _parts(latestTag);
-  if (target == null) return null;
   String? best;
-  List<int>? bestParts;
   for (var page = 1; page <= 3; page++) {
     final resp = await client
         .get(
-          Uri.parse(
-            'https://gitee.com/api/v5/repos/$_giteeRepo/releases?page=$page&per_page=50',
-          ),
-          headers: const {'Accept': 'application/json'},
+          Uri.parse('$_api/releases?per_page=50&page=$page'),
+          headers: _ghHeaders,
         )
         .timeout(const Duration(seconds: 8));
     if (resp.statusCode != 200) break;
@@ -68,13 +76,9 @@ Future<String?> _previousTag(http.Client client, String latestTag) async {
     for (final r in body) {
       if (r is! Map) continue;
       final tag = (r['tag_name'] ?? '').toString();
-      final p = _parts(tag);
-      if (p == null) continue;
-      if (!_less(p, target)) continue;
-      if (bestParts == null || _less(bestParts, p)) {
-        bestParts = p;
-        best = tag;
-      }
+      if (tag.isEmpty) continue;
+      if (compareVersions(tag, latestTag) >= 0) continue;
+      if (best == null || compareVersions(tag, best) > 0) best = tag;
     }
     if (body.length < 50) break;
   }
@@ -87,26 +91,10 @@ Future<List<String>> _compareMessages(
   String base,
   String head,
 ) async {
-  try {
-    final resp = await client
-        .get(
-          Uri.parse(
-            'https://gitee.com/api/v5/repos/$_giteeRepo/compare/$base...$head',
-          ),
-          headers: const {'Accept': 'application/json'},
-        )
-        .timeout(const Duration(seconds: 10));
-    if (resp.statusCode == 200) {
-      final msgs = _messagesOf(jsonDecode(utf8.decode(resp.bodyBytes)));
-      if (msgs.isNotEmpty) return msgs;
-    }
-  } on Exception {
-    // 落到 GitHub。
-  }
   final resp = await client
       .get(
-        Uri.parse('https://api.github.com/repos/$_giteeRepo/compare/$base...$head'),
-        headers: const {'Accept': 'application/vnd.github+json'},
+        Uri.parse('$_api/compare/$base...$head'),
+        headers: _ghHeaders,
       )
       .timeout(const Duration(seconds: 10));
   if (resp.statusCode != 200) return const [];
@@ -128,27 +116,4 @@ List<String> _messagesOf(Object? body) {
     if (first.isNotEmpty) out.add(first);
   }
   return out;
-}
-
-/// `v1.0.42` → [1,0,42]；非法返回 null。
-List<int>? _parts(String tag) {
-  final t = tag.startsWith('v') ? tag.substring(1) : tag;
-  final parts = t.split('.');
-  if (parts.length < 2) return null;
-  final out = <int>[];
-  for (final p in parts) {
-    final n = int.tryParse(p);
-    if (n == null) return null;
-    out.add(n);
-  }
-  return out;
-}
-
-/// a 是否比 b 小（按段比较）。
-bool _less(List<int> a, List<int> b) {
-  final n = a.length < b.length ? a.length : b.length;
-  for (var i = 0; i < n; i++) {
-    if (a[i] != b[i]) return a[i] < b[i];
-  }
-  return a.length < b.length;
 }

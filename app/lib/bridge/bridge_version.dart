@@ -3,8 +3,9 @@
 /// 事实来源（bridge 仓）：
 /// - 运行版本：`GET /api/v1/healthz` → `{ ok, version, pluginVersion }`
 ///   （src/host/router.ts:239，PLUGIN_VERSION 见 src/shared/version.ts）。
-/// - 已发布版本：Gitee/GitHub 的 latest release 的 `tag_name`（形如 `v2.19.0`）。
-///   Gitee 为主站（国内直连），失败回退 GitHub。
+/// - 已发布版本：`asulada/dsh-remote-bridge` 的 GitHub latest release 的 `tag_name`
+///   （形如 `v2.20.0-asulada.2`）。只问 GitHub：本仓配套的桥发布线在 GitHub，
+///   `westanke/dsh-remote-bridge`（Gitee 主站）是上游线，与客户端不是同一发布方。
 ///
 /// 这里只取版本号做对比，不下载、不升级——桥跑在主机侧，客户端没法替它升级，
 /// 所以提醒文案只说明「主机上的桥可以更新」。
@@ -16,10 +17,10 @@ import 'package:http/http.dart' as http;
 
 import 'release_check.dart';
 
-const String _giteeLatest =
-    'https://gitee.com/api/v5/repos/westanke/dsh-remote-bridge/releases/latest';
+/// 桥的发布方（fork 的桥仓）。上游是 `westanke/dsh-remote-bridge`。
+const String _repo = 'asulada/dsh-remote-bridge';
 const String _githubLatest =
-    'https://api.github.com/repos/westanke/dsh-remote-bridge/releases/latest';
+    'https://api.github.com/repos/$_repo/releases/latest';
 
 /// 读取当前连接的桥的运行版本（如 `2.19.0`）。
 ///
@@ -54,21 +55,14 @@ Future<String?> fetchLatestBridgeVersion({http.Client? client}) async {
   final own = client == null;
   final c = client ?? http.Client();
   try {
-    final gitee = await c
-        .get(Uri.parse(_giteeLatest), headers: const {'Accept': 'application/json'})
-        .timeout(const Duration(seconds: 8));
-    if (gitee.statusCode == 200) {
-      final v = _tagOf(jsonDecode(utf8.decode(gitee.bodyBytes)));
-      if (v != null) return v;
-    }
-  } on Exception {
-    // 落到 GitHub。
-  }
-  try {
     final gh = await c
         .get(
           Uri.parse(_githubLatest),
-          headers: const {'Accept': 'application/vnd.github+json'},
+          headers: const {
+            'Accept': 'application/vnd.github+json',
+            // GitHub 要求带 UA；Dart 默认那个 `Dart/x (dart:io)` 不保证被放行。
+            'User-Agent': 'dshchat-bridge-check',
+          },
         )
         .timeout(const Duration(seconds: 8));
     if (gh.statusCode != 200) return null;

@@ -111,8 +111,9 @@ flutter build hap --release --no-codesign  # 发版 HAP（AOT；需先补 produc
 
 ```sh
 bash scripts/ci/docs-check.sh   # STRUCTURE.md 契约机检（CI 第一道闸门）
-bash scripts/setup-remotes.sh   # 配三远端（幂等）
-bash scripts/push-all.sh        # 推 Gitee 主 + AtomGit 备（**须用户同意**，见 §10）
+# 推送（须用户同意，见 §10）：本仓只有 origin 一个目标
+git push origin main            # 分支
+git push origin <tag>           # tag 逐个推，不用 --tags
 ```
 
 - **工具链根目录（2026-11-25 起，AGENTS.md §7 用户要求「正式使用的非源码类工具统一放 tools/」）**：
@@ -199,37 +200,36 @@ flutter build hap --debug --no-codesign    # 产物 app/build/ohos/hap/entry-def
 - 未装机验证过的功能不许写「已完成」；真机截图是验收证据。
 - 推送/发布类远端动作未经用户明确同意不做（同源规矩）。
 
-## 10. Git 渠道与推送纪律（与 dsh-remote-bridge / dsh-companion 同制度）
+## 10. Git 渠道与推送纪律（纪律与姊妹仓同源，远端拓扑按本仓 fork 实况）
 
-**三远端拓扑**（2026-11-03 起，与姊妹仓完全一致）：
+**两远端拓扑**（2026-12-04 按 fork 实况改写）：
 
 | remote | 平台 | 地址 | 角色 |
 |---|---|---|---|
-| `gitee` | Gitee | `git@gitee.com:westanke/dsh-Chat.git` | **主站**，日常唯一推送目标 |
-| `atomgit` | AtomGit | `git@atomgit.com:westanke163/dsh-Chat.git` | **备站**，与主站同批推 |
-| `origin` | GitHub | `git@github.com:westanke/dsh-Chat.git` | **从站**，不手工推 |
+| `origin` | GitHub | `git@github.com:asulada/dsh-Chat.git` | **主站**，日常唯一推送目标；源码、Issue、Release、CI 都在这儿 |
+| `westanke` | GitHub | `https://github.com/westanke/dsh-Chat.git` | **上游**（只 fetch，不推），版本基线见 `docs/project/RELEASE.md` §0.1 |
 
-- GitHub 是**镜像从站**：由 `.github/workflows/mirror-sync.yml` 每 3 小时从 Gitee 单向同步，
-  **refs（`push --mirror`，含 tag）与 Release 对象/资产都同步** —— 后者由仓库脚本
-  `scripts/ci/sync-releases.py` 回填（幂等：Release 缺则建、资产缺则补，源码包交给 GitHub 自动生成）。
-  本机到 github.com:443 长期被阻断，所以默认不推 GitHub；确有需要手工补推用
-  `INCLUDE_GITHUB=1 bash scripts/push-all.sh`。
-- 本机也可手工跑同一脚本回填（`api.github.com` / `uploads.github.com` 本机可达）：
-  `GH_TOKEN=<~/.git-credentials 里的 github token> GITHUB_REPOSITORY=westanke/dsh-Chat \
-   python3 scripts/ci/sync-releases.py`（加 `DRY_RUN=1` 只打印）。
-- 三远端一律走 **SSH**（`~/.ssh/id_ed25519_{gitee,atomgit,github}`），本机没有
+- 本仓是 `asulada/dsh-Chat`，**没有 Gitee / AtomGit 远端**。下列工具属于**上游线**
+  （`westanke/*` → Gitee 主站 + AtomGit 备站），本仓不用：
+  `scripts/setup-remotes.sh`、`scripts/push-all.sh`、`scripts/ci/mirror-push.sh`、
+  `scripts/sync-gitee-release.sh`、`scripts/release.sh --publish`、
+  `.github/workflows/mirror-sync.yml`、`.gitcode/workflows/release-android.yml`。
+- 本仓的发布只走 GitHub：打 tag → `release.yml` 出 APK / 未签名 IPA 并建 Release；
+  应用内更新检查查的也是 `asulada/dsh-Chat`（`app/lib/bridge/release_check.dart` 的 `_repo`），
+  配套桥的版本检查查 `asulada/dsh-remote-bridge`（`app/lib/bridge/bridge_version.dart`）。
+- 两远端一律走 **SSH**（`~/.ssh/id_ed25519_github`），本机没有
   PAT（`~/.config/dsh-git/tokens.conf` 为空），不要改成 HTTPS —— 那会要求 token。
-- 首次配远端：`bash scripts/setup-remotes.sh`（幂等，可反复跑）。
+- 首次配远端：`git remote add origin git@github.com:asulada/dsh-Chat.git`、
+  `git remote add westanke https://github.com/westanke/dsh-Chat.git`
+  （**别跑 `scripts/setup-remotes.sh`**，它配的是上游那三个远端）。
 
 **推送纪律（铁律）**：
 
 - **禁止**：推送（push / release / tag / 上传产物）未经用户**明确同意**。
   本地 commit、构建、测试、清理、写文档可直接做。
-- 推送唯一入口是 `bash scripts/push-all.sh`，它会先推分支、再**逐个**推 tag
-  （不用 `git push --tags` —— 远端有任意同名旧 tag 会整条被拒）。
-- 分支与 tag 必须分开推，不许写成 if/else 互斥（历史上因此「只推了一半」）。
-- 历史分叉时脚本会提示，确认内容一致才可用 `FORCE=1`（--force-with-lease），
-  **绝不允许**裸 `--force`。
+- 推送目标只有 `origin`（`asulada/dsh-Chat`）：分支 `git push origin main`，
+  tag **逐个** `git push origin <tag>`（不用 `git push --tags` —— 远端有任意同名旧 tag 会整条被拒）。
+- 历史分叉时确认内容一致才可用 `--force-with-lease`，**绝不允许**裸 `--force`。
 
 **提交纪律**：
 
@@ -255,7 +255,9 @@ flutter build hap --debug --no-codesign    # 产物 app/build/ohos/hap/entry-def
 CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工具链，runner 上没有
 （发版口径见 `docs/project/RELEASE.md`）。
 
-**发版全流程（两段式，v1.0.17 实测定稿，照做不出错）**：
+**发版全流程（上游线历史口径，本仓不用）**：本仓（`asulada/dsh-Chat` fork）的版本线与发布方式
+只看 `docs/project/RELEASE.md` §0.1 / §1 —— 只走 GitHub，`release.yml` 在 tag 上出包并建 Release。
+下面这套两段式与其中的 Gitee / AtomGit 坐标是**上游线**（`westanke/*`）的记录，改上游拓扑时才参考：
 
 - 阶段 A（本机 APK）：版本 bump（pubspec versionName+versionCode，版本号构建期注入）
   → analyze/test/docs-check 全绿 → `SKIP_CHECK=1 bash scripts/release.sh`

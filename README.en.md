@@ -2,7 +2,7 @@
 
 <p align="center">
   <strong>The DSH chat client on your phone — one Flutter codebase for Android, iOS and HarmonyOS.</strong><br>
-  Connect to your own <a href="https://github.com/westanke/dsh-remote-bridge">dsh-remote-bridge</a>;
+  Connect to your own <a href="https://github.com/asulada/dsh-remote-bridge">dsh-remote-bridge</a>;
   chats, sessions and tool calls stay on your machine.
 </p>
 
@@ -11,20 +11,20 @@
 </p>
 
 <p align="center">
-  <a href="https://gitee.com/westanke/dsh-Chat/releases/tag/v1.0.47"><code>Download v1.0.47 · APK / HAP</code></a>
+  <a href="https://github.com/asulada/dsh-Chat/releases/tag/v1.0.46-asulada.3"><code>Download v1.0.46-asulada.3 · APK</code></a>
 </p>
 
 <p align="center">
   <a href="./README.md">中文</a> ·
-  <img alt="Version" src="https://img.shields.io/badge/version-1.0.47-087f8c">
+  <img alt="Version" src="https://img.shields.io/badge/version-1.0.46--asulada.3-087f8c">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-2da44e">
   <img alt="Platforms" src="https://img.shields.io/badge/platform-Android%20%7C%20iOS%20%7C%20HarmonyOS-586069">
   <img alt="Built with Flutter" src="https://img.shields.io/badge/built%20with-Flutter-02569B">
-  <a href="https://github.com/westanke/dsh-Chat/actions/workflows/ci.yml"><img
-     alt="CI" src="https://github.com/westanke/dsh-Chat/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/asulada/dsh-Chat/actions/workflows/ci.yml"><img
+     alt="CI" src="https://github.com/asulada/dsh-Chat/actions/workflows/ci.yml/badge.svg"></a>
 </p>
 
-`dsh-Chat` is the Flutter client for [`dsh-remote-bridge`](https://github.com/westanke/dsh-remote-bridge).
+`dsh-Chat` is the Flutter client for [`dsh-remote-bridge`](https://github.com/asulada/dsh-remote-bridge).
 It reads sessions and history over REST `/api/v1` and receives streaming deltas over WS `/ws/mobile`
 (subprotocol `dsh-mobile-v1`, `hello.protocol=3`). This repository only consumes the protocol; the
 source of truth lives in the bridge repository's `docs/api/`.
@@ -89,27 +89,26 @@ Right: settings, with connection state, device permissions, appearance and notif
 | **iOS** | Native bridge covers IANA time zone, private directory, notifications, TTS, sharing, image picker and file opening. CI builds an unsigned IPA. **Not verified on an iPhone**; updates go through the App Store |
 | **HarmonyOS** | **Flutter-OH build verified on HarmonyOS hardware / API 26**: pairing, chat, sessions, sharing, TTS, picker and notifications (including tap-to-return) passed. Release distribution needs an AGC certificate/profile |
 
-Current version: `app/pubspec.yaml` is `1.0.46-asulada.3+51` (tag `v1.0.46-asulada.3`) — the fork tracks the upstream line and tags its own builds `-asulada.N` pre-releases, so a build can be told apart from upstream (see [`docs/project/RELEASE.md`](docs/project/RELEASE.md) §0.1). Upstream has shipped `v1.0.47`, whose source is already merged here; the download links below point at upstream builds, while the fork's own builds are published on its own Release page (`asulada/dsh-Chat`).
+Current version: `app/pubspec.yaml` is `1.0.46-asulada.3+51` (tag `v1.0.46-asulada.3`) — the fork tracks the upstream line and tags its own builds `-asulada.N` pre-releases, so a build can be told apart from upstream (see [`docs/project/RELEASE.md`](docs/project/RELEASE.md) §0.1). The fork publishes on [its own Release page](https://github.com/asulada/dsh-Chat/releases); upstream has shipped `v1.0.47`, whose source is already merged here, and the next fork release picks up that base as `v1.0.47-asulada.N`.
 
 ## Download and install
 
-Latest **v1.0.47** (Gitee primary; GitHub mirrors the same tag):
+Latest **v1.0.46-asulada.3** (this repository's GitHub Release; HAP / APP and the unsigned IPA are produced by CI and local builds, not attached to releases):
 
 | Artifact | Size | SHA-256 |
 |---|---|---|
-| [APK](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.47/dsh-Chat-v1.0.47.apk) | 27,868,770 bytes | `df5ef2d83a73f0e0d50c6ff351082ee106f93e41221f7c2349d75decdc407295` |
-| [HAP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.47/dsh-Chat-v1.0.47-unsigned.hap) | 35,485,760 bytes | `f12e41930c78e1b83404a021316467795a535ba3154f2d1918a5fcb23fbf5c16` (unsigned, for local verification) |
-| [APP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.47/dsh-Chat-v1.0.47-harmony.app) | 16,869,444 bytes | `12c6349a75f45b1ace59e0bb91d71b61f0882cd06a8de65c15ee8b7319b15bd1` |
+| [APK](https://github.com/asulada/dsh-Chat/releases/download/v1.0.46-asulada.3/dshchat-1.0.46-asulada.3_51-android.apk) | 28,806,690 bytes | `49941b1cae1f53b41b231ef85fb21f93297b02c7fa4a693480ac5d90c4ad6e52` |
 
 - Android: install the APK directly. Some Android builds show a risk-interception page; confirm and continue.
 - HarmonyOS: the `.app` is the store package (signed with the release cert, published on
   AppGallery); the `.hap` is an installer and must be signed by a certificate the device
-  trusts — for development use `scripts/sign-hap.sh`.
+  trusts — for development use `scripts/sign-hap.sh`. Both are produced locally by
+  `scripts/harmony-release.sh` / `flutter build hap` and are not attached to releases.
 - iOS: no App Store build yet. Build an unsigned IPA from source on macOS or in GitHub Actions.
 
 ## First connection
 
-1. Install and enable [`dsh-remote-bridge`](https://github.com/westanke/dsh-remote-bridge)
+1. Install and enable [`dsh-remote-bridge`](https://github.com/asulada/dsh-remote-bridge)
    (requires **≥ 2.10.0**, protocol v3) on the desktop, then open **Phone settings → Remote access**.
 2. On the phone, open dsh-Chat and enter the bridge URL, e.g. `http://<host>:3090`
    (IPv6: `http://[<IPv6>]:3090`). On Android you can also run
@@ -272,14 +271,14 @@ dsh-Chat/
 
 | Site | URL | Role |
 |---|---|---|
-| Gitee | <https://gitee.com/westanke/dsh-Chat> | Primary |
-| AtomGit | <https://atomgit.com/westanke163/dsh-Chat> | Backup |
-| GitHub | <https://github.com/westanke/dsh-Chat> | Automatic mirror; do not push by hand |
+| GitHub | <https://github.com/asulada/dsh-Chat> | **Primary**: source, issues, releases and CI |
+| GitHub (upstream) | <https://github.com/westanke/dsh-Chat> | The upstream line this fork is based on; not a distribution channel |
 
 ## Sibling projects
 
-- [`dsh-remote-bridge`](https://github.com/westanke/dsh-remote-bridge) — the upstream desktop plugin
-  (REST + WS + phone settings); its protocol and minimum version are authoritative (≥ 2.10.0, protocol v3).
+- [`dsh-remote-bridge`](https://github.com/asulada/dsh-remote-bridge) — the desktop plugin this client
+  talks to (REST + WS + phone settings); its protocol and minimum version are authoritative
+  (≥ 2.10.0, protocol v3). Upstream is `westanke/dsh-remote-bridge`.
 - [`dsh-companion`](https://github.com/westanke/dsh-companion) — the Kotlin/Compose client in the same
   ecosystem, sharing the same bridge protocol. **No longer maintained or updated**; kept for historical
   reference only.

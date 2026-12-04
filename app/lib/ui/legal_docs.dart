@@ -16,13 +16,13 @@ library;
 const String kLegalVersion = '2026-11-30';
 
 /// 开发者公开仓库（举报/问题反馈受理渠道）。
-const String kIssuesUrl = 'https://gitee.com/westanke/dsh-Chat/issues';
+const String kIssuesUrl = 'https://github.com/asulada/dsh-Chat/issues';
 
 /// 举报/反馈的备用邮箱（应用内只公开邮箱，手机号仅填 AGC 审核信息，不对外展示）。
 const String kContactEmail = 'westanke@139.com';
 
 /// 公开仓库主页（开源事实可核验）。
-const String kRepoUrl = 'https://gitee.com/westanke/dsh-Chat';
+const String kRepoUrl = 'https://github.com/asulada/dsh-Chat';
 
 /// 举报处理时限（工作日）：对外的承诺，写在举报页与协议里。
 const int kReportSlaDays = 7;

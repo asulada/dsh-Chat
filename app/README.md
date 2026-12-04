@@ -1,7 +1,7 @@
 # DSH Chat — Flutter client for dsh-remote-bridge
 
 一套 Flutter 代码（Android + iOS）实现的聊天客户端，
-对话内容来自本机的 [`dsh-remote-bridge`](https://gitee.com/westanke/dsh-remote-bridge)
+对话内容来自本机的 [`dsh-remote-bridge`](https://github.com/asulada/dsh-remote-bridge)
 （协议 `dsh-mobile-v1`）。
 
 > 本工程是**独立实现的客户端 + 自有后端接入**，不是任何第三方官方客户端的分支，

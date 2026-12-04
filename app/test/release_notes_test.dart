@@ -66,4 +66,35 @@ void main() {
     );
     expect(changes, isEmpty);
   });
+
+  test('自动找基线：fork tag 的 -asulada.N 后缀也按 semver 比', () async {
+    final releases = jsonEncode([
+      {'tag_name': 'v1.0.46-asulada.3'},
+      {'tag_name': 'v1.0.46-asulada.10'},
+      {'tag_name': 'v1.0.46-asulada.2'},
+      {'tag_name': 'v1.0.45-asulada.1'},
+    ]);
+    final compare = jsonEncode({
+      'commits': [
+        {
+          'commit': {'message': 'fix(ui): 钉住卡让位'},
+        },
+      ],
+    });
+    final seen = <String>[];
+    final client = MockClient((req) async {
+      seen.add(req.url.path);
+      if (req.url.path.endsWith('/releases')) {
+        return http.Response.bytes(utf8.encode(releases), 200);
+      }
+      expect(req.url.path, contains('/compare/v1.0.46-asulada.3...v1.0.46-asulada.10'));
+      return http.Response.bytes(utf8.encode(compare), 200);
+    });
+    final changes = await fetchReleaseChanges(
+      'v1.0.46-asulada.10',
+      client: client,
+    );
+    expect(seen.first, endsWith('/releases'));
+    expect(changes, ['fix(ui): 钉住卡让位']);
+  });
 }

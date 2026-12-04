@@ -2,7 +2,7 @@
 
 <p align="center">
   <strong>手机上的 DSH 聊天客户端 —— 一套 Flutter 代码，Android / iOS / 鸿蒙。</strong><br>
-  连上你自己的 <a href="https://github.com/westanke/dsh-remote-bridge">dsh-remote-bridge</a>，
+  连上你自己的 <a href="https://github.com/asulada/dsh-remote-bridge">dsh-remote-bridge</a>，
   对话、会话、工具调用都留在本机。
 </p>
 
@@ -11,20 +11,20 @@
 </p>
 
 <p align="center">
-  <a href="https://gitee.com/westanke/dsh-Chat/releases/tag/v1.0.47"><code>下载 v1.0.47 · APK / HAP</code></a>
+  <a href="https://github.com/asulada/dsh-Chat/releases/tag/v1.0.46-asulada.3"><code>下载 v1.0.46-asulada.3 · APK</code></a>
 </p>
 
 <p align="center">
   <a href="./README.en.md">English</a> ·
-  <img alt="Version" src="https://img.shields.io/badge/version-1.0.47-087f8c">
+  <img alt="Version" src="https://img.shields.io/badge/version-1.0.46--asulada.3-087f8c">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-2da44e">
   <img alt="Platforms" src="https://img.shields.io/badge/platform-Android%20%7C%20iOS%20%7C%20HarmonyOS-586069">
   <img alt="Built with Flutter" src="https://img.shields.io/badge/built%20with-Flutter-02569B">
-  <a href="https://github.com/westanke/dsh-Chat/actions/workflows/ci.yml"><img
-     alt="CI" src="https://github.com/westanke/dsh-Chat/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/asulada/dsh-Chat/actions/workflows/ci.yml"><img
+     alt="CI" src="https://github.com/asulada/dsh-Chat/actions/workflows/ci.yml/badge.svg"></a>
 </p>
 
-`dsh-Chat` 是 [`dsh-remote-bridge`](https://github.com/westanke/dsh-remote-bridge) 的 Flutter 客户端：
+`dsh-Chat` 是 [`dsh-remote-bridge`](https://github.com/asulada/dsh-remote-bridge) 的 Flutter 客户端：
 通过 REST `/api/v1` 取会话与历史，通过 WS `/ws/mobile`（子协议 `dsh-mobile-v1`，`hello.protocol=3`）
 接收流式增量。本仓**只消费协议**，不改协议；协议的事实来源在 bridge 仓的 `docs/api/`。
 
@@ -86,32 +86,30 @@
 | **iOS** | 原生桥已补齐 IANA 时区、私有目录、通知、TTS、分享、选图、打开文件；CI 已构建出未签名 IPA。**未在 iPhone 真机验证**；安装/更新走 App Store |
 | **HarmonyOS** | **Flutter-OH 版已真机验证**（API 26）：配对、聊天、会话、分享、TTS、选图、通知与点击回跳均通过。正式 release HAP 需 AGC 正式签名 |
 
-当前版本：`app/pubspec.yaml` 为 `1.0.46-asulada.3+51`，tag `v1.0.46-asulada.3` —— 版本号 = 上游版本 + `-asulada.N` 预发布后缀，既贴上游的线、又能区分是谁打的包（见 [`docs/project/RELEASE.md`](docs/project/RELEASE.md) §0.1）。上游线已发到 `v1.0.47`（源码已并入本仓），下面的下载链接指向上游那个产物；本仓自己的包发在本仓 Release（`asulada/dsh-Chat`）。
+当前版本：`app/pubspec.yaml` 为 `1.0.46-asulada.3+51`，tag `v1.0.46-asulada.3` —— 版本号 = 上游版本 + `-asulada.N` 预发布后缀，既贴上游的线、又能区分是谁打的包（见 [`docs/project/RELEASE.md`](docs/project/RELEASE.md) §0.1）。本仓的包发在[本仓 Release](https://github.com/asulada/dsh-Chat/releases)；上游线已发到 `v1.0.47`，源码已并入本仓，下一版接在 `v1.0.47-asulada.N` 上。
 
 未验证的功能不会被写成“已完成”。真机截图是唯一验收证据。
 
 ## 下载安装
 
-最新版 **v1.0.47**（Gitee 主站；GitHub 镜像同步同一 tag）：
+最新版 **v1.0.46-asulada.3**（本仓 GitHub Release；HAP / APP 与未签名 IPA 只在 CI 与本机构建里产出，不挂 Release）：
 
 | 产物 | 大小 | SHA-256 |
 |---|---|---|
-| [APK](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.47/dsh-Chat-v1.0.47.apk) | 27,868,770 字节 | `df5ef2d83a73f0e0d50c6ff351082ee106f93e41221f7c2349d75decdc407295` |
-| [HAP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.47/dsh-Chat-v1.0.47-unsigned.hap) | 35,485,760 字节 | `f12e41930c78e1b83404a021316467795a535ba3154f2d1918a5fcb23fbf5c16`（未签名，本机验证用） |
-| [APP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.47/dsh-Chat-v1.0.47-harmony.app) | 16,869,444 字节 | `12c6349a75f45b1ace59e0bb91d71b61f0882cd06a8de65c15ee8b7319b15bd1` |
+| [APK](https://github.com/asulada/dsh-Chat/releases/download/v1.0.46-asulada.3/dshchat-1.0.46-asulada.3_51-android.apk) | 28,806,690 字节 | `49941b1cae1f53b41b231ef85fb21f93297b02c7fa4a693480ac5d90c4ad6e52` |
 
 - Android：直接安装 APK；部分机型会弹风险拦截页，勾选确认后继续。
 - HarmonyOS：`.app` 是上架包（发布证书签名，AppGallery 侧发布）；`.hap` 是安装包，
-  需设备信任的签名，开发机可用 `scripts/sign-hap.sh` 生成 debug 签名包。
+  需设备信任的签名，开发机可用 `scripts/sign-hap.sh` 生成 debug 签名包。两者都由
+  `scripts/harmony-release.sh` / `flutter build hap` 在本机产出，不随 Release 发布。
 - iOS：暂不提供 App Store 包；可按下方“从源码构建”在 macOS / GitHub Actions 出未签名 IPA。
-- 历史版本与全部 SHA 见 [Gitee Releases](https://gitee.com/westanke/dsh-Chat/releases)
-  与 [GitHub Releases](https://github.com/westanke/dsh-Chat/releases)。
+- 历史版本与全部 SHA 见 [Releases](https://github.com/asulada/dsh-Chat/releases)。
 
 > 版本号以 [`app/pubspec.yaml`](app/pubspec.yaml) 的 `version` 为准。
 
 ## 第一次使用
 
-1. 在桌面端安装并启用 [`dsh-remote-bridge`](https://github.com/westanke/dsh-remote-bridge)
+1. 在桌面端安装并启用 [`dsh-remote-bridge`](https://github.com/asulada/dsh-remote-bridge)
    （要求 **≥ 2.10.0**，协议 v3），打开「手机设置 → 远程访问」。
 2. 手机打开 dsh-Chat，进入「连接到 DSH Bridge」页，填 bridge 地址
    （局域网形如 `http://<主机地址>:3090`，IPv6 写成 `http://[<IPv6>]:3090`；Android 也可用
@@ -275,14 +273,14 @@ dsh-Chat/
 
 | 站点 | 地址 | 说明 |
 |---|---|---|
-| Gitee | <https://gitee.com/westanke/dsh-Chat> | 主站 |
-| AtomGit | <https://atomgit.com/westanke163/dsh-Chat> | 备站 |
-| GitHub | <https://github.com/westanke/dsh-Chat> | 自动镜像从站，不手工推送 |
+| GitHub | <https://github.com/asulada/dsh-Chat> | **主站**：源码、Issue、Release、CI 都在这里 |
+| GitHub（上游） | <https://github.com/westanke/dsh-Chat> | 上游线，本仓的 fork 基线；不作为分发入口 |
 
 ## 姊妹仓库
 
-- [`dsh-remote-bridge`](https://github.com/westanke/dsh-remote-bridge) —— 本仓的上游，桌面端插件
+- [`dsh-remote-bridge`](https://github.com/asulada/dsh-remote-bridge) —— 配套的桌面端插件
   （REST + WS + 手机设置面板）；协议与最低版本要求以它为准（当前要求 ≥ 2.10.0 / 协议 v3）。
+  上游为 `westanke/dsh-remote-bridge`。
 - [`dsh-companion`](https://github.com/westanke/dsh-companion) —— 同生态的 Kotlin/Compose 客户端，
   与本仓共用同一套 bridge 协议；**已停止维护更新**，仅作历史参考。
 
