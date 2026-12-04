@@ -127,15 +127,56 @@ void main() {
       expect(state.sessionId, isNull);
     });
 
-    test('newChat() 清空待定目录（不沿用上次选择）', () async {
-      final gw = RecordingGateway();
-      final state = ChatState(gw);
-      state.setPendingLocation(
-        const SessionLocation(rootId: null, cwd: '', label: '根目录'),
-      );
-      expect(state.pendingLocation, isNotNull);
+    // 2026-12-04 用户口径反转（原口径是「newChat 清空、必须重选」）：
+    // 「在对话中新建对话，页面中间显示必须要选择根目录，根目录不是默认当前
+    // 对话的根目录吗？」——新建对话默认沿用当前会话的 (rootId, cwd)。
+    test('newChat() 沿用当前会话的工作目录', () async {
+      final state = ChatState(RecordingGateway());
+      state.sessions = [
+        _session('sid-a', cwd: 'work/x'),
+        _session('sid-b', cwd: 'other'),
+      ];
+      state.sessionId = 'sid-a';
+      expect(state.pendingLocation, isNull);
 
       await state.newChat();
+
+      expect(state.sessionId, isNull); // 会话本身还是要换新
+      expect(state.pendingLocation?.rootId, 'root-1');
+      expect(state.pendingLocation?.cwd, 'work/x');
+      expect(state.pendingLocation?.label, 'work/x');
+    });
+
+    test('当前会话目录就是授权根本身：label 显示「根目录」', () async {
+      final state = ChatState(RecordingGateway());
+      state.sessions = [_session('sid-a')]; // cwd = ''
+      state.sessionId = 'sid-a';
+
+      await state.newChat();
+
+      expect(state.pendingLocation?.cwd, '');
+      expect(state.pendingLocation?.label, '根目录');
+    });
+
+    test('已显式选过目录：newChat 保留那次选择，不被旧会话覆盖', () async {
+      final state = ChatState(RecordingGateway());
+      state.sessions = [_session('sid-a', cwd: 'work/x')];
+      state.sessionId = 'sid-a';
+      state.setPendingLocation(
+        const SessionLocation(rootId: 'root-9', cwd: 'picked', label: 'picked'),
+      );
+
+      await state.newChat();
+
+      expect(state.pendingLocation?.rootId, 'root-9');
+      expect(state.pendingLocation?.cwd, 'picked');
+    });
+
+    test('拿不到当前会话（首次进入）：仍为空，由 send() 提示先选', () async {
+      final state = ChatState(RecordingGateway());
+
+      await state.newChat();
+
       expect(state.pendingLocation, isNull);
     });
 

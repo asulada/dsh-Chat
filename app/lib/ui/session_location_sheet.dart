@@ -219,8 +219,7 @@ class _LocationSheet extends StatelessWidget {
   }
 }
 
-/// 目录显示名：'' = 授权根本身；否则显示相对路径。
-String locationLabel(String cwd) => cwd.isEmpty ? '根目录' : cwd;
+// locationLabel 已上提到 bridge/models.dart（ChatState 造 SessionLocation 也要用）。
 
 // ---------- 浏览页：file-list 逐级目录 ----------
 

@@ -47,7 +47,9 @@ class EmptyGreeting extends StatelessWidget {
             style: DsTypography.greeting.copyWith(color: colors.labelPrimary),
           ),
           // 工作目录（2026-12-01 用户口径：**必选**，不再有「手机会话」默认
-          // 落点）：新对话必须在这里选一个目录，选好后首条消息建会话即定死。
+          // 落点）：新建对话默认沿用当前会话的目录（2026-12-04 起，见
+          // ChatState.newChat 的 inheritedLocation）；只有连当前会话都拿不到
+          // （首次进入 / 会话不在列表里）才落回「未选择（必选）」要手选。
           // 本组件只在空态显示。
           const SizedBox(height: DsSpacing.liGap),
           InkWell(

@@ -290,6 +290,11 @@ class SessionLocation {
   final String label;
 }
 
+/// 目录显示名：'' = 授权根本身；否则显示相对路径。
+/// 从 session_location_sheet 提上来（2026-12-04）：新建会话要沿用当前会话的
+/// (rootId, cwd)，ChatState 也得造 [SessionLocation]，文案只能有一份。
+String locationLabel(String cwd) => cwd.isEmpty ? '根目录' : cwd;
+
 /// file-list 应答条目（ws-files.ts handleFileList；openapi §FileEntry）。
 /// [kind] ∈ file|directory|symlink|other；目录选择浏览器只消费 directory。
 class DshFileEntry {

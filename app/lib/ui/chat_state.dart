@@ -350,6 +350,7 @@ class ChatState extends ChangeNotifier
   @override
   set lastError(String? value) {
     _lastError = value;
+    lastErrorCode = null;
     lastErrorRetryable = false;
     lastErrorRetry = null;
     lastErrorRetryAfterMs = null;
@@ -364,6 +365,19 @@ class ChatState extends ChangeNotifier
   /// 429 的 details.retryAfterMs（UI 提示「约 N 秒后再试」）。
   int? lastErrorRetryAfterMs;
 
+  /// 当前错误条对应的稳定错误码（bridge `e.code`）。
+  ///
+  /// 只有 [reportError] 会填；直接赋值 [lastError] 的文案（本地校验之类）没有码，
+  /// 置 null 时一并清掉。用途：连接恢复后撤掉「连接未建立」这类已经过时的红条
+  /// —— 2026-12-04 真机反馈「加载会话失败：连接未建立，发送失败」出现后不消失。
+  String? lastErrorCode;
+
+  /// 成功路径撤掉上一次同类错误条（按文案前缀认，与 chat_history_actions
+  /// 里「加载历史失败」的既有口径一致）。
+  void clearErrorIf(String prefix) {
+    if (_lastError?.startsWith(prefix) ?? false) lastError = null;
+  }
+
   /// 统一错误上报：把 RequestException 的 retryable/details/statusCode 带到
   /// UI，并决定给不给「重试」。429 只给等待提示（立即重试只会再撞限流）。
   void reportError(String prefix, RequestException e, {VoidCallback? retry}) {
@@ -372,12 +386,14 @@ class ChatState extends ChangeNotifier
       _lastError = seconds == null
           ? '$prefix：${e.message}（请稍后再试）'
           : '$prefix：${e.message}（约 $seconds 秒后再试）';
+      lastErrorCode = e.code;
       lastErrorRetryable = false;
       lastErrorRetry = null;
       lastErrorRetryAfterMs = e.retryAfterMs;
       return;
     }
     _lastError = '$prefix：${e.message}';
+    lastErrorCode = e.code;
     lastErrorRetryable = e.retryable;
     lastErrorRetry = e.retryable ? retry : null;
     lastErrorRetryAfterMs = e.retryAfterMs;
@@ -390,6 +406,8 @@ class ChatState extends ChangeNotifier
   Future<void> loadSessions() async {
     try {
       sessions = await _retryTransient(() => _gateway.sessions());
+      // 主清单拉成功 → 撤掉上一次的「加载会话失败」红条（同 history 的既有口径）。
+      clearErrorIf('加载会话失败');
       // 抽屉按授权根名字分组：根名表没拉到过就顺带拉一次（失败静默，
       // 分组会自动退回工作区名，不影响列表本身）。
       if (rootLabels.isEmpty) unawaited(refreshRootLabels());
@@ -406,7 +424,14 @@ class ChatState extends ChangeNotifier
       }
       notifyListeners();
     } on RequestException catch (e) {
-      reportError('加载会话失败', e, retry: () => loadSessions());
+      // 断链本身不是「加载清单失败」：initState 就会先拉一次，那时 WS 还没握手，
+      // 报成红条会挂在消息列表尾部到用户重启——重连后 `_onGatewayState(ready)`
+      // 会自动重拉（口径同 chat_history_actions 的 NOT_CONNECTED 早退）。
+      if (e.code == 'NOT_CONNECTED') {
+        DshLog.w('ui sessions deferred (disconnected): ${e.message}');
+      } else {
+        reportError('加载会话失败', e, retry: () => loadSessions());
+      }
       notifyListeners();
     }
   }
@@ -426,8 +451,13 @@ class ChatState extends ChangeNotifier
     notifyListeners();
     try {
       archivedSessions = await _gateway.sessions(archived: true);
+      clearErrorIf('加载已归档会话失败');
     } on RequestException catch (e) {
-      reportError('加载已归档会话失败', e, retry: () => loadArchivedSessions());
+      if (e.code == 'NOT_CONNECTED') {
+        DshLog.w('ui archived sessions deferred (disconnected): ${e.message}');
+      } else {
+        reportError('加载已归档会话失败', e, retry: () => loadArchivedSessions());
+      }
     } finally {
       loadingArchived = false;
       notifyListeners();
@@ -631,6 +661,11 @@ class ChatState extends ChangeNotifier
   }
 
   Future<void> newChat() async {
+    // 目录沿用当前会话（2026-12-04 真机反馈：「新建对话为什么还要选根目录，
+    // 不该默认当前对话的目录吗」）：同一个项目下连开新对话是主路径，沿用
+    // (rootId, cwd) 省一次点击；想换目录仍在输入区上方点「工作目录」重选。
+    // 已经显式选过（pendingLocation 非空）就尊重那次选择，不覆盖。
+    final inheritedLocation = pendingLocation ?? _currentSessionLocation();
     sessionId = null;
     _pendingSessionId = null;
     historyRequestId++; // 作废上一会话仍在路上的历史应答
@@ -652,15 +687,32 @@ class ChatState extends ChangeNotifier
     loadingOlder = false;
     historyPageJustLoaded = false;
     historyTruncated = false;
-    // 目录选择随新会话清空（不沿用上次选择）：2026-12-01 起目录必选，
-    // 新对话要先在输入区上方点「工作目录」选一个。
-    pendingLocation = null;
+    // 目录：沿用上面抓到的当前会话/已选目录；真正一个都拿不到（首次进入、
+    // 会话还没进列表）才留空，由 send() 提示先选目录。
+    pendingLocation = inheritedLocation;
     // 模型 chip 的文案属于上一个会话：清掉（草稿保留 —— 那是给「接下来这个
     // 新会话」选的配置，newChat 不该把它丢掉）。
     modelLabel = null;
     _clearStream();
     _gateway.subscribe(null);
     notifyListeners();
+  }
+
+  /// 当前会话的工作目录（新建会话时沿用）；会话还没进列表就返回 null。
+  /// 不从 [DshSession] 直接取绝对路径当 label：sheet 的候选列表用的是同一套
+  /// `locationLabel(cwd)`，两处显示必须一致。
+  SessionLocation? _currentSessionLocation() {
+    final id = sessionId;
+    if (id == null || id.isEmpty) return null;
+    for (final s in sessions) {
+      if (s.id != id) continue;
+      return SessionLocation(
+        rootId: s.rootId.isEmpty ? null : s.rootId,
+        cwd: s.cwd,
+        label: locationLabel(s.cwd),
+      );
+    }
+    return null;
   }
 
   Future<void> reloadHistory() =>
@@ -1147,6 +1199,9 @@ class ChatState extends ChangeNotifier
       lastError = '连接鉴权失败：设备可能已被吊销，请重新配对';
     }
     if (s == GatewayState.ready) {
+      // 断链期间报出来的「连接未建立……发送失败」已经过时：链一恢复就撤掉，
+      // 别让它挂着（2026-12-04 真机反馈：一旦出现就再也不消失）。
+      if (lastErrorCode == 'NOT_CONNECTED') lastError = null;
       // 断线重连成功：重拉会话与当前历史（resync 兜底）。
       loadSessions();
       reloadHistory();
