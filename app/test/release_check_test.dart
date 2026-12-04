@@ -81,6 +81,50 @@ void main() {
     expect(() => fetchLatestRelease(client: client), throwsException);
   });
 
+  test('列表里挑版本号最高的，不被「最后创建」的旧版本骗到（2026-12-04 事故）',
+      () async {
+    // Gitee 列表按创建时间倒序：重建过的 v1.0.28 排在最前且没有 APK；
+    // v1.0.48 排在后面但带 APK —— 必须挑出 v1.0.48。
+    final client = MockClient((r) async {
+      if (r.url.host.endsWith('gitee.com') && r.url.path.endsWith('/releases')) {
+        return _json([
+          _release('v1.0.28', []),
+          _release('v1.0.46', [
+            {
+              'name': 'dsh-Chat-v1.0.46.apk',
+              'browser_download_url': 'https://example.com/46.apk',
+            },
+          ]),
+          _release('v1.0.48', [
+            {
+              'name': 'dsh-Chat-v1.0.48.apk',
+              'browser_download_url': 'https://example.com/48.apk',
+            },
+          ]),
+        ]);
+      }
+      return http.Response('err', 503);
+    });
+    final rel = await fetchLatestRelease(client: client);
+    expect(rel.tag, 'v1.0.48');
+    expect(rel.apkUrl, 'https://example.com/48.apk');
+  });
+
+  test('列表接口挂了仍能退回 latest 接口', () async {
+    final client = MockClient((r) async {
+      if (r.url.path.endsWith('/releases')) {
+        return http.Response('boom', 500);
+      }
+      return _json(_release('v1.0.47', [
+        {
+          'name': 'dsh-Chat-v1.0.47.apk',
+          'browser_download_url': 'https://example.com/47.apk',
+        },
+      ]));
+    });
+    expect((await fetchLatestRelease(client: client)).tag, 'v1.0.47');
+  });
+
   test('isNewerVersion 逐位比较：相等/更高/更低/补零', () {
     expect(isNewerVersion([1, 0, 14], [1, 0, 14]), isFalse);
     expect(isNewerVersion([1, 0, 15], [1, 0, 14]), isTrue);

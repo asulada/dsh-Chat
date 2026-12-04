@@ -46,9 +46,31 @@ class ReleaseInfo {
 
 /// 拉最新发布：先 Gitee 后 GitHub；都失败抛 RequestException。
 /// [client] 仅供测试注入 MockClient，生产用默认 http.Client。
+///
+/// ⚠️ 先问**发布列表**、自己挑版本号最高的那条，而不是只信 `releases/latest`
+/// （2026-12-04 实测）：`latest` 取的是**最后创建**的 Release，不是版本号最大的。
+/// 那天为了腾 Gitee 附件配额删了六个旧版本又用同样的 tag 重建，`latest` 就变成了
+/// `v1.0.28`（没有 APK），客户端据此判断「已是最新」——更新检查静默失效，
+/// 而界面上看不出任何异常。列表接口带 `assets`，按语义化版本挑最高的一条即可，
+/// 与「谁最后被创建」无关。
 Future<ReleaseInfo> fetchLatestRelease({http.Client? client}) async {
   final c = client ?? http.Client();
-  // Gitee：api/v5 releases/latest，assets[].name + browser_download_url。
+  // Gitee：先列表（挑版本号最高的、且带 APK 的那条），列表失败/无 APK 再退回 latest。
+  try {
+    final r = await c
+        .get(
+          Uri.parse(
+              'https://gitee.com/api/v5/repos/$_repo/releases?per_page=30'),
+          headers: const {'Accept': 'application/json'},
+        )
+        .timeout(const Duration(seconds: 8));
+    if (r.statusCode == 200) {
+      final rel = _newestWithApk(jsonDecode(r.body));
+      if (rel != null) return rel;
+    }
+  } on Exception {
+    // 落到 latest 接口。
+  }
   try {
     final r = await c
         .get(
@@ -78,6 +100,21 @@ Future<ReleaseInfo> fetchLatestRelease({http.Client? client}) async {
     throw Exception('no apk asset in release');
   }
   return rel;
+}
+
+/// 从发布列表里挑「版本号最高、且有 APK 资产」的那条。
+/// 列表顺序不可信（Gitee 按创建时间倒序），所以逐个比较；没有可用条目返回 null。
+ReleaseInfo? _newestWithApk(Object? body) {
+  final list = body is List ? body : (body is Map ? <Object?>[body] : const []);
+  ReleaseInfo? best;
+  for (final raw in list) {
+    final rel = _releaseFromJson(raw, gitee: true);
+    if (rel == null) continue;
+    if (best == null || isNewerVersion(rel.versionParts, best.versionParts)) {
+      best = rel;
+    }
+  }
+  return best;
 }
 
 /// 从 Gitee/GitHub 的 release JSON 里挑出 APK 资产。
