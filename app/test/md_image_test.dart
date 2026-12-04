@@ -77,6 +77,39 @@ void main() {
     test('大小写扩展名也认', () {
       expect(workspaceImagePathOf('shots/A.PNG', cwd: '/w'), '/w/shots/A.PNG');
     });
+
+    group('Windows 绝对路径（2026-12-02 真机）', () {
+      test('盘符 + 反斜杠：认绝对并归一到正斜杠', () {
+        expect(
+          workspaceImagePathOf(
+            r'D:\Programs\Toonflow-app\data\.tmp\h3test\out\cmp3.png',
+            cwd: r'D:\ai\proj',
+          ),
+          'D:/Programs/Toonflow-app/data/.tmp/h3test/out/cmp3.png',
+        );
+      });
+
+      test('盘符 + 正斜杠', () {
+        expect(
+          workspaceImagePathOf('D:/x/shots/a.png', cwd: '/w'),
+          'D:/x/shots/a.png',
+        );
+      });
+
+      test('UNC 路径', () {
+        expect(
+          workspaceImagePathOf(r'\\server\share\shots\a.png'),
+          '//server/share/shots/a.png',
+        );
+      });
+
+      test('Windows 相对路径仍按 cwd 拼，且 cwd 也归一', () {
+        expect(
+          workspaceImagePathOf('shots\\a.png', cwd: r'D:\ai\proj'),
+          'D:/ai/proj/shots/a.png',
+        );
+      });
+    });
   });
 
   group('DsMarkdownImage', () {

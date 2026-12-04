@@ -40,5 +40,35 @@ void main() {
       expect(workspacePathOf('   '), isNull);
       expect(workspacePathOf('看看这个'), isNull);
     });
+
+    group('Windows 绝对路径（2026-12-02 真机）', () {
+      test('盘符 + 反斜杠：原样认绝对，不再拼 cwd', () {
+        expect(
+          workspacePathOf(
+            r'D:\Programs\Toonflow-app\data\.tmp\h3test\out\cmp3.png',
+            cwd: r'D:\ai\proj',
+          ),
+          'D:/Programs/Toonflow-app/data/.tmp/h3test/out/cmp3.png',
+        );
+      });
+
+      test('盘符 + 正斜杠', () {
+        expect(
+          workspacePathOf('D:/x/docs/a.md', cwd: '/w'),
+          'D:/x/docs/a.md',
+        );
+      });
+
+      test('UNC 路径', () {
+        expect(
+          workspacePathOf(r'\\server\share\docs\a.md'),
+          '//server/share/docs/a.md',
+        );
+      });
+
+      test('没有扩展名的 Windows 绝对路径仍当文件', () {
+        expect(workspacePathOf(r'D:\x\docs\a.unknownext'), 'D:/x/docs/a.unknownext');
+      });
+    });
   });
 }

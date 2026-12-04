@@ -35,6 +35,29 @@ const List<String> kImageExtensions = [
 /// 取工作区图片字节（入参是绝对路径）。由调用方注入，便于测试替换。
 typedef WorkspaceImageBytes = Future<Uint8List> Function(String absolutePath);
 
+/// 一条路径是不是「已经绝对」：POSIX 的 `/…`、Windows 盘符的 `C:\…` / `C:/…`、
+/// UNC 的 `\\server\…`。
+///
+/// 为什么自成一条判据（2026-12-02 真机）：Windows 宿主上助手写的是
+/// `D:\Programs\Toonflow-app\data\.tmp\out\cmp3.png`，早先只认 `startsWith('/')`，
+/// 于是这条被当成**相对路径**拼到会话 cwd 后面 —— 拼出一个不存在的路径，
+/// `/roots/resolve` 回 404，界面报「不在授权目录内」，看着像权限问题。
+bool isAbsoluteWorkspacePath(String path) {
+  if (path.startsWith('/')) return true;
+  if (RegExp(r'^[A-Za-z]:[\\/]').hasMatch(path)) return true;
+  return path.startsWith(r'\\');
+}
+
+/// 送桥前统一成**正斜杠**。桥的 `wireRelative` 也用 `/`，两端保持一致，
+/// 免得同一个文件在「原路径」与「相对路径」两种写法下被当成两个。
+String toWirePath(String path) => path.replaceAll(r'\', '/');
+
+/// 相对路径拼到会话 cwd 后面（两侧都先归一到正斜杠）。
+String joinWorkspacePath(String? cwd, String relative) {
+  final base = toWirePath(cwd ?? '').replaceAll(RegExp(r'/+$'), '');
+  return '$base/${toWirePath(relative)}';
+}
+
 /// 把 Markdown 图片地址解析成「可读的工作区绝对路径」；不是本地图片就返回 null。
 ///
 /// 判据与 [workspacePathOf] 一致（scheme → file:// → 绝对 → 相对 cwd），
@@ -66,11 +89,12 @@ String? workspaceImagePathOf(String raw, {String? cwd}) {
   if (path.isEmpty) return null;
   if (!kImageExtensions.any(path.toLowerCase().endsWith)) return null;
 
-  if (path.startsWith('/')) return path;
+  // Windows 盘符 / UNC 也算绝对（`D:\…` 早先被当成相对路径拼到 cwd 后面）。
+  if (isAbsoluteWorkspacePath(path)) return toWirePath(path);
 
   final base = cwd?.trim();
   if (base == null || base.isEmpty) return null;
-  return base.endsWith('/') ? '$base$path' : '$base/$path';
+  return joinWorkspacePath(base, path);
 }
 
 /// 正文图片：网络图、内联图、工作区图三合一，外加统一的降级卡片。

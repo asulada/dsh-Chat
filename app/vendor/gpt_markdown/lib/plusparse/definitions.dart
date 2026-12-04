@@ -712,7 +712,7 @@ String? _title(String s) {
   return inner;
 }
 
-String _decode(String s) => decodeEntities(unescapeBackslashes(s));
+String _decode(String s) => decodeEntities(unescapeDestination(s));
 
 /// [s] with every backslash escape of ASCII punctuation replaced by the
 /// character it escapes.
@@ -736,3 +736,27 @@ String unescapeBackslashes(String s) {
   }
   return out.toString();
 }
+
+/// [s] 是否像一条 Windows 绝对路径：`C:\…`、`C:/…`，或 UNC 的 `\\server\…`。
+///
+/// 为什么需要它（2026-12-02，dsh-Chat 真机）：CommonMark 的反斜杠转义把 `\`
+/// 当转义符吃掉，而 Windows 路径里 `\` 本身就是分隔符。`\.foo` 这种「点目录」
+/// 在临时目录里极常见，于是 `D:\…\data\.tmp\…\cmp3.png` 被解析成
+/// `D:\…\data.tmp\…\cmp3.png` —— 客户端拿着一个不存在的路径去取字节，
+/// 桥回 404，界面报「文件不在授权目录内」，看着像授权问题，其实路径错了。
+bool looksLikeWindowsPath(String s) {
+  if (s.length >= 3) {
+    final head = s.codeUnitAt(0);
+    final letter = (head >= 0x41 && head <= 0x5A) || (head >= 0x61 && head <= 0x7A);
+    final sep = s.codeUnitAt(2) == 0x5C || s.codeUnitAt(2) == 0x2F;
+    if (letter && s.codeUnitAt(1) == 0x3A && sep) {
+      return true;
+    }
+  }
+  return s.length >= 3 && s.codeUnitAt(0) == 0x5C && s.codeUnitAt(1) == 0x5C;
+}
+
+/// 链接/图片目标的转义处理：Windows 绝对路径**整条原样保留**（见
+/// [looksLikeWindowsPath]），其余仍按 CommonMark 规则反转义。
+String unescapeDestination(String s) =>
+    looksLikeWindowsPath(s) ? s : unescapeBackslashes(s);

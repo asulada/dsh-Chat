@@ -902,7 +902,7 @@ class _InlineParser {
       return null;
     }
     return (
-      url: decodeEntities(unescapeBackslashes(raw)),
+      url: decodeEntities(unescapeDestination(raw)),
       title: null,
       next: j + 1,
     );
@@ -1005,7 +1005,7 @@ class _InlineParser {
       return null;
     }
     return (
-      url: decodeEntities(unescapeBackslashes(url)),
+      url: decodeEntities(unescapeDestination(url)),
       title: title == null ? null : decodeEntities(unescapeBackslashes(title)),
       next: p + 1,
     );
