@@ -319,10 +319,15 @@ class _ComposerBarState extends State<_ComposerBar>
           ),
           const SizedBox(width: DsSpacing.composerButtonGap),
         ],
+        // streaming 必须一路传下去：环形只在「轮末（streaming 由真变假）」
+        // 重拉用量（2026-12-04 真机：新会话永远不显示占用量——新会话的
+        // sessionId 是发第一条时才有的，那时首轮请求还没结束，桥还没写
+        // contextPressure，拿到 null 就再也不重拉，环永远是空的）。
         ComposerUsageRing(
           colors: c,
           gateway: widget.gateway,
           sessionId: widget.sessionId,
+          streaming: widget.streaming,
         ),
         const SizedBox(width: DsSpacing.composerButtonGap),
         switch (widget.sendState) {
