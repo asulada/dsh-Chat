@@ -498,6 +498,28 @@ extension GatewayApi on GatewayClient {
     );
   }
 
+  /// 每轮用户提问（`history-questions` 帧，能力位 `history-questions-v1`）。
+  ///
+  /// 只读窄口：服务端自己翻历史、只回每轮那句提问（见
+  /// `history_questions.dart` 头注释）。**不用** `history` 帧再在客户端筛：
+  /// 那要逐页拉全文（用户 2026-12-02 反馈「读取全部轮次很慢」）。
+  ///
+  /// 老桥不认这一帧会回 `UNKNOWN_TYPE`，调用方按「回退逐页 history」处理。
+  Future<SessionQuestionPage> historyQuestions(
+    String sessionId, {
+    int? beforeSeq,
+    int? maxQuestions,
+    int? maxPages,
+  }) async {
+    final r = await request(historyQuestionsFrame, {
+      'sessionId': sessionId,
+      'beforeSeq': ?beforeSeq,
+      'maxQuestions': ?maxQuestions,
+      'maxPages': ?maxPages,
+    });
+    return SessionQuestionPage.fromJson(r);
+  }
+
   /// 子会话（团队成员）历史。
   ///
   /// 优先 WS `subagent-history` 帧（桥能力位 `subagent-history-v1`，

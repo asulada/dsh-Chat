@@ -342,6 +342,23 @@ class DsSpacing {
   static const settingsChipPadV = 6.0;
   static const settingsChipRadius = 16.0;
 
+  // ---- 正文目录（本工程自定义，2026-12-04 移植）----
+  /// 正文右侧「点开目录」的边条宽度（2026-12-01：按轮次跳转）。
+  /// 只覆盖最右边一条窄带：正文列右侧本来就有 screenPad 的留白，
+  /// 落在这里的点击多半是「想找位置」而不是「想点内容」。
+  static const chatDirectoryStripWidth = 20.0;
+
+  /// 目录行里轮次序号的列宽（两位数字还留一点呼吸）。
+  static const chatDirectoryTurnWidth = 20.0;
+
+  /// 右侧目录把手（看得见的那颗窄胶囊）的高度。
+  /// 2026-12-02 用户反馈「右侧没有提示，完全不知道有这个功能」：
+  /// 原来只有一条透明的命中区，必须给个看得见的入口。
+  static const chatDirectoryHandleHeight = 44.0;
+
+  /// 目录面板「正在加载更早的消息」那颗转圈的线宽（2026-12-02）。
+  static const chatDirectoryProgressStroke = 2.0;
+
   // ---- 跳转最新 FAB（本工程自定义，docs/design-tokens.md §4.6）----
   /// 圆形按钮直径（仿 companion ChatDetail.kt:697 size 48.dp）。
   static const fabSize = 44.0;

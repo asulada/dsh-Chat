@@ -43,6 +43,7 @@ export 'gateway_http.dart';
 export 'gateway_kernel.dart';
 export 'gateway_pending.dart';
 export 'gateway_rest.dart';
+export 'history_questions.dart';
 export 'questions.dart';
 
 /// 网关推送事件与异常类型在 gateway_events.dart（宪法 §7 拆分）。

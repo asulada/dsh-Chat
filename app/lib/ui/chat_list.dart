@@ -19,13 +19,19 @@
 
 import 'dart:async';
 
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../bridge/capabilities.dart';
 import '../bridge/capability_gate.dart';
+import '../bridge/gateway_api.dart';
+import '../bridge/gateway_events.dart';
+import '../bridge/history_questions.dart';
 import '../bridge/models.dart';
 import '../design/app_settings.dart';
 import '../design/tokens.dart';
+import 'chat_directory.dart';
+import 'chat_directory_scan.dart';
 import 'chat_expand_state.dart';
 import 'chat_row_gap.dart';
 import 'window_class.dart';
@@ -111,6 +117,27 @@ class _ChatListState extends State<ChatList> {
   List<ChatRow> _rows = const [];
   Map<String, int> _index = const {};
 
+  /// 行级 GlobalKey：目录跳转要量目标行的位置（见 `_jumpToRow`）。
+  ///
+  /// 挂在行内容上而不是外层 `ValueKey` 上：元素的复用键保持原来那套，
+  /// 这里只为「量得到」服务。
+  final Map<String, GlobalKey> _rowKeys = {};
+
+  /// 目录条目（按行序列指纹缓存：每条要跑一次空白折叠正则，
+  /// 流式期间 build 每帧都来，不能每次现算）。
+  List<ChatDirectoryEntry> _dirEntries = const [];
+  Object? _dirSignature;
+
+  /// 「读取全部轮次」向服务端扫到的提问（升序，跨会话切换即弃）。
+  List<ChatDirectoryEntry> _scannedTurns = const [];
+  bool _scanning = false;
+
+  /// 目录面板订阅的快照源：翻页时面板就地刷新，不再关掉重开。
+  final ValueNotifier<ChatDirectoryView> _dirFeed =
+      ValueNotifier<ChatDirectoryView>(
+    const ChatDirectoryView(entries: [], hasOlder: false),
+  );
+
   /// 行级 widget 缓存：行对象、上方向距、正文列宽都没变就复用同一个 widget。
   /// 行内容来自行自身的才进缓存（ChatRow.cacheable），流式正文不进。
   final Map<String, ({ChatRow row, double gap, double columnMax, Widget widget})>
@@ -158,6 +185,7 @@ class _ChatListState extends State<ChatList> {
     widget.state.removeListener(_onStateChanged);
     _scroll.removeListener(_onScrollPosition);
     _scroll.dispose();
+    _dirFeed.dispose();
     super.dispose();
   }
 
@@ -169,6 +197,11 @@ class _ChatListState extends State<ChatList> {
     _seenSendEpoch = widget.state.sendEpoch;
     _built.clear();
     _previousKeys = const {};
+    // 目录：换会话后「读到的全部轮次」属于上一个会话，必须丢掉
+    // （否则新会话的目录里挂着旧会话的提问）。
+    _scannedTurns = const [];
+    _dirEntries = const [];
+    _dirSignature = null;
     _scrollToBottomDeferred(animated: false);
   }
 
@@ -438,6 +471,8 @@ class _ChatListState extends State<ChatList> {
     final state = widget.state;
     final colors = widget.colors;
     _deriveRows(state);
+    // 目录快照每帧推给面板（帧后生效，面板订阅它做就地刷新）。
+    _publishDirectory(_directoryEntries());
 
     final showFab = shouldShowFab(atBottom: _atBottom, scrolling: _scrolling);
 
@@ -501,6 +536,25 @@ class _ChatListState extends State<ChatList> {
                 ),
               ),
             ),
+              // 右侧把手：点一下弹「正文目录」（按轮次列出、点一条跳过去）。
+              // 2026-12-02 用户反馈「右侧完全没有提示」——原来只有一条透明的
+              // 命中区，等于没有入口；现在挂一颗看得见的小胶囊，命中区覆盖
+              // 整条右缘（translucent 让拖动照旧落到下层滚动视图）。
+              if (_rows.length > 1)
+                Positioned(
+                  right: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: DsSpacing.chatDirectoryStripWidth,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onTap: _openDirectory,
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: ChatDirectoryHandle(colors: colors),
+                    ),
+                  ),
+                ),
               // 顶部粘性收起条：被跟踪块的标题行滑出视口顶后接管「收起」。
               ListenableBuilder(
                 listenable: state,
@@ -557,6 +611,235 @@ class _ChatListState extends State<ChatList> {
     return 0;
   }
 
+  // ---- 正文目录（按轮次列出、点一条跳过去）----
+
+  /// 目录条目（按行序列指纹缓存）。
+  List<ChatDirectoryEntry> _directoryEntries() {
+    final signature = '$_rowsSignature|${_scannedTurns.length}';
+    if (_dirSignature != signature) {
+      _dirSignature = signature;
+      final loaded = chatDirectoryEntries(_rows);
+      _dirEntries =
+          _scannedTurns.isEmpty ? loaded : mergeDirectoryEntries(loaded, _scannedTurns);
+    }
+    return _dirEntries;
+  }
+
+  /// 打开正文目录，点某条就跳过去。
+  ///
+  /// 面板订阅 [_dirFeed]：点「加载更早的消息」就地翻页、条目自己长出来，
+  /// 不再关掉重开。
+  Future<void> _openDirectory() async {
+    if (_directoryEntries().isEmpty) return;
+    _publishDirectory(_directoryEntries());
+    final picked = await showChatDirectory(
+      context,
+      colors: widget.colors,
+      feed: _dirFeed,
+      onScan: _scanAllTurns,
+    );
+    if (picked == null || !mounted) return;
+    await _jumpToEntry(picked);
+  }
+
+  /// 向服务端把这一会话的全部提问读一遍（目录顶部「读取全部轮次」）。
+  ///
+  /// 只读：不往正文里塞消息，点某一轮时才由 [_jumpToEntry] 按需翻页。
+  Future<void> _scanAllTurns() async {
+    final state = widget.state;
+    final id = state.sessionId;
+    if (id == null || id.isEmpty || _scanning) return;
+    final before = _oldestSeq(state);
+    if (before == null) return;
+    setState(() => _scanning = true);
+    _publishDirectory(_dirEntries);
+    try {
+      final turns = await _scanTurns(state, id, before);
+      if (!mounted || state.sessionId != id) return;
+      _scannedTurns = turns;
+    } catch (_) {
+      // 读失败就保持「只列已加载的那几轮」：目录是辅助入口，不该把整页拖崩。
+    } finally {
+      if (mounted && state.sessionId == id) {
+        setState(() => _scanning = false);
+        _publishDirectory(_directoryEntries());
+      }
+    }
+  }
+
+  /// 扫这一会话更早的提问：优先窄口帧，被拒就退回逐页 history。
+  ///
+  /// `history-questions`（能力位 `history-questions-v1`）由服务端自己翻页、
+  /// 只回每轮那句提问，比逐页拉全文便宜一个量级；只有老桥**在帧上回
+  /// `UNKNOWN_TYPE` / `NOT_IMPLEMENTED`** 时才回到逐页那条路（客户端先帧、
+  /// 后回落，且回落原因要说得清）。
+  Future<List<ChatDirectoryEntry>> _scanTurns(
+    ChatState state,
+    String id,
+    int before,
+  ) async {
+    final gateway = state.gateway;
+    if (gateway.hasFrame(historyQuestionsFrame)) {
+      try {
+        return await scanSessionQuestions(
+          fetch: (cursor) => gateway.historyQuestions(id, beforeSeq: cursor),
+          beforeSeq: before,
+        );
+      } on RequestException catch (e) {
+        if (e.code != 'UNKNOWN_TYPE' && e.code != 'NOT_IMPLEMENTED') rethrow;
+      }
+    }
+    return scanSessionTurns(
+      // compact:true：超长字符串被桥压成「首 512 + …truncated… + 尾 512」，
+      // 一整段历史的字节数能小一个量级；目录只要提问前几十个字，摘要够用。
+      fetch: (cursor) => gateway.history(
+        id,
+        maxMessages: 200,
+        beforeSeq: cursor,
+        compact: true,
+      ),
+      beforeSeq: before,
+    );
+  }
+
+  /// 已加载消息里最老的 seq（扫描起点）。
+  int? _oldestSeq(ChatState state) {
+    int? oldest;
+    for (final m in state.messages) {
+      final seq = m.seq;
+      if (seq < 0) continue;
+      if (oldest == null || seq < oldest) oldest = seq;
+    }
+    return oldest;
+  }
+
+  /// 跳到目录点中的那一轮：目标行还没进正文时先往前翻页，翻到了再跳。
+  Future<void> _jumpToEntry(String key) async {
+    var round = 0;
+    while (!_index.containsKey(key) && widget.state.historyHasMore && round++ < 12) {
+      await widget.state.loadOlder();
+      if (!mounted) return;
+    }
+    await _jumpToRow(key);
+  }
+
+  /// 把目录快照推给面板。
+  ///
+  /// 必须帧后再推：build 期间给 ValueNotifier 赋值会同步通知监听者，
+  /// 面板就得在自己的 build 里 markNeedsBuild —— Flutter 不允许。
+  void _publishDirectory(List<ChatDirectoryEntry> entries) {
+    final state = widget.state;
+    final view = ChatDirectoryView(
+      entries: entries,
+      hasOlder: state.historyHasMore,
+      loading: state.loadingOlder,
+      scanning: _scanning,
+      full: _scannedTurns.isNotEmpty,
+    );
+    final old = _dirFeed.value;
+    if (identical(old.entries, view.entries) &&
+        old.hasOlder == view.hasOlder &&
+        old.loading == view.loading &&
+        old.scanning == view.scanning &&
+        old.full == view.full) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _dirFeed.value = view;
+    });
+  }
+
+  /// 滚到主键为 [key] 的那一行，把它的上沿对到正文区上沿。
+  ///
+  /// 懒加载列表里一次算不准：跳过去之后上方的行才陆续构建，内容高度一变，
+  /// 目标又被推走。所以改成伺服 —— 每帧量目标行与视口的全局坐标差、差多少
+  /// 补多少，行一挂上树就必然收敛（最多十轮）。
+  Future<void> _jumpToRow(String key) async {
+    final start = _index[key];
+    if (start == null || !_scroll.hasClients) return;
+    // 用户主动跳到历史，就别再被新内容拽回底部。
+    _wantsBottom = false;
+
+    _scroll.position.jumpTo(
+      _estimateOffsetFor(start).clamp(
+        _scroll.position.minScrollExtent,
+        _scroll.position.maxScrollExtent,
+      ),
+    );
+
+    for (var round = 0; round < 10; round++) {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || !_scroll.hasClients) return;
+      final pos = _scroll.position;
+      final row = _index[key];
+      if (row == null) return; // 这一行没了（会话被清空/被折叠）
+
+      final box = _rowKeys[key]?.currentContext?.findRenderObject();
+      if (box is RenderBox && box.attached) {
+        // 目标行上沿离视口上沿还有多远：正数 = 在下方（要往下滚），负数反之。
+        final viewport = RenderAbstractViewport.of(box);
+        final gap = box.localToGlobal(Offset.zero, ancestor: viewport).dy;
+        if (gap.abs() < 1) return;
+        pos.jumpTo(
+          (pos.pixels + gap).clamp(pos.minScrollExtent, pos.maxScrollExtent),
+        );
+        continue;
+      }
+
+      // 正在前插更早的历史：这一帧别按估值外推（行缓存刚清空、目标行的
+      // box 可能暂时为空），等它落定再量。
+      if (widget.state.loadingOlder) continue;
+
+      // 目标行这一帧还没构建：拿最近的已构建行 + 平均行高外推一段。
+      final nearest = _nearestBuiltIndex(row);
+      if (nearest == null) return;
+      final nearBox =
+          _rowKeys[_rows[nearest].key]?.currentContext?.findRenderObject();
+      if (nearBox is! RenderBox || !nearBox.attached) return;
+      final nearOffset = RenderAbstractViewport.of(nearBox)
+          .getOffsetToReveal(nearBox, 0.0)
+          .offset;
+      final step = nearOffset + (row - nearest) * _averageRowExtent();
+      pos.jumpTo(step.clamp(pos.minScrollExtent, pos.maxScrollExtent));
+    }
+  }
+
+  /// 按行号在两极之间线性插值：0 → 最旧（`minScrollExtent`，负方向），
+  /// 末行 → 最新（`maxScrollExtent`）。只是估值，用来把目标行滚进构建范围。
+  double _estimateOffsetFor(int index) => estimateRowOffset(
+    index: index,
+    rowCount: _rows.length,
+    minExtent: _scroll.position.minScrollExtent,
+    maxExtent: _scroll.position.maxScrollExtent,
+  );
+
+  /// 离 [index] 最近、且这一帧挂在树上的行下标。
+  int? _nearestBuiltIndex(int index) {
+    int? best;
+    var bestGap = 1 << 30;
+    for (final entry in _rowKeys.entries) {
+      if (entry.value.currentContext == null) continue;
+      final i = _index[entry.key];
+      if (i == null) continue;
+      final gap = (i - index).abs();
+      if (gap < bestGap) {
+        bestGap = gap;
+        best = i;
+      }
+    }
+    return best;
+  }
+
+  /// 平均行高（整段可滚区域 / 行数），只当外推步长用。
+  double _averageRowExtent() {
+    if (_rows.isEmpty) return 0;
+    final pos = _scroll.position;
+    final total = pos.maxScrollExtent - pos.minScrollExtent;
+    if (total <= 0) return 0;
+    return total / _rows.length;
+  }
+
   Widget _buildRow(int index, ChatState state, double columnMax) {
     if (index < 0 || index >= _rows.length) return const SizedBox.shrink();
     final row = _rows[index];
@@ -582,6 +865,9 @@ class _ChatListState extends State<ChatList> {
     final keyed = KeyedSubtree(
       key: ValueKey<String>(row.key),
       child: Center(
+        // 行级 GlobalKey 只给目录跳转量位置用（`_jumpToRow`）；元素的复用
+        // 键仍是外层那个 ValueKey，两者互不影响。
+        key: _rowKeys.putIfAbsent(row.key, GlobalKey.new),
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: columnMax),
           child: Padding(
