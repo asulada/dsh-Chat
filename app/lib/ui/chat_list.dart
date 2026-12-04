@@ -177,6 +177,7 @@ class _ChatListState extends State<ChatList> {
     _seenSendEpoch = widget.state.sendEpoch;
     _scroll.addListener(_onScrollPosition);
     widget.state.addListener(_onStateChanged);
+    FocusManager.instance.addListener(_onFocusChanged);
     // 初始打开会话：直接滚到底（官方行为，从最新消息开始看）。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scroll.hasClients) return;
@@ -198,6 +199,7 @@ class _ChatListState extends State<ChatList> {
   void dispose() {
     _settleTimer?.cancel();
     widget.state.removeListener(_onStateChanged);
+    FocusManager.instance.removeListener(_onFocusChanged);
     _dirFeed.dispose();
     _scroll.removeListener(_onScrollPosition);
     _scroll.dispose();
@@ -696,6 +698,32 @@ class _ChatListState extends State<ChatList> {
         _scrollToBottomDeferred(animated: false);
       }
     });
+  }
+
+  // ---- 列表里的输入框（提问卡的自定义回答框）获得焦点 / 键盘弹起 ----
+
+  /// 列表里的输入框拿到焦点就主动滚到底。
+  ///
+  /// 键盘弹起后 Flutter 只把光标「勉强塞进视口底边」，而正文视口底边正好压在
+  /// 输入条上沿之下 6dp（`chatListOverlap`）并叠着渐隐羽化——塞进去的那一行
+  /// 仍然被输入条盖住。2026-12-04 真机反馈「输入自定义回答，输入框被下面的
+  /// 思考栏遮挡」。滚到底之后提问卡整体落在渐隐带之上，输入框自然露出来。
+  void _onFocusChanged() {
+    if (!mounted) return;
+    final ctx = FocusManager.instance.primaryFocus?.context;
+    if (ctx == null) return;
+    // 只认列表内部的可编辑控件：输入条自己的输入框不在这个子树里。
+    var editableInside = false;
+    ctx.visitAncestorElements((e) {
+      if (e.widget is EditableText) {
+        editableInside = true;
+        return false;
+      }
+      return e != context;
+    });
+    if (!editableInside) return;
+    _wantsBottom = true;
+    _scrollToBottomDeferred(animated: false);
   }
 
   /// ChatState 每次 notifyListeners（流式 delta / 提交 / 会话切换）都到这里。
