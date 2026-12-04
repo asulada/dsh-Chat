@@ -77,3 +77,20 @@ bool isUserScrollGesture(ScrollNotification notification) {
 
 /// 会话切换时重置的初始意图。
 const bool kInitialWantsBottom = true;
+
+/// 冻结结束要不要补滚一次底。
+///
+/// 「解冻后补滚底」的本来用途是补偿**冻结期间新增的内容**（流式正文长高时列表
+/// 不跟，解冻后再追上）。所以只有当滚动期间内容真的长高了才补：内容没变的滚动
+/// 是别人发起的（输入框把光标滚进视野、键盘弹起等），补滚底等于把刚挪出来的
+/// 位置硬拽回去 —— 2026-12-03 用户报的「在提问卡里打字，正文掉一下又回来」
+/// 就是光标自滚撞上这一下。
+bool shouldRepinAfterSettle({
+  required bool wantsBottom,
+  required bool atBottom,
+  required double extentWhenScrollStarted,
+  required double extentNow,
+}) {
+  if (!wantsBottom || atBottom) return false;
+  return extentNow > extentWhenScrollStarted + 0.5;
+}
