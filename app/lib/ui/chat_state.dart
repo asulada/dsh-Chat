@@ -771,12 +771,13 @@ class ChatState extends ChangeNotifier
     String? viewSessionId = sessionId;
     try {
       DshLog.w('ui send start sid=$sessionId mode=$mode');
-      // 建会话通道：新会话一律走 session-create{rootId,cwd}（工作目录必选，
-      // 见本方法开头的守卫）。模式（Agent 预设）随 session-create 的
+      // 建会话通道：新会话一律走 createSessionAtLocation（先找到/登记该目录的
+      // 工作区，再带 workspaceId 建会话——只带 cwd 建的会话桌面端落「未分类」）。
+      // 工作目录必选，见本方法开头的守卫。模式（Agent 预设）随 session-create 的
       // agentPreset 字段下发（bridge ws-sessions.ts:49-95 支持该字段）。
       if (sessionId == null) {
         final loc = pendingLocation!;
-        final sid = await _gateway.createSessionAt(
+        final sid = await _gateway.createSessionAtLocation(
           rootId: loc.rootId,
           cwd: loc.cwd,
           agentPreset: setup.agentPresetId,
@@ -927,7 +928,7 @@ class ChatState extends ChangeNotifier
     }
     String? sid;
     try {
-      sid = await _gateway.createSessionAt(
+      sid = await _gateway.createSessionAtLocation(
         rootId: loc.rootId,
         cwd: loc.cwd,
         agentPreset: setup.agentPresetId,

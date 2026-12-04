@@ -226,7 +226,8 @@ extension GatewayApi on GatewayClient {
   /// session-create 带 rootId+cwd（ws-sessions.ts:48 handleSessionCreate，
   /// 语义与 REST POST /chat/sessions 的 [rootId,path] 一致）：[rootId] 空 =
   /// 首个授权根；[cwd] 是根内相对路径（WirePath），'' = 会话目录就是根。
-  /// 不带 workspaceId → 会话落「未分组」（session_groups.dart 分组语义）。
+  /// 不带 workspaceId → 会话落「未分组」（session_groups.dart 分组语义），
+  /// 桌面端也会把它算进「未分类」——新会话请改走 [createSessionAtLocation]。
   /// 应答 kind=session-created{sessionId,rootId}。
   /// 注意：失败必须显式报错，不要静默回退手机工作区——那等于「建到了
   /// 用户没选的地方」（ws-sessions.ts 防呆注释的同款精神）。
@@ -247,6 +248,51 @@ extension GatewayApi on GatewayClient {
       throw RequestException('BAD_REPLY', 'session-create 应答缺 sessionId');
     }
     return sid;
+  }
+
+  /// 在授权根指定目录建会话，并**把会话归进该目录的 DSH 工作区**（2026-12-04
+  /// 真机：同一条会话手机端显示在「dsh-Chat」组里，DSH 桌面端却落在「未分类」）。
+  ///
+  /// 为什么不能只带 rootId+cwd：桌面端按会话在核心里登记的 `workspaceId` 归组，
+  /// 只带 cwd 建出来的会话在核心里没有工作区绑定，桌面端只能把它放进「未分类」；
+  /// 手机端的组名是桥按 cwd 反查工作区得出的（chat/sessions.ts:136 的
+  /// `workspaceByLocation`），所以两端看起来对不上。
+  ///
+  /// 顺序：先在已加载的工作区清单里找 (rootId, cwd) → 找不到就 REST 登记一个
+  /// （幂等，目录已存在即返回既有工作区）→ 带 workspaceId 建会话。
+  /// 任何一个环节不被支持（老桥没有 REST 工作区面、设备缺 chat.write scope）
+  /// 就退回 [createSessionAt]，宁可落「未分类」也不能建不出会话。
+  Future<String> createSessionAtLocation({
+    String? rootId,
+    String cwd = '',
+    String? agentPreset,
+  }) async {
+    String? workspaceId;
+    try {
+      workspaceId = await workspaceIdAt(rootId: rootId, path: cwd);
+    } on RequestException catch (e) {
+      DshLog.w('gw 工作区登记失败 ${e.code}，退回 rootId+cwd 建会话');
+    }
+    if (workspaceId != null) {
+      return createSessionInWorkspace(workspaceId, agentPreset: agentPreset);
+    }
+    return createSessionAt(rootId: rootId, cwd: cwd, agentPreset: agentPreset);
+  }
+
+  /// (rootId, 根内相对路径) 对应的工作区 id，没有就登记一个。
+  /// [rootId] 为空（= 首个授权根）时不去猜是哪个根：登记工作区必须挑明根，
+  /// 猜错会把另一个根下同名目录登记成工作区。
+  Future<String?> workspaceIdAt({
+    String? rootId,
+    required String path,
+  }) async {
+    final rid = rootId;
+    if (rid == null || rid.isEmpty) return null;
+    final listing = await workspaceListing();
+    for (final w in listing.workspaces) {
+      if (w.rootId == rid && w.path == path) return w.id;
+    }
+    return createWorkspaceRest(rootId: rid, path: path);
   }
 
   /// 目录浏览（file-list 帧，ws-files.ts:41；同 REST GET /roots/{id}/entries）。

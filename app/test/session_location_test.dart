@@ -18,12 +18,18 @@ class RecordingGateway extends GatewayClient {
 
   final List<(String, Map<String, dynamic>)> requests = [];
 
+  /// 假的 `workspaces` 帧内容；留空时该帧按未连接失败（走老桥兜底路径）。
+  List<Map<String, dynamic>> workspaces = [];
+
   @override
   Future<Map<String, dynamic>> request(
     String type,
     Map<String, dynamic> payload,
   ) async {
     requests.add((type, payload));
+    if (type == 'workspaces' && workspaces.isNotEmpty) {
+      return <String, dynamic>{'workspaces': workspaces};
+    }
     if (type == 'session-create') {
       return <String, dynamic>{'sessionId': 'sid-at-dir'};
     }
@@ -111,6 +117,50 @@ void main() {
       expect(created.single.$2['cwd'], 'projects/dsh');
       expect(state.pendingLocation, isNull); // 目录已定死
       expect(state.sessionId, 'sid-at-dir'); // 预建会话已挂上
+    });
+
+    // 2026-12-04 真机：同一条会话手机端显示在「dsh-Chat」组，桌面端却落
+    // 「未分类」——桌面端按会话在核心里登记的 workspaceId 归组，只带 cwd 建的
+    // 会话没有绑定。现在建会话前先把该目录的工作区找出来（或登记），带
+    // workspaceId 建会话。
+    test('该目录已有工作区：session-create 带 workspaceId，不带 rootId/cwd', () async {
+      final gw = RecordingGateway()
+        ..workspaces = [
+          {'id': 'ws-1', 'title': 'dsh-Chat', 'rootId': 'root-9', 'path': 'projects/dsh'},
+          {'id': 'ws-2', 'title': 'other', 'rootId': 'root-9', 'path': 'elsewhere'},
+        ];
+      final state = ChatState(gw);
+      state.setPendingLocation(
+        const SessionLocation(rootId: 'root-9', cwd: 'projects/dsh', label: 'x'),
+      );
+
+      await state.send('你好');
+
+      final created =
+          gw.requests.where((r) => r.$1 == 'session-create').toList();
+      expect(created, hasLength(1));
+      expect(created.single.$2['workspaceId'], 'ws-1');
+      expect(created.single.$2.containsKey('rootId'), isFalse);
+      expect(created.single.$2.containsKey('cwd'), isFalse);
+      expect(state.sessionId, 'sid-at-dir');
+    });
+
+    test('工作区清单读不到（老桥/断链）：退回 session-create{rootId,cwd}', () async {
+      final gw = RecordingGateway();
+      final state = ChatState(gw);
+      state.setPendingLocation(
+        const SessionLocation(rootId: 'root-9', cwd: 'projects/dsh', label: 'x'),
+      );
+
+      await state.send('你好');
+
+      // 先探过一次工作区清单，失败后才回退——两条路都要能建出会话。
+      expect(gw.requests.map((r) => r.$1), contains('workspaces'));
+      final created =
+          gw.requests.where((r) => r.$1 == 'session-create').toList();
+      expect(created, hasLength(1));
+      expect(created.single.$2['rootId'], 'root-9');
+      expect(created.single.$2['cwd'], 'projects/dsh');
     });
 
     test('未选目录：拒绝发送并提示先选工作目录', () async {
