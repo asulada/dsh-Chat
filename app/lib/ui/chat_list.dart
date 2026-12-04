@@ -122,6 +122,13 @@ class _ChatListState extends State<ChatList> {
   /// 见 `_onScrollMetrics`。
   double _lastMetricsViewport = 0;
 
+  /// 上一帧的可滚动长度：视口变矮时它会等量变大，用来判「刚才是不是就在底部」。
+  ///
+  /// 2026-12-05 真机：「不在正文最底部输入文字到输入框，就会自动跳到最底部」——
+  /// 输入框随着草稿换行长高，视口就矮一截，列表就当成「贴底被顶掉了」补滚一次。
+  /// 只认「刚才真在底部」这一种情形，往上翻着读的时候一律不动。
+  double _lastMetricsExtent = 0;
+
   /// 上次看到的 `ChatState.sendEpoch`：变了说明用户刚点了发送。
   ///
   /// 用户往上翻历史时 `_wantsBottom` 被置 false，他自己发的消息进来也不会
@@ -224,6 +231,9 @@ class _ChatListState extends State<ChatList> {
     _atBottom = true;
     _scrolling = false;
     _seenSendEpoch = widget.state.sendEpoch;
+    // 视口快照也归零：新会话第一帧只当基准，别拿上一会话的量去判「贴底被顶掉」。
+    _lastMetricsViewport = 0;
+    _lastMetricsExtent = 0;
     _built.clear();
     _rowKeys.clear();
     _dirSignature = null;
@@ -672,18 +682,22 @@ class _ChatListState extends State<ChatList> {
   /// 视口高度变了（底部条冒出来/收起来、键盘弹起）但滚动位置没变：
   /// 原本贴着底的那一行就被推到新条下面去了，这里补一次贴底。
   bool _onScrollMetrics(ScrollMetricsNotification n) {
-    final vp = n.metrics.viewportDimension;
+    final m = n.metrics;
     final prev = _lastMetricsViewport;
-    _lastMetricsViewport = vp;
-    if (prev <= 0 || vp >= prev - 0.5) return false;
+    final prevExtent = _lastMetricsExtent;
+    _lastMetricsViewport = m.viewportDimension;
+    _lastMetricsExtent = m.maxScrollExtent;
+    if (prev <= 0 || m.viewportDimension >= prev - 0.5) return false;
     // 选中正文时不滚：滚一下选区菜单就收起来了（见 `_selectionHeld`）。
     if (_selectionHeld) return false;
+    // 用户关掉了「输入时自动滚到底部」：只有发送才跳。
+    if (!appSettings.inputJumpToBottom) return false;
     if (!_wantsBottom || !_scroll.hasClients) return false;
     final pos = _scroll.position;
-    if (pos.maxScrollExtent - pos.pixels <= kAtBottomTolerance) {
-      // 仍然算贴着底：通知下面那些行会自己跟上，不用动。
-      return false;
-    }
+    // 视口变矮的必要代价是 maxScrollExtent 等量变大。只有「变矮之前就贴着底」
+    // 才该跟；往上翻着读的时候距离远大于这一截，说明用户在看旧内容——不拽他下来
+    // （2026-12-05 真机：输入框随草稿换行长高，正文就自己跳到最底部）。
+    if (prevExtent - pos.pixels > kAtBottomTolerance) return false;
     _scrollToBottomDeferred(animated: false);
     return false;
   }
@@ -725,7 +739,9 @@ class _ChatListState extends State<ChatList> {
         atBottom: _atBottom,
         extentWhenScrollStarted: _extentAtScrollStart,
         extentNow: extentNow,
-      )) {
+      ) &&
+          // 同上：关掉「输入时自动滚到底部」后，只为流式正文补滚底。
+          (appSettings.inputJumpToBottom || widget.state.streaming)) {
         _scrollToBottomDeferred(animated: false);
       }
     });
@@ -788,6 +804,10 @@ class _ChatListState extends State<ChatList> {
     }
     // 有选区（菜单可能正开着）就别滚：滚动会把选区菜单收掉。
     if (_selectionHeld) return;
+    // 用户关掉了「输入时自动滚到底部」：状态变一下就跟过去（历史重拉、草稿换行
+    // 把输入条撑高…）这件事只在他自己开着时才做。发送走 sendEpoch 那条路，
+    // 模型回复是 streaming，两者都不受这个开关影响。
+    if (!appSettings.inputJumpToBottom && !widget.state.streaming) return;
     final hasItems = widget.state.messages.isNotEmpty || widget.state.streaming;
     if (!shouldAutoFollow(
       wantsBottom: _wantsBottom,

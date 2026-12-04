@@ -98,9 +98,9 @@ void main() {
 
   testWidgets('diagnostics switch is wired', (tester) async {
     await pump(tester);
-    // 四个 Switch：字号跟随系统、显示代码工作视图（通用）、更新走代理（关于）、
-    // 记录诊断日志。按所在行取而不是按下标取——再往设置页加开关就会错位。
-    expect(find.byType(Switch), findsNWidgets(4));
+    // 五个 Switch：字号跟随系统、显示代码工作视图（通用）、
+    // 输入时自动滚到底部（通用）、更新走代理（关于）、记录诊断日志。
+    expect(find.byType(Switch), findsNWidgets(5));
     final diagRow = find
         .ancestor(of: find.text('记录诊断日志'), matching: find.byType(Row))
         .first;
@@ -166,6 +166,18 @@ void main() {
     expect(workView.value, isFalse);
     workView.onChanged!(true);
     expect(appSettings.codeWorkView, isTrue);
+
+    // 输入时自动滚到底部（2026-12-05 用户要求：默认打开，关掉后只有发送才跳）。
+    final followRow = find
+        .ancestor(of: find.text('输入时自动滚到底部'), matching: find.byType(Row))
+        .first;
+    final follow = tester.widget<Switch>(
+      find.descendant(of: followRow, matching: find.byType(Switch)),
+    );
+    expect(follow.value, isTrue, reason: '默认打开');
+    follow.onChanged!(false);
+    expect(appSettings.inputJumpToBottom, isFalse);
+    appSettings.setInputJumpToBottom(true);
     expect(tester.takeException(), isNull);
   });
 

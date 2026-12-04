@@ -158,6 +158,13 @@ class AppSettings extends ChangeNotifier {
   CollapseTiming _collapseTiming = CollapseTiming.completion;
   FoldedReplies _foldedReplies = FoldedReplies.all;
   bool _codeWorkView = false;
+
+  /// 「输入时自动滚到底部」：用户在输入框打字时，正文列表是否跟到底部。
+  ///
+  /// 用户 2026-12-05 要求：往上翻着历史打字，正文不该自己跳到最底部——
+  /// 只有点发送才跳。这个开关默认打开（＝既有行为），关掉后「打字就跳」消失，
+  /// 发送、模型回复这些仍然贴底。
+  bool _inputJumpToBottom = true;
   /// 更新检查与 APK 下载的代理（`socks5://host:port` / `http://host:port`，
   /// 空串 = 直连）。dart:io 不读系统代理，必须 App 内自己给（2026-12-02）。
   String _updateProxy = '';
@@ -175,6 +182,7 @@ class AppSettings extends ChangeNotifier {
   CollapseTiming get collapseTiming => _collapseTiming;
   FoldedReplies get foldedReplies => _foldedReplies;
   bool get codeWorkView => _codeWorkView;
+  bool get inputJumpToBottom => _inputJumpToBottom;
   String get updateProxy => _updateProxy;
   bool get updateProxyEnabled => _updateProxyEnabled;
 
@@ -220,6 +228,7 @@ class AppSettings extends ChangeNotifier {
       final fr = j['foldedReplies'];
       _foldedReplies = FoldedReplies.fromJsonName(fr is String ? fr : null);
       _codeWorkView = j['codeWorkView'] == true;
+      _inputJumpToBottom = j['inputJumpToBottom'] != false;
       final up = j['updateProxy'];
       _updateProxy = up is String ? up.trim() : '';
       _updateProxyEnabled = j['updateProxyEnabled'] == true;
@@ -242,6 +251,7 @@ class AppSettings extends ChangeNotifier {
           'collapseTiming': _collapseTiming.jsonName,
           'foldedReplies': _foldedReplies.jsonName,
           'codeWorkView': _codeWorkView,
+          'inputJumpToBottom': _inputJumpToBottom,
           'updateProxy': _updateProxy,
           'updateProxyEnabled': _updateProxyEnabled,
         }),
@@ -315,6 +325,13 @@ class AppSettings extends ChangeNotifier {
     _save();
   }
 
+  void setInputJumpToBottom(bool v) {
+    if (_inputJumpToBottom == v) return;
+    _inputJumpToBottom = v;
+    notifyListeners();
+    _save();
+  }
+
   /// 存用户在设置里填的代理原文（带协议前缀）；传空串即清掉地址。
   ///
   /// 只改地址，不动开关：填了不启用就是备着，用户 2026-12-02 明确要求
@@ -349,6 +366,7 @@ class AppSettings extends ChangeNotifier {
     _collapseTiming = CollapseTiming.completion;
     _foldedReplies = FoldedReplies.all;
     _codeWorkView = false;
+    _inputJumpToBottom = true;
     notifyListeners();
     await _save();
   }

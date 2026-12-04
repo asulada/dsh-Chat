@@ -1,4 +1,4 @@
-﻿/// 列表里的输入框获得焦点要贴底（2026-12-04 真机反馈）。
+/// 列表里的输入框获得焦点要贴底（2026-12-04 真机反馈）。
 ///
 /// 用户报「输入自定义回答，输入框被下面的思考栏遮挡」。自定义回答框在提问卡
 /// 尾部、也就是列表最后一行；它出现时列表不会自己往下走，于是这一行落在视口
@@ -10,6 +10,7 @@ library;
 
 import 'package:dshchat/bridge/gateway.dart';
 import 'package:dshchat/bridge/history_page.dart';
+import 'package:dshchat/design/app_settings.dart';
 import 'package:dshchat/design/tokens.dart';
 import 'package:dshchat/ui/chat_list.dart';
 import 'package:dshchat/ui/chat_state.dart';
@@ -171,6 +172,153 @@ void main() {
       pos.maxScrollExtent - pos.pixels,
       lessThanOrEqualTo(kAtBottomTolerance),
       reason: '视口变矮后要重新贴到新底部，否则最后一行被新冒出来的条盖住',
+    );
+  });
+
+  // 2026-12-05 真机：「不在正文最底部输入文字到输入框，就会自动跳到最底部」——
+  // 输入框随草稿换行长高、排队条冒出来，视口就矮一截；那时用户明明在上面读，
+  // 列表却把他拽回底部。口径：只有「变矮之前就在底部」才补贴底。
+  testWidgets('往上翻着读时视口变矮，正文不跟着跳到底部', (tester) async {
+    tester.view.physicalSize = const Size(1080, 1800);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    final gateway = GatewayClient(baseUrl: 'http://127.0.0.1:1');
+    final state = ChatState(gateway);
+    addTearDown(state.dispose);
+    state.sessionId = 's1';
+    state.messages = <ChatMessage>[
+      for (var i = 0; i < 30; i++)
+        ChatMessage(
+          role: i.isEven ? 'user' : 'assistant',
+          text: '第 $i 条消息，够长一行，用来把可滚区域撑起来。',
+          seq: i + 1,
+        ),
+    ];
+
+    var height = 600.0;
+    late StateSetter reHeight;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) {
+              reHeight = setState;
+              return SizedBox(
+                width: 360,
+                height: height,
+                child: ChatList(state: state, colors: DsColors(false)),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final scrollable = find.descendant(
+      of: find.byType(CustomScrollView),
+      matching: find.byType(Scrollable),
+    );
+    final pos = tester.state<ScrollableState>(scrollable.first).position;
+
+    // 用户往上翻着读（不是拖拽，粘性意图 still true——正是真机那种状态）。
+    pos.jumpTo(pos.maxScrollExtent - 300);
+    await tester.pump();
+    final pixelsBefore = pos.pixels;
+    expect(
+      pos.maxScrollExtent - pos.pixels,
+      greaterThan(kAtBottomTolerance * 4),
+      reason: '先确认用户确实在离底部很远的地方',
+    );
+
+    // 输入框换行把底部条撑高：视口 600 → 470。
+    height = 470;
+    reHeight(() {});
+    await tester.pumpAndSettle();
+
+    expect(
+      pos.pixels,
+      pixelsBefore,
+      reason: '用户在上面读内容时，视口变矮不该把正文拽回最底部',
+    );
+  });
+
+  // 2026-12-05 用户要求：给个设置，「关闭就不跳了，打开才跳，默认打开」。
+  // 关掉后发送照样要跳（那是他自己发的消息，必须看得见）。
+  testWidgets('关掉「输入时自动滚到底部」后，只有发送才贴底', (tester) async {
+    tester.view.physicalSize = const Size(1080, 1800);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    appSettings.setInputJumpToBottom(false);
+    addTearDown(() => appSettings.setInputJumpToBottom(true));
+
+    final gateway = GatewayClient(baseUrl: 'http://127.0.0.1:1');
+    final state = _PokeState(gateway);
+    addTearDown(state.dispose);
+    state.sessionId = 's1';
+    state.messages = <ChatMessage>[
+      for (var i = 0; i < 30; i++)
+        ChatMessage(
+          role: i.isEven ? 'user' : 'assistant',
+          text: 'message $i lorem ipsum dolor sit amet',
+          seq: i + 1,
+        ),
+    ];
+
+    var tailHeight = 0.0;
+    late StateSetter rebuild;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) {
+              rebuild = setState;
+              return SizedBox(
+                width: 360,
+                height: 600,
+                child: ChatList(
+                  state: state,
+                  colors: DsColors(false),
+                  trailing: SizedBox(height: tailHeight),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final scrollable = find.descendant(
+      of: find.byType(CustomScrollView),
+      matching: find.byType(Scrollable),
+    );
+    final pos = tester.state<ScrollableState>(scrollable.first).position;
+    pos.jumpTo(pos.maxScrollExtent - 200);
+    await tester.pump();
+    final pixelsBefore = pos.pixels;
+
+    // 内容变高 + 一次状态刷新（历史重拉、草稿换行这类）——开关关着就不许跟。
+    tailHeight = 400;
+    rebuild(() {});
+    state.poke();
+    // 用 pumpAndSettle：跟随是 animateTo，只 pump 两帧动画还没走完，断言会假通过。
+    await tester.pumpAndSettle();
+    expect(
+      pos.pixels,
+      pixelsBefore,
+      reason: '关掉「输入时自动滚到底部」后，状态变化不该把正文拽到底部',
+    );
+
+    // 发消息：sendEpoch 变了就必须贴底。
+    state.sendEpoch += 1;
+    state.poke();
+    await tester.pumpAndSettle();
+    expect(
+      pos.maxScrollExtent - pos.pixels,
+      lessThanOrEqualTo(kAtBottomTolerance),
+      reason: '自己发的消息必须滚到看得见的地方',
     );
   });
 

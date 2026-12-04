@@ -251,6 +251,13 @@ class _GeneralSection extends StatelessWidget {
           value: appSettings.codeWorkView,
           onChanged: appSettings.setCodeWorkView,
         ),
+        _SwitchRow(
+          colors: c,
+          title: '输入时自动滚到底部',
+          description: '在输入框打字时正文跟到最新一条；关掉后只有点发送才跳到底部',
+          value: appSettings.inputJumpToBottom,
+          onChanged: appSettings.setInputJumpToBottom,
+        ),
       ],
     );
   }
