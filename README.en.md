@@ -234,11 +234,9 @@ flutter build hap --release --no-codesign
 |---|---|
 | [`ci.yml`](.github/workflows/ci.yml) | `docs-check` + `flutter analyze` + `flutter test` (616); uses the Flutter-OH SDK |
 | [`release.yml`](.github/workflows/release.yml) | On a tag: Ubuntu builds the APK, `macos-15` builds an unsigned IPA; HAP is an optional self-hosted job (`BUILD_HAP=true` plus a real HarmonyOS SDK) |
-| [`mirror-sync.yml`](.github/workflows/mirror-sync.yml) | Gitee → GitHub mirror; GitHub is a read-only mirror, day-to-day pushes go to Gitee |
 
-`scripts/release.sh` runs the gates, builds the APK/HAP, optionally signs the HAP, backfills the
-README, creates the two-site releases and verifies the uploaded assets. See
-[`docs/project/RELEASE.md`](docs/project/RELEASE.md).
+Source, issues, releases and CI all live on GitHub: push a tag, `release.yml` builds the packages
+and creates the Release. See [`docs/project/RELEASE.md`](docs/project/RELEASE.md).
 
 ## Repository layout
 

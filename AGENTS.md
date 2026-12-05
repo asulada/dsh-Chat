@@ -213,7 +213,10 @@ flutter build hap --debug --no-codesign    # 产物 app/build/ohos/hap/entry-def
   （`westanke/*` → Gitee 主站 + AtomGit 备站），本仓不用：
   `scripts/setup-remotes.sh`、`scripts/push-all.sh`、`scripts/ci/mirror-push.sh`、
   `scripts/sync-gitee-release.sh`、`scripts/release.sh --publish`、
-  `.github/workflows/mirror-sync.yml`、`.gitcode/workflows/release-android.yml`。
+  `.gitcode/workflows/release-android.yml`。
+- **Gitee → GitHub 的镜像与 Release 回填已删除**（2026-12-05 用户要求「去掉从 gitee 同步包的逻辑」：
+  删掉 `.github/workflows/mirror-sync.yml` 与 `scripts/ci/sync-releases.py`）。本仓与 Gitee 之间
+  不再有任何自动通路：包只由 `release.yml` 在 GitHub 上出，Release 也只建在 GitHub。
 - 本仓的发布只走 GitHub：打 tag → `release.yml` 出 APK / 未签名 IPA 并建 Release；
   应用内更新检查查的也是 `asulada/dsh-Chat`（`app/lib/bridge/release_check.dart` 的 `_repo`），
   配套桥的版本检查查 `asulada/dsh-remote-bridge`（`app/lib/bridge/bridge_version.dart`）。
@@ -268,20 +271,15 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
   本机脚本兜底建 Release 并用「tag 维度 upload_url + PUT」补传，幂等；回读验证 SHA 一致，
   AtomGit 附件缺失只提示不失败。详见 `docs/project/RELEASE.md` §3.5）。**推送须用户明确同意**（见上）。
 - 阶段 C（iOS IPA，两段式：本机 Linux 打不了 iOS，产物只在 GitHub Actions macOS）：
-  1. API 触发镜像立即同步（别等 3h cron）：
-     `POST https://api.github.com/repos/westanke/dsh-Chat/actions/workflows/mirror-sync.yml/dispatches -d '{"ref":"main"}'`
-  2. 等 main 就位（约 45s；GitHub main HEAD == 本地 HEAD 才继续）→ tag 随 mirror 上去后
-     release.yml（on: push tags v*）自动跑：ubuntu 用 `scripts/ci/setup-flutter-oh.sh` 装
+  1. 推 tag 到 `origin`（本仓不经任何镜像，GitHub 就是源站）。
+  2. `release.yml`（on: push tags v*）自动跑：ubuntu 用 `scripts/ci/setup-flutter-oh.sh` 装
      Flutter-OH 后打 APK；macos-15（arm64）用同一脚本打未签名 IPA；HAP 是可选 job
      （`vars.BUILD_HAP=true` + self-hosted `[linux, harmonyos]` runner）→ workflow artifact。
-  3. `bash scripts/sync-gitee-release.sh v<ver> <run-id> ios-ipa` 把 IPA 传上 Gitee Release。
-  4. ⚠️ 该脚本会删 Gitee release 旧附件再传——APK/SHA256SUMS 会被删，须用
-     `POST /repos/westanke/dsh-Chat/releases/<id>/attach_files -F file=@…` 重传。
-- 阶段 D（GitHub Release + CI 绿检查）：**Release 对象已随 mirror-sync 自动同步**
-  （`mirror-sync.yml` 的 `releases` job 调 `scripts/ci/sync-releases.py`；每次 `workflow_dispatch`
-  或 3h cron 都会补齐 Gitee 上已有、GitHub 上缺的 Release 与资产，幂等）。
-  要立刻补一次就 `POST /actions/workflows/mirror-sync.yml/dispatches -d '{"ref":"main"}'`，或本机直接跑同一脚本
-  （命令见 §10）。历史上需手工 `POST /releases` 的那段已废弃，保留本机脚本仅作兜底。
+  3. 上游线要把 IPA 传上 Gitee Release 时用 `bash scripts/sync-gitee-release.sh v<ver> <run-id> ios-ipa`；
+     本仓没有 Gitee 远端，不需要这一步。
+- 阶段 D（GitHub Release + CI 绿检查）：`release.yml` 的 `release` job 在 tag 上自动建 Release 并挂附件
+  （幂等：已存在只覆盖同名附件）。**上游线那套「Gitee 建 Release → mirror-sync 回填 GitHub」已从本仓删除**
+  （2026-12-05 删 `mirror-sync.yml` 与 `sync-releases.py`），本仓不再有任何 Gitee 同步步骤。
   ⚠️ GitHub Release 资产的扩展名白名单**不收 `.app`**：上架包以 `…-harmony.app.zip` 名上传
   （**只改名不改字节**，脚本已在正文注明），`SHA256SUMS.txt` 的哈希是对未改名文件的。
   最后查 Actions 全绿（ci.yml 门禁 + release.yml 的 Android / iOS job；HAP job 启用时也要绿）。

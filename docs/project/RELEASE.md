@@ -266,27 +266,18 @@ bash scripts/release.sh --publish
 
 ### 阶段 C · iOS IPA（两段式，本机打不了）
 
-1. 触发镜像立即同步（别等 3 小时 cron）：
-
-   ```sh
-   curl -X POST https://api.github.com/repos/westanke/dsh-Chat/actions/workflows/mirror-sync.yml/dispatches \
-     -d '{"ref":"main"}' -H "Authorization: Bearer <github token>"
-   ```
-
-2. 等 main 就位（约 45 秒；GitHub main HEAD == 本地 HEAD 才继续），
-   tag 随 mirror 上传后 `release.yml`（`on: push tags v*`）自动跑：
+1. 推 tag 到 `origin`（本仓不经任何镜像，GitHub 就是源站）。
+2. `release.yml`（`on: push tags v*`）自动跑：
    ubuntu 用 `scripts/ci/setup-flutter-oh.sh` 装 Flutter-OH 后打 APK；
    macos-15（arm64）用同一脚本打未签名 iOS IPA；
    HAP 是可选 job：仓库变量 `BUILD_HAP=true` 且接好 `[self-hosted, linux, harmonyos]` runner 才跑；
-3. `bash scripts/sync-gitee-release.sh v<ver> <run-id> ios-ipa` 把 IPA 传上 Gitee Release；
-4. ⚠️ 该脚本会**删 Gitee release 旧附件**再传 —— APK / SHA256SUMS 会被删，
-   要用 `POST /repos/westanke/dsh-Chat/releases/<id>/attach_files -F file=@…` 重传。
+3. 上游线要把 IPA 传上 Gitee Release 时用 `bash scripts/sync-gitee-release.sh v<ver> <run-id> ios-ipa`；
+   本仓没有 Gitee 远端，不需要这一步。
 
 ### 阶段 D · GitHub Release（CI 自动）
 
-**Release 对象不随 mirror 同步**（mirror 只搬 git 对象，不搬 Release）。但 tag 一旦在
-GitHub 上出现（你直接推的，或 `mirror-sync.yml` 搬过来的都算），`release.yml` 里的
-`release` job 会自动建 Release 并挂附件，不再需要手工 `curl`：
+tag 一旦在 GitHub 上出现，`release.yml` 里的 `release` job 就会自动建 Release 并挂附件，
+不再需要手工 `curl`：
 
 | 环节 | 行为 |
 |---|---|
@@ -306,19 +297,12 @@ HAP 仍是可选 job（`vars.BUILD_HAP=true` + 自建 runner）。
 > 阶段 B 的 `scripts/release.sh --publish` 与 `sync-gitee-release.sh` 里的坐标都属于那套拓扑。
 > **本仓克隆只连了 GitHub 一个远端**，走上面的自动 Release 即可。
 
-**上游 v1.0.46 起还有一条自动路径**（`mirror-sync.yml` 的 `releases` job）：它跑
-`scripts/ci/sync-releases.py`，拉 Gitee Release 列表，GitHub 缺 Release 就建、缺资产就补
-（幂等；源码包 `v<ver>.zip`/`.tar.gz` 不搬，GitHub 同 tag 会自动生成）。想立刻补一次：
-`POST /actions/workflows/mirror-sync.yml/dispatches -d '{"ref":"main"}'`，或本机直接跑同一脚本：
-
-```sh
-GH_TOKEN=<~/.git-credentials 里的 github token> \
-GITHUB_REPOSITORY=westanke/dsh-Chat python3 scripts/ci/sync-releases.py
-# 加 DRY_RUN=1 只打印不写
-```
+**Gitee → GitHub 的同步已删除**（2026-12-05）：`.github/workflows/mirror-sync.yml` 与
+`scripts/ci/sync-releases.py` 都已移除，本仓不再有「从 Gitee 拉 Release/资产回填 GitHub」这条通路，
+也不再有每 3 小时的镜像 cron。上游线要那条通路时从上游仓取回即可。
 
 ⚠️ GitHub Release 资产的扩展名白名单**不收 `.app`**（`uploads.github.com` 回
-`422 name has a file extension that is not allowed`）——脚本把上架包以
+`422 name has a file extension that is not allowed`）——上架包以
 `dsh-Chat-v<ver>-harmony.app.zip` 上传，**只改名、字节未动**（`.app` 本身就是 zip 容器），
 并在 Release 正文补一句说明；`SHA256SUMS.txt` 的哈希是对未改名文件的，下载后把名字还原即可校验。
 
@@ -352,9 +336,8 @@ GITHUB_REPOSITORY=westanke/dsh-Chat python3 scripts/ci/sync-releases.py
 
 | 站 | 用途 | 凭据位置 |
 |---|---|---|
-| Gitee | **主站**，Release 产物落这里 | `~/.config/dsh-git/tokens.conf` 的 `gitee.com` 行 |
-| AtomGit | **备站**：CI 自动构建 APK 并建 Release/传附件；本机脚本兜底（幂等，见 §3.5） | 同上的 `atomgit.com` 行 |
-| GitHub | **镜像从站**：`mirror-sync.yml` 每 3 小时镜像 refs（`push --mirror`）**并回填 Release 与资产**（`scripts/ci/sync-releases.py`） | `~/.git-credentials` 里的 token（`tokens.conf` 的 github 行已 401 失效，勿用） |
+| GitHub | **本仓唯一的站**：源码、Issue、Release、CI 都在这儿；打 tag 后 `release.yml` 出包并建 Release | `~/.ssh/id_ed25519_github`（SSH）；API 用 `~/.git-credentials` 里的 token |
+| Gitee / AtomGit | **上游线（`westanke/*`）的拓扑**，本仓没有这两个远端，也没有任何同步通路（`mirror-sync.yml` 与 `sync-releases.py` 已于 2026-12-05 删除） | 需要时从上游仓取回那套脚本 |
 
 - 本机到 `github.com:443` 长期被阻断，`api.github.com` 可达；
 - `tokens.conf` 可能读不到（构建期 `HOME` 常被覆盖到 `tools/dsh-home`），

@@ -227,10 +227,9 @@ flutter build hap --release --no-codesign   # 鸿蒙 HAP（未签名）
 |---|---|
 | [`ci.yml`](.github/workflows/ci.yml) | `docs-check` + `flutter analyze` + `flutter test`（616 例）；用 Flutter-OH SDK |
 | [`release.yml`](.github/workflows/release.yml) | tag 触发：Ubuntu 出 APK、`macos-15` 出未签名 IPA；HAP 为可选 self-hosted job（需 `BUILD_HAP=true` 与真实鸿蒙 SDK） |
-| [`mirror-sync.yml`](.github/workflows/mirror-sync.yml) | Gitee → GitHub 镜像同步；GitHub 是从站，日常推送目标是 Gitee |
 
-本仓发版以 Gitee 为主站：`scripts/release.sh` 负责门禁、APK/HAP 构建、可选签名、README 回填、
-双站 Release 与附件回读；细节见 [`docs/project/RELEASE.md`](docs/project/RELEASE.md)。
+本仓的源码、Issue、Release 与 CI 都在 GitHub：打 tag → `release.yml` 出包并建 Release。
+细节见 [`docs/project/RELEASE.md`](docs/project/RELEASE.md)。
 
 ## 仓库结构
 
