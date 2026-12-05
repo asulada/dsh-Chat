@@ -61,9 +61,13 @@ bool _headStartsTurn(List<ChatMessage> items) {
 /// 光比文本永远配不上——那正是「会话结束后又多出一条『[图片]』」的成因。
 bool _sameUserMessage(ChatMessage local, ChatMessage remote) {
   if (remote.text == local.text) return true;
-  return local.text.trim() == kImageOnlyPlaceholder &&
-      remote.text.trim().isEmpty &&
-      remote.images.isNotEmpty;
+  if (remote.text.trim().isNotEmpty) return false;
+  final t = local.text.trim();
+  if (t == kImageOnlyPlaceholder) return remote.images.isNotEmpty;
+  // 纯附件（大文本转文件）：历史里回显成什么形状桥侧没约定，只要求「空正文」
+  // 这一条；多重集保证一条回显只认领一条本地，不会把别的空正文消息配掉。
+  if (t == kAttachmentOnlyPlaceholder) return true;
+  return false;
 }
 
 /// 刷新结果与「已翻出来的更早历史」合并（companion PITFALLS「刷新历史把『加载更早』

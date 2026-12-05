@@ -104,6 +104,12 @@ extension _ComposerBuild on ComposerState {
                 _syncImageDraft();
               }),
             ),
+          if (_pendingTexts.isNotEmpty)
+            _PendingFileStrip(
+              files: _pendingTexts,
+              colors: c,
+              onRemove: _removePendingFile,
+            ),
           _ComposerBar(
             colors: c,
             controller: _controller,
@@ -122,7 +128,7 @@ extension _ComposerBuild on ComposerState {
               insertAtMention(_controller, _onChanged);
             },
             sendState: _sendKeyState,
-            canSend: widget.enabled && (_hasText || _hasImage),
+            canSend: widget.enabled && (_hasText || _hasImage || _hasFile),
             onSend: _send,
             onStop: widget.onCancel,
             answering: widget.answering,

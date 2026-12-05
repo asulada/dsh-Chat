@@ -18,6 +18,21 @@ typedef ComposerDraftImage = ({
   String base64,
 });
 
+/// 一段被转成附件的大文本：粘贴超阈值时自动生成（见 composer_paste.dart），
+/// 发送前由 ChatState 用 file-upload-* 换成 receiptId。
+///
+/// 只存字节，不留原文：原文就是 [bytes] 的 UTF-8 解码结果，存两份会让
+/// 「用户点了叉」与「已经发出去了」两处的内存回收各写一遍。
+class TextFileDraft {
+  const TextFileDraft({required this.name, required this.bytes});
+
+  /// 附件名（`粘贴-20261205-1330.txt`，见 pastedFileName）。
+  final String name;
+
+  /// UTF-8 字节。
+  final List<int> bytes;
+}
+
 /// 两张待发送图片是不是同一张：**按字节内容判**（base64 是同一份字节的确定性
 /// 编码），不看文件名和路径——同一张图从相册、从微信转存各选一次，名字/路径
 /// 不同但发出去是同一张，就算重复。

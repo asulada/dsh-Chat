@@ -125,6 +125,16 @@ class PromptPart {
       text_ = null,
       receiptId = null;
 
+  /// type=file：只带回执号，字节在发送前就用 file-upload-* 传上去了
+  /// （chat-contracts.ts 的 promptPartSchema：receiptId 必须是同一会话里
+  /// 先上传拿到的那个，桥会核）。
+  const PromptPart.file(String this.receiptId)
+    : type = 'file',
+      text_ = null,
+      mediaType = null,
+      data = null,
+      name = null;
+
   final String type;
   final String? text_; // type=text
   final String? mediaType; // type=image（白名单 png/jpeg/webp/gif）

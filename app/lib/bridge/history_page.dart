@@ -125,6 +125,12 @@ class ModelRetryInfo {
 /// 另一条消息留下来（真机 2026-12-04：会话结束后多出一条「[图片]」气泡）。
 const String kImageOnlyPlaceholder = '[图片]';
 
+/// 只有附件（2026-12-05 大文本粘贴转附件）、没有正文时的本地占位。
+///
+/// 与 [kImageOnlyPlaceholder] 同一套道理：服务端回显是「空正文 + file part」，
+/// 本地这条要在重拉历史时被认领掉，否则尾部又会多一条占位气泡。
+const String kAttachmentOnlyPlaceholder = '[附件]';
+
 /// 聊天 UI 消息（由历史事件或实时流装配）。
 class ChatMessage {
   ChatMessage({

@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import '../bridge/device.dart';
 import '../bridge/dlog.dart';
 import '../bridge/gateway.dart';
+import '../bridge/gateway_upload.dart';
 import '../bridge/mobile_frames.dart';
 import '../bridge/models.dart';
 import '../bridge/queue.dart';
@@ -726,12 +727,29 @@ class ChatState extends ChangeNotifier
   Future<void> sendWithImages(String text, List<PromptPart> images) =>
       send(text, imageParts: images);
 
-  Future<void> send(String text, {List<PromptPart>? imageParts}) async {
+  /// 带附件发送（2026-12-05：大文本粘贴自动转附件）：附件先在会话里上传换
+  /// receiptId，再作为 `{type:'file'}` part 随同一条消息发出。
+  Future<void> sendWithFiles(
+    String text,
+    List<PromptPart> images,
+    List<TextFileDraft> files,
+  ) => send(text, imageParts: images, fileDrafts: files);
+
+  Future<void> send(
+    String text, {
+    List<PromptPart>? imageParts,
+    List<TextFileDraft>? fileDrafts,
+  }) async {
     final trimmed = text.trim();
-    // 纯图无文字也允许发（图片是完整消息内容）；两者都空才忽略。
-    if (trimmed.isEmpty && (imageParts == null || imageParts.isEmpty)) return;
-    // 单题提问挂着且无图片：这段文字就是答案，不再发成新一轮提问。
-    final pendingQuestion = imageParts == null || imageParts.isEmpty
+    final hasFiles = fileDrafts != null && fileDrafts.isNotEmpty;
+    // 纯图/纯附件无文字也允许发（附件本身是完整消息内容）；全空才忽略。
+    if (trimmed.isEmpty &&
+        (imageParts == null || imageParts.isEmpty) &&
+        !hasFiles) {
+      return;
+    }
+    // 单题提问挂着且无附件：这段文字就是答案，不再发成新一轮提问。
+    final pendingQuestion = (imageParts == null || imageParts.isEmpty) && !hasFiles
         ? singleOpenQuestion
         : null;
     if (pendingQuestion != null && trimmed.isNotEmpty) {
@@ -749,7 +767,9 @@ class ChatState extends ChangeNotifier
     // 不再因 streaming 直接拒绝：运行中再发由「繁忙发送模式」决定语义
     // （对照 companion ComposerSendPolicy：queue 排队 / steer 插话）。
     lastError = null;
-    final userText = trimmed.isEmpty ? kImageOnlyPlaceholder : trimmed;
+    final userText = trimmed.isEmpty
+        ? (hasFiles ? kAttachmentOnlyPlaceholder : kImageOnlyPlaceholder)
+        : trimmed;
     messages = [...messages, ChatMessage(role: 'user', text: userText)];
     // 收起时机 = 下次有新消息时：发送即收起（verbose 档永不自动收起）。
     collapseOnNewInput();
@@ -792,12 +812,31 @@ class ChatState extends ChangeNotifier
       // 发送期间用户可能已经切到别的会话：请求仍落在发送时那个会话，
       // 但回执不能把当前视图抢回去，也不能把 follow 流重订到旧会话。
       viewSessionId = sessionId;
-      final contentParts = imageParts == null || imageParts.isEmpty
-          ? null
-          : imageParts;
+      // 附件先上传换 receiptId（file-upload-open/chunk/finish）：协议要求
+      // receiptId 来自同一会话里先前那次上传，所以必须排在建会话之后、发消息之前。
+      final uploaded = <PromptPart>[];
+      if (hasFiles) {
+        final uploadSid = sessionId;
+        if (uploadSid == null || uploadSid.isEmpty) {
+          throw RequestException('NO_SESSION', '附件需要先有会话，请重试');
+        }
+        for (final draft in fileDrafts) {
+          final receipt = await uploadAttachmentWs(
+            _gateway,
+            sessionId: uploadSid,
+            name: draft.name,
+            bytes: draft.bytes,
+          );
+          DshLog.w(
+            'ui uploaded ${draft.name} (${draft.bytes.length}B) receipt=$receipt',
+          );
+          uploaded.add(PromptPart.file(receipt));
+        }
+      }
+      final contentParts = <PromptPart>[...?imageParts, ...uploaded];
       final parts = [
         if (trimmed.isNotEmpty) PromptPart.text(trimmed),
-        ...?contentParts,
+        ...contentParts,
       ];
       // 通道选择（真机反馈 2026-11-28：相册原图 base64 后 2.5–9 MB，恒超桥默认
       // 1 MiB maxFrameBytes → 本地预检直接拦死）。判据用整帧字节数而不是图片
@@ -834,7 +873,7 @@ class ChatState extends ChangeNotifier
           sessionId: sessionId,
           text: trimmed,
           mode: mode,
-          contentParts: contentParts,
+          contentParts: contentParts.isEmpty ? null : contentParts,
         );
       }
       DshLog.w('ui send done sid=$sid');
@@ -867,7 +906,12 @@ class ChatState extends ChangeNotifier
       _pendingSessionId = null;
       DshLog.w('ui send FAIL ${e.code} ${e.message}');
       streaming = false;
-      reportError('发送失败', e, retry: () => send(text, imageParts: imageParts));
+      reportError(
+        '发送失败',
+        e,
+        retry: () =>
+            send(text, imageParts: imageParts, fileDrafts: fileDrafts),
+      );
       notifyListeners();
     }
   }

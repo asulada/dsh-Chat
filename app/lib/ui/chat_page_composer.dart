@@ -77,6 +77,12 @@ Widget buildChatComposer({
       state.clearQuote();
       state.sendWithImages(text, images);
     },
+    // 带附件发送（大文本粘贴转附件）：附件要走会话里的上传换 receiptId；
+    // 引用同理不拼（附件 + 引用没有产品定义）。
+    onSendWithFiles: (text, images, files) {
+      state.clearQuote();
+      state.sendWithFiles(text, images, files);
+    },
     onCancel: state.cancelTurn,
     onCommand: state.runCommand,
     streaming: state.streaming,
