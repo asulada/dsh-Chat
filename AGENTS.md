@@ -386,4 +386,5 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
   `switch (platform)` 缺 `TargetPlatform.ohos` → 鸿蒙端编译失败。已切 CPF ohos fork
   （`gitcode.com/CPF-Flutter/flutter_packages.git` ref `oh-3.47.7-dev`，走 `dependency_overrides`）。
   gpt_markdown 也有一处穷尽 switch，已 vendor 打补丁（`app/vendor/gpt_markdown/README.dsh.md` 记了原因）。
+- `输入框长文被截断` —— 输入条可见行数原来卡在 `clamp(2, 6)`，写过长文以后框不再长高、后面的字只能在框里滚，用户看到的就是「文字被截断」（2026-12-05 真机）；长文出口还只有一个 18px 无字图标，写满一段话的人根本找不到。口径：`_maxLines()` 上限 9（`0.4 * 可用高度 / 行高` 的比例不动，矮屏与大字号照旧自动降行）、`_field()` 补 `scrollPadding` 让光标不贴上下边缘切半行、长文出口用带字的 `_ExpandEditorKey`（「展开编辑」，在 `composer_widgets.dart`）。回归 `app/test/composer_expand_test.dart`「长文本先把输入框撑到 9 行」。
 - `视频打不开` —— 内嵌播放器（`app/lib/ui/media_player.dart` 的 `DsVideoTile`）失败时只把一句「视频打不开」上屏：原生异常原先被 `catch (_)` 吞掉，日志里零痕迹（vivo/ColorOS 又滤 logcat），真机上根本查不出是 404、不可解码还是没连上（2026-12-05）。口径：失败一律 `DshLog.w('video open failed: <name> <code | message | details> uri=<url>')`（地址不含 token），界面文案补「点按重试」；`file_open.dart` 的打开/分享补了同样的日志与「正在打开 <文件名>…」提示——读字节要一整趟网络往返（`gatewayHttpBytes` 超时 30s），不给提示就是「点了没反应」。

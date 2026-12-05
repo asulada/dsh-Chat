@@ -62,6 +62,48 @@ class _RoundIconButton extends StatelessWidget {
   }
 }
 
+/// 长文出口：输入超过可见行数时出现在展开态第二行。
+///
+/// 2026-12-05 真机：原来只有一个无字的 18px 图标，写满长文时用户看不到
+/// 出口在哪，只觉得「文字被截断」。带字之后，「展开编辑」自己就是一个
+/// 说明，点进全屏弹层改完再写回同一条草稿。
+class _ExpandEditorKey extends StatelessWidget {
+  const _ExpandEditorKey({required this.colors, this.onPressed});
+
+  final DsColors colors;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = colors;
+    return Material(
+      color: c.chipSelectedBg,
+      borderRadius: BorderRadius.circular(DsSpacing.settingsChipRadius),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onPressed,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: DsSpacing.chipIconGap + 4,
+            vertical: DsSpacing.chipIconGap,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.open_in_full, size: 16, color: c.labelPrimary),
+              const SizedBox(width: DsSpacing.chipIconGap),
+              Text(
+                '展开编辑',
+                style: DsTypography.caption.copyWith(color: c.labelPrimary),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// 解析选图回传：失败原因优先，其次核对真实 mediaType。
 /// 原生侧已按字节魔数定类型并把 HEIC 等转码；旧版通道没回 mediaType 时
 /// 读缓存字节自己嗅探（华为 DISPLAY_NAME 常无扩展名，不能按文件名猜，

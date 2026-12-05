@@ -142,8 +142,12 @@ class _ComposerBarState extends State<_ComposerBar>
     }
   }
 
-  /// 输入框可见行数上限：最多 6 行，且不超过键盘上方可用高度的 2/5
+  /// 输入框可见行数上限：最多 9 行，且不超过键盘上方可用高度的 2/5
   /// （对照 dsh-go `Composer.linesFor`）。
+  ///
+  /// 上限 2026-12-05 从 6 提到 9：真机上写一段长文，输入框到 6 行就不再长高，
+  /// 后面的字只能靠在框里滚，看着就是「文字被截断」。计算式里的 0.4 仍兜住
+  /// 矮屏/大字号（键盘弹出后可写高度变小，行数跟着降，不会把正文挤没）。
   int _maxLines(BuildContext context) {
     final media = MediaQuery.of(context);
     final available = media.size.height - media.viewInsets.bottom;
@@ -151,7 +155,7 @@ class _ComposerBarState extends State<_ComposerBar>
         media.textScaler.scale(DsSpacing.composerFontSize) *
         DsSpacing.composerLineHeight;
     if (line <= 0 || available <= 0) return 2;
-    return (available * 0.4 / line).floor().clamp(2, 6);
+    return (available * 0.4 / line).floor().clamp(2, 9);
   }
 
   /// 文字排到展开态整行宽度时的行数（只用来判断要不要「展开编辑」）。
@@ -189,6 +193,11 @@ class _ComposerBarState extends State<_ComposerBar>
         maxLines: maxLines,
         keyboardType: TextInputType.multiline,
         textInputAction: TextInputAction.newline,
+        // 光标滚到自己那一行时，别贴着框的上/下边缘裁——Flutter 默认
+        // 只保证「光标露出来」，半行字被切掉看着就像文字被截断（2026-12-05）。
+        scrollPadding: const EdgeInsets.symmetric(
+          vertical: DsSpacing.composerKeyGap,
+        ),
         style: DsTypography.base.copyWith(
           fontSize: DsSpacing.composerFontSize,
           height: DsSpacing.composerLineHeight,
@@ -242,20 +251,12 @@ class _ComposerBarState extends State<_ComposerBar>
           ),
         const Spacer(),
         // 输入超过可见行数：给一个明确出口，长文可以进全屏编辑。
+        // 2026-12-05 真机：原来只有一个 18px 的小图标，长文写满以后用户
+        // 根本看不出「还能展开」，只感到文字被截断。改成带字的键。
         if (overflows)
           Padding(
             padding: const EdgeInsets.only(right: 2),
-            child: Tooltip(
-              message: '展开编辑',
-              child: _RoundIconButton(
-                colors: c,
-                filled: false,
-                quietFill: true,
-                icon: Icons.open_in_full,
-                iconSize: 18,
-                onPressed: _openLongEditor,
-              ),
-            ),
+            child: _ExpandEditorKey(colors: c, onPressed: _openLongEditor),
           ),
       ],
     );

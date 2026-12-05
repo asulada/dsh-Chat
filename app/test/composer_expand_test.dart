@@ -117,13 +117,16 @@ void main() {
   });
 
   testWidgets('内容超过可见行数：出现「展开编辑」，全屏改完写回草稿', (tester) async {
-    // 逻辑高 800 → 可见行数上限 6；8 行文字超过上限。
+    // 逻辑高 800 → 可见行数上限 9（2026-12-05 从 6 提到 9）；12 行超过上限。
     await pumpComposer(tester);
 
-    await tester.enterText(composerField(), '1\n2\n3\n4\n5\n6\n7\n8');
+    await tester.enterText(
+      composerField(),
+      '1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12',
+    );
     await settleExpand(tester);
 
-    expect(find.byIcon(Icons.open_in_full), findsOneWidget);
+    expect(find.text('展开编辑'), findsOneWidget);
 
     await tester.tap(find.byIcon(Icons.open_in_full));
     await settleExpand(tester);
@@ -131,7 +134,7 @@ void main() {
     // 弹层：标题、字数、完成按钮、整屏输入框。
     expect(find.text('编辑消息'), findsOneWidget);
     expect(find.text('完成'), findsOneWidget);
-    expect(find.text('15 字'), findsOneWidget);
+    expect(find.text('26 字'), findsOneWidget);
 
     final editor = find.byWidgetPredicate(
       (w) => w is TextField && w.expands == true,
@@ -148,6 +151,32 @@ void main() {
     final field = tester.widget<TextField>(composerField());
     expect(field.controller!.text, '第一行\n第二行');
     expect(composerDrafts.draftOf(null).text, '第一行\n第二行');
+  });
+
+  testWidgets('长文本先把输入框撑到 9 行，光标不贴边（不被截断）', (tester) async {
+    await pumpComposer(tester);
+    final line = DsSpacing.composerFontSize * DsSpacing.composerLineHeight;
+
+    await tester.enterText(
+      composerField(),
+      List.generate(9, (i) => '第${i + 1}行').join('\n'),
+    );
+    await settleExpand(tester);
+
+    final field = tester.widget<TextField>(composerField());
+    expect(field.maxLines, 9, reason: '可见行数上限是 9（2026-12-05 从 6 提到 9）');
+    expect(
+      tester.getRect(composerField()).height,
+      closeTo(line * 9, line * 0.25),
+      reason: '9 行文字要整行看得见，不该只露 6 行',
+    );
+    expect(
+      field.scrollPadding.vertical,
+      greaterThan(0),
+      reason: '光标滚到可见区时别贴着框边裁',
+    );
+    // 9 行正好等于上限，还不该提示「展开编辑」。
+    expect(find.text('展开编辑'), findsNothing);
   });
 
   testWidgets('短文本不出现「展开编辑」', (tester) async {
