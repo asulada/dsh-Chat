@@ -10,6 +10,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../bridge/dlog.dart';
 import '../bridge/gateway.dart';
 import '../bridge/platform.dart';
 import '../design/tokens.dart';
@@ -36,6 +37,9 @@ Future<void> openWorkspaceFile(
   // 而 `/roots/resolve` 只收绝对路径 —— 相对路径会 400 `PATH_NOT_ABSOLUTE`，
   // 真机上表现为点开就「文件读取失败」（2026-12-01）。先补全再问桥。
   final absolute = absolutizeWorkspacePath(path, cwd);
+  // 产物卡/交付卡的点击以前失败时只在界面上闪一句，日志里没有痕迹（2026-12-05
+  // 真机「点了没反应」无从查）。这里把路径与桥返回的码记下来，诊断页能导出。
+  DshLog.w('file open: $name <- $absolute');
   if (_isMarkdown(absolute)) {
     await Navigator.push<void>(
       context,
@@ -51,6 +55,16 @@ Future<void> openWorkspaceFile(
     return;
   }
   final messenger = ScaffoldMessenger.of(context);
+  // 读字节是一整趟网络往返（大文件更久，HTTP 超时 30s），点下去到系统界面弹出来
+  // 之间不能一片安静 —— 2026-12-05 真机反馈就是「点了没反应」。
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text('正在打开 $name…'),
+        duration: const Duration(seconds: 30),
+      ),
+    );
   try {
     final resolved = await gatewayResolvePath(gateway, absolute);
     final bytes =
@@ -60,11 +74,20 @@ Future<void> openWorkspaceFile(
       bytes: bytes,
       mime: resolved.contentType,
     );
-    if (opened) return;
-    if (!context.mounted) return;
-    messenger.showSnackBar(
-      const SnackBar(content: Text('没有可打开此文件的应用，改为分享')),
+    DshLog.w(
+      'file open result: $name opened=$opened '
+      'mime=${resolved.contentType} bytes=${bytes.length}',
     );
+    if (opened) {
+      messenger.hideCurrentSnackBar();
+      return;
+    }
+    if (!context.mounted) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(content: Text('没有可打开此文件的应用，改为分享')),
+      );
     await shareWorkspaceFile(
       context,
       gateway: gateway,
@@ -73,8 +96,10 @@ Future<void> openWorkspaceFile(
     );
   } on RequestException catch (e) {
     // 带上 message：光说「文件读取失败」看不出是路径不在根内、还是 400 相对路径。
+    DshLog.w('file open failed: ${e.code} ${e.message} <- $absolute');
     _warn(messenger, '文件读取失败：${e.message}');
-  } on Exception {
+  } on Exception catch (e) {
+    DshLog.w('file open threw: $e <- $absolute');
     _warn(messenger, '打开失败');
   }
 }
@@ -116,7 +141,8 @@ Future<void> shareWorkspaceFile(
     if (!messenger.mounted) return;
     if (shared) return;
     await _fallbackSharePath(messenger, path, '当前平台不支持文件分享，已改为分享路径');
-  } on Exception {
+  } on Exception catch (e) {
+    DshLog.w('file share failed: $e <- $path');
     await _fallbackSharePath(messenger, path, '文件读取失败，已改为分享路径');
   }
 }
@@ -133,5 +159,8 @@ Future<void> _fallbackSharePath(
 
 void _warn(ScaffoldMessengerState messenger, String text) {
   if (!messenger.mounted) return;
-  messenger.showSnackBar(SnackBar(content: Text(text)));
+  // 「正在打开…」还挂着时先把带走，否则提示排队等它 30s 才出得来。
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(text)));
 }

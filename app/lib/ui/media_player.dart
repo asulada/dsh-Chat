@@ -25,9 +25,11 @@ library;
 
 import 'dart:io' show Platform;
 
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
 
+import '../bridge/dlog.dart';
 import '../bridge/gateway.dart';
 import '../bridge/media.dart';
 import '../design/tokens.dart';
@@ -118,8 +120,13 @@ class _DsVideoTileState extends State<DsVideoTile> {
       _loading = true;
       _error = null;
     });
+    // 播放器是原生解码器，它抛的错以前只有一句「视频打不开」上屏、日志里啥也
+    // 没有（vivo/ColorOS 又滤 logcat）—— 2026-12-05 真机只能靠猜。这里把地址
+    // （不含 token）与原生异常原样记进 dsh.log，诊断页可以整份分享出来。
+    Uri? uri;
     try {
       final source = await widget.resolver(widget.block);
+      uri = source.uri;
       final controller = VideoPlayerController.networkUrl(
         source.uri,
         httpHeaders: source.headers,
@@ -136,12 +143,20 @@ class _DsVideoTileState extends State<DsVideoTile> {
       });
       await controller.play();
     } on RequestException catch (e) {
+      DshLog.w(
+        'video refused: ${widget.block.name} ${e.code} ${e.message} uri=$uri',
+      );
       if (!mounted) return;
       setState(() {
         _loading = false;
         _error = e.message;
       });
-    } catch (_) {
+    } catch (e) {
+      DshLog.w(
+        'video open failed: ${widget.block.name} '
+        '${e is PlatformException ? '${e.code} | ${e.message} | ${e.details}' : e} '
+        'uri=$uri',
+      );
       if (!mounted) return;
       setState(() {
         _loading = false;
@@ -280,7 +295,9 @@ class _DsVideoTileState extends State<DsVideoTile> {
                     style: DsTypography.base.copyWith(color: widget.colors.labelPrimary),
                   ),
                   Text(
-                    _error ?? (_loading ? '正在打开视频…' : '视频 · 点按播放'),
+                    _error == null
+                        ? (_loading ? '正在打开视频…' : '视频 · 点按播放')
+                        : '$_error，点按重试',
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: DsTypography.caption.copyWith(
