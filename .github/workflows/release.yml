@@ -23,6 +23,11 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
+# iOS job 构建完要把 IPA 附到 GitHub Release（资产写入需要 contents: write；
+# mirror-sync 的 releases job 已验证本仓 GITHUB_TOKEN 可用该权限建 Release）。
+permissions:
+  contents: write
+
 jobs:
   android:
     name: Android APK (arm64)
@@ -143,6 +148,54 @@ jobs:
           name: ios-ipa
           path: dshchat-*-ios-unsigned.ipa
           if-no-files-found: error
+
+      # 2026-12-05 修复：v1.0.36 起 IPA 只留在 workflow artifact，公开 Release 页没有
+      # iOS 包（阶段 C 的 sync-gitee-release.sh 是人工步骤，连续多版漏跑）。构建完直接
+      # 把 IPA 补到 GitHub Release：mirror-sync 通常几十秒内建好 Release，等不到就自己建，
+      # 之后 mirror-sync 仍会幂等补齐 APK/HAP。Gitee 侧仍需人工跑阶段 C 第 3 步。
+      - name: 补传 IPA 到 GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          F="$(ls dshchat-*-ios-unsigned.ipa | head -n1)"
+          NAME="$(basename "$F")"
+          API="https://api.github.com/repos/${GITHUB_REPOSITORY}"
+          REL_ID=""
+          for i in $(seq 1 30); do
+            CODE="$(curl -s -o rel.json -w '%{http_code}' \
+              -H "Authorization: Bearer ${GH_TOKEN}" "${API}/releases/tags/${TAG}")"
+            if [ "$CODE" = "200" ]; then
+              REL_ID="$(python3 -c 'import json;print(json.load(open("rel.json"))["id"])')"
+              break
+            fi
+            echo "Release ${TAG} 尚未由 mirror-sync 建好（HTTP ${CODE}），等待 10s（${i}/30）"
+            sleep 10
+          done
+          if [ -z "$REL_ID" ]; then
+            echo "::warning::等待 5 分钟仍无 Release，直接创建 ${TAG}"
+            curl -sf -X POST -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H "Content-Type: application/json" \
+              -d "{\"tag_name\":\"${TAG}\",\"name\":\"${TAG}\",\"body\":\"dsh-Chat ${IPA_VERSION} 发版（Android APK arm64 + iOS 未签名 IPA；其余资产由 mirror-sync 从 Gitee 补齐）\"}" \
+              "${API}/releases" > rel-create.json
+            REL_ID="$(python3 -c 'import json;print(json.load(open("rel-create.json"))["id"])')"
+          fi
+          if curl -sf -H "Authorization: Bearer ${GH_TOKEN}" \
+               "${API}/releases/${REL_ID}/assets?per_page=100" > assets.json \
+             && python3 -c 'import json,sys;names=[a["name"] for a in json.load(open("assets.json"))];sys.exit(0 if sys.argv[1] in names else 1)' "$NAME"; then
+            echo "资产已存在，跳过：$NAME"
+            exit 0
+          fi
+          CODE="$(curl -s -o up.json -w '%{http_code}' -X POST \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Content-Type: application/octet-stream" \
+            --data-binary @"$F" \
+            "https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/${REL_ID}/assets?name=${NAME}")"
+          head -c 400 up.json; echo
+          [ "$CODE" = "201" ] || { echo "::error::上传 IPA 失败 HTTP ${CODE}"; exit 1; }
+          echo "✅ 已附到 Release ${TAG}：${NAME}"
 
   # 可选：只有自建 runner（已装 HarmonyOS API 26 SDK）才跑。
   # 不配 vars.BUILD_HAP 时该 job 直接 skipped，不影响 Android/iOS 发版。

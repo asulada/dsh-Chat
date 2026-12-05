@@ -258,7 +258,11 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
      release.yml（on: push tags v*）自动跑：ubuntu 用 `scripts/ci/setup-flutter-oh.sh` 装
      Flutter-OH 后打 APK；macos-15（arm64）用同一脚本打未签名 IPA；HAP 是可选 job
      （`vars.BUILD_HAP=true` + self-hosted `[linux, harmonyos]` runner）→ workflow artifact。
-  3. `bash scripts/sync-gitee-release.sh v<ver> <run-id> ios-ipa` 把 IPA 传上 Gitee Release。
+     **2026-12-05 起 GitHub 侧自动**：ios job 构建完会把 IPA 直接附到 GitHub Release
+     （等 mirror-sync 建 Release，最多 5 分钟，等不到就自建；幂等跳过已存在资产），
+     不再只留在 Actions artifact 里。
+  3. **仅 Gitee 仍需人工**：`bash scripts/sync-gitee-release.sh v<ver> <run-id> ios-ipa`
+     把 IPA 传上 Gitee Release（GitHub runner 到 Gitee 不通，镜像也只会「Gitee → GitHub」）。
   4. ⚠️ 该脚本会删 Gitee release 旧附件再传——APK/SHA256SUMS 会被删，须用
      `POST /repos/westanke/dsh-Chat/releases/<id>/attach_files -F file=@…` 重传。
 - 阶段 D（GitHub Release + CI 绿检查）：**Release 对象已随 mirror-sync 自动同步**
