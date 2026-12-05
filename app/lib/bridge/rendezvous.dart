@@ -1,0 +1,331 @@
+/// 会合服务（bridge「会合服务」面板的客户端半边）。
+///
+/// 桥把自己当前可达地址（隧道/LAN/虚拟网）用房间密钥加密后写进一个公开的
+/// Gitee 仓库文件；这里读回来解密，得到候选地址表。设计约束：
+/// - 仓库里只有密文，密钥只在二维码里；即使仓库公开也解不出地址。
+/// - 二维码内容是一段 JSON：`{v:1, repo, branch, path, key}`。
+/// - 解密参数必须与桥端 `src/host/rendezvous/crypto.ts` 逐字节一致：
+///   HKDF-SHA256(ikm=roomKey, salt="dsh-rendezvous-v1", info="room-key")，
+///   AAD = `dsh-rendezvous-v1|<seq>`，密文尾部 16 字节是 GCM tag。
+/// - 拉取失败绝不阻塞连接：有上次缓存就用缓存，没有就退回主机记录里的老地址。
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:cryptography/cryptography.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'hosts.dart';
+
+/// 二维码里的仓库坐标与房间密钥。
+class RendezvousConfig {
+  const RendezvousConfig({
+    required this.repo,
+    required this.branch,
+    required this.path,
+    required this.roomKey,
+  });
+
+  /// 形如 `owner/name`。
+  final String repo;
+  final String branch;
+
+  /// 仓库内文件路径，如 `rooms/<hex>.json`。
+  final String path;
+  final String roomKey;
+
+  String get rawUrl => 'https://gitee.com/$repo/raw/$branch/$path';
+
+  Map<String, dynamic> toJson() => {
+    'v': 1,
+    'repo': repo,
+    'branch': branch,
+    'path': path,
+    'key': roomKey,
+  };
+
+  /// 解析二维码/粘贴文本；不是会合码一律返回 null（调用方继续按 DSH1/短码处理）。
+  static RendezvousConfig? tryParse(String raw) {
+    final text = raw.trim();
+    if (!text.startsWith('{')) return null;
+    try {
+      final j = jsonDecode(text);
+      if (j is! Map) return null;
+      if (j['v'] != 1) return null;
+      final repo = j['repo'];
+      final branch = j['branch'];
+      final path = j['path'];
+      final key = j['key'];
+      if (repo is! String ||
+          branch is! String ||
+          path is! String ||
+          key is! String) {
+        return null;
+      }
+      if (!RegExp(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$').hasMatch(repo)) {
+        return null;
+      }
+      if (branch.isEmpty || path.isEmpty) return null;
+      if (!RegExp(r'^[A-Za-z0-9_-]{22}$').hasMatch(key)) return null;
+      return RendezvousConfig(
+        repo: repo,
+        branch: branch,
+        path: path,
+        roomKey: key,
+      );
+    } on FormatException {
+      return null;
+    }
+  }
+}
+
+/// 解密后的地址快照。
+class RendezvousSnapshot {
+  const RendezvousSnapshot({
+    required this.seq,
+    required this.addresses,
+    required this.updatedAt,
+  });
+
+  final int seq;
+  final List<String> addresses;
+  final DateTime updatedAt;
+}
+
+/// 会合配置与上次结果的本地存储。
+///
+/// 存明文：里面只有仓库坐标（公开信息）、房间密钥（本机凭证）与地址；
+/// 房间密钥本来就等于「能解地址」，和 token 同级别，加密存储收益为负（同 hosts.dart 口径）。
+class RendezvousStore {
+  RendezvousStore._();
+
+  static const String _configKey = 'dsh.rendezvous';
+  static const String _lastKey = 'dsh.rendezvous.last';
+
+  static RendezvousConfig? config;
+  static int lastSeq = 0;
+  static List<String> lastAddresses = const [];
+  static DateTime? _lastFetch;
+
+  static Future<void> load() async {
+    final sp = await SharedPreferences.getInstance();
+    final raw = sp.getString(_configKey);
+    if (raw != null) {
+      try {
+        config = RendezvousConfig.tryParse(raw);
+      } on FormatException {
+        config = null;
+      }
+    }
+    final last = sp.getString(_lastKey);
+    if (last != null) {
+      try {
+        final j = jsonDecode(last);
+        if (j is Map) {
+          lastSeq = (j['seq'] as num?)?.toInt() ?? 0;
+          final list = j['addresses'];
+          lastAddresses = [
+            if (list is List)
+              for (final a in list)
+                if (a is String) a,
+          ];
+        }
+      } on FormatException {
+        lastSeq = 0;
+        lastAddresses = const [];
+      }
+    }
+  }
+
+  static Future<void> saveConfig(RendezvousConfig next) async {
+    config = next;
+    lastSeq = 0;
+    lastAddresses = const [];
+    _lastFetch = null;
+    final sp = await SharedPreferences.getInstance();
+    await sp.setString(_configKey, jsonEncode(next.toJson()));
+    await sp.remove(_lastKey);
+  }
+
+  static Future<void> clear() async {
+    config = null;
+    lastSeq = 0;
+    lastAddresses = const [];
+    _lastFetch = null;
+    final sp = await SharedPreferences.getInstance();
+    await sp.remove(_configKey);
+    await sp.remove(_lastKey);
+  }
+
+  static Future<void> _saveLast(RendezvousSnapshot snapshot) async {
+    lastSeq = snapshot.seq;
+    lastAddresses = snapshot.addresses;
+    _lastFetch = DateTime.now();
+    final sp = await SharedPreferences.getInstance();
+    await sp.setString(
+      _lastKey,
+      jsonEncode({
+        'seq': snapshot.seq,
+        'addresses': snapshot.addresses,
+        'at': snapshot.updatedAt.toIso8601String(),
+      }),
+    );
+  }
+}
+
+final _hkdf = Hkdf(hmac: Hmac.sha256(), outputLength: 32);
+final _aes = AesGcm.with256bits();
+
+Uint8List _decodeKey(String roomKey) {
+  final padded = roomKey.padRight((roomKey.length + 3) & ~3, '=');
+  return Uint8List.fromList(base64Url.decode(padded));
+}
+
+Future<List<int>> _deriveKey(String roomKey) async {
+  final key = await _hkdf.deriveKey(
+    secretKey: SecretKey(_decodeKey(roomKey)),
+    nonce: utf8.encode('dsh-rendezvous-v1'),
+    info: utf8.encode('room-key'),
+  );
+  return key.bytes;
+}
+
+/// 拉取、验签（GCM）并解出地址表；网络/格式错误抛 [RendezvousException]。
+Future<RendezvousSnapshot> fetchSnapshot(
+  RendezvousConfig config, {
+  Duration timeout = const Duration(seconds: 8),
+  http.Client? client,
+}) async {
+  final owned = client == null;
+  final httpClient = client ?? http.Client();
+  try {
+    final response = await httpClient
+        .get(
+          Uri.parse(config.rawUrl),
+          headers: const {'accept': 'application/json'},
+        )
+        .timeout(timeout);
+    if (response.statusCode != 200) {
+      throw RendezvousException('会合点返回 HTTP ${response.statusCode}');
+    }
+    final envelope = jsonDecode(utf8.decode(response.bodyBytes));
+    if (envelope is! Map) throw RendezvousException('会合点内容不是 JSON 对象');
+    return await decryptEnvelope(config, envelope);
+  } on TimeoutException {
+    throw RendezvousException('拉取会合点超时');
+  } on RendezvousException {
+    rethrow;
+  } on Object catch (e) {
+    throw RendezvousException('拉取会合点失败：$e');
+  } finally {
+    if (owned) httpClient.close();
+  }
+}
+
+/// 解密一段已经解析好的信封（`{v,seq,blob:{iv,ct}}`）。抽出来是为了让单测
+/// 能用桥端生成的固定密文做跨语言校验，不依赖网络。
+Future<RendezvousSnapshot> decryptEnvelope(
+  RendezvousConfig config,
+  Map<dynamic, dynamic> envelope,
+) async {
+  final seq = (envelope['seq'] as num?)?.toInt() ?? 0;
+  if (seq <= 0) throw RendezvousException('会合点缺少序号');
+  final blob = envelope['blob'];
+  if (blob is! Map) throw RendezvousException('会合点缺少密文');
+  final iv = blob['iv'];
+  final ct = blob['ct'];
+  if (iv is! String || ct is! String) {
+    throw RendezvousException('密文字段不完整');
+  }
+  final ivBytes = base64Url.decode(iv.padRight((iv.length + 3) & ~3, '='));
+  final ctBytes = base64Url.decode(ct.padRight((ct.length + 3) & ~3, '='));
+  if (ivBytes.length != 12 || ctBytes.length < 17) {
+    throw RendezvousException('密文长度不对');
+  }
+  final mac = Mac(ctBytes.sublist(ctBytes.length - 16));
+  final body = Uint8List.sublistView(ctBytes, 0, ctBytes.length - 16);
+  final List<int> plain;
+  try {
+    plain = await _aes.decrypt(
+      SecretBox(body, nonce: ivBytes, mac: mac),
+      secretKey: SecretKey(await _deriveKey(config.roomKey)),
+      aad: utf8.encode('dsh-rendezvous-v1|$seq'),
+    );
+  } on SecretBoxAuthenticationError {
+    throw RendezvousException('密文校验失败（密钥不对，或内容被改过）');
+  }
+  final payload = jsonDecode(utf8.decode(plain));
+  if (payload is! Map) throw RendezvousException('载荷不是 JSON 对象');
+  final list = payload['addresses'];
+  final addresses = <String>[];
+  if (list is List) {
+    for (final a in list) {
+      if (a is! String) continue;
+      final url = a.trim().replaceAll(RegExp(r'/+$'), '');
+      final uri = Uri.tryParse(url);
+      if (uri == null || uri.host.isEmpty) continue;
+      if (uri.scheme != 'http' && uri.scheme != 'https') continue;
+      if (!addresses.contains(url)) addresses.add(url);
+    }
+  }
+  if (addresses.isEmpty) throw RendezvousException('会合点里没有可用地址');
+  final snapshot = RendezvousSnapshot(
+    seq: seq,
+    addresses: addresses,
+    updatedAt: DateTime.now(),
+  );
+  if (seq >= RendezvousStore.lastSeq) await RendezvousStore._saveLast(snapshot);
+  return snapshot;
+}
+
+/// 取地址：优先网络（60 秒内复用），失败退回上次缓存；都没有返回空表（**不抛**）。
+Future<List<String>> resolveRendezvousAddresses({
+  Duration cacheTtl = const Duration(seconds: 60),
+}) async {
+  final config = RendezvousStore.config;
+  if (config == null) return const [];
+  final fetchedAt = RendezvousStore._lastFetch;
+  if (fetchedAt != null && DateTime.now().difference(fetchedAt) < cacheTtl) {
+    return RendezvousStore.lastAddresses;
+  }
+  try {
+    final snapshot = await fetchSnapshot(config);
+    return snapshot.addresses;
+  } on RendezvousException {
+    return RendezvousStore.lastAddresses;
+  }
+}
+
+String _normalize(String url) => url.trim().replaceAll(RegExp(r'/+$'), '');
+
+/// 连接前用会合地址刷新主机记录的候选表；没有会合配置或拉不到时原样返回。
+///
+/// 合并规则：会合地址排在前面（它们是桥**此刻**的真相），老候选留在后面兜底；
+/// 老 baseUrl 仍在新表里就保留它，否则换成第一条。
+Future<DshHost> applyRendezvous(DshHost host) async {
+  final addresses = await resolveRendezvousAddresses();
+  if (addresses.isEmpty) return host;
+  final merged = <String>[];
+  for (final url in [...addresses, ...host.candidates]) {
+    final v = _normalize(url);
+    if (v.isEmpty || merged.contains(v)) continue;
+    merged.add(v);
+  }
+  final base = _normalize(host.baseUrl);
+  return host.copyWith(
+    baseUrl: merged.contains(base) ? base : merged.first,
+    endpoints: merged,
+  );
+}
+
+class RendezvousException implements Exception {
+  RendezvousException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}

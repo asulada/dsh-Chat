@@ -12,6 +12,7 @@ import '../bridge/gateway.dart';
 import '../bridge/host_connect.dart';
 import '../bridge/hosts.dart';
 import '../bridge/pairing_link.dart';
+import '../bridge/rendezvous.dart';
 import '../design/tokens.dart';
 
 class ConnectPage extends StatefulWidget {
@@ -31,7 +32,8 @@ class _ConnectPageState extends State<ConnectPage> {
   final _deviceId =
       'dsh-chat-${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}';
   bool _busy = false;
-  bool _showImport = false;
+  // 默认「导入配置」模式：首屏直接给二维码/配置文本入口，手动地址表单放在下面兜底。
+  bool _showImport = true;
   String? _error;
   String? _probeNote; // 探活诊断：试了哪几条、哪条成了（IKX5KQ）
 
@@ -44,6 +46,7 @@ class _ConnectPageState extends State<ConnectPage> {
     if (!mounted) return;
     setState(() => _probeNote = message);
   }
+
   DshHost? _failedHost; // 直连失败的主机，供「删除这条失效记录」定位
   List<DshHost> _hosts = const [];
 
@@ -69,8 +72,12 @@ class _ConnectPageState extends State<ConnectPage> {
   ///
   /// [host] 有值时保留它的候选地址表与 id（IKX5KQ：换地址连同一个主机
   /// 不能多出一行历史记录），并把本次成功地址记为 preferredEndpoint。
-  Future<void> _enterWith(GatewayClient gateway, String baseUrl,
-      {String? token, DshHost? host}) async {
+  Future<void> _enterWith(
+    GatewayClient gateway,
+    String baseUrl, {
+    String? token,
+    DshHost? host,
+  }) async {
     final savedToken = token ?? gateway.token ?? '';
     await DshCredentials.save(baseUrl: baseUrl, token: savedToken);
     await DshHosts.upsert(
@@ -137,15 +144,18 @@ class _ConnectPageState extends State<ConnectPage> {
       lastUsedAt: 0,
     );
     try {
-      final r = await pairHost(
-        draft,
-        code: link.code,
-        deviceId: _deviceId,
-        deviceName: DshDevice.displayName,
-        onProgress: _onProgress,
-      ).timeout(_connectBudget, onTimeout: () => throw HostConnectException(
-            '连接超时：探活或配对在 2 分钟内没有结果，请检查网络后重试',
-          ));
+      final r =
+          await pairHost(
+            draft,
+            code: link.code,
+            deviceId: _deviceId,
+            deviceName: DshDevice.displayName,
+            onProgress: _onProgress,
+          ).timeout(
+            _connectBudget,
+            onTimeout: () =>
+                throw HostConnectException('连接超时：探活或配对在 2 分钟内没有结果，请检查网络后重试'),
+          );
       if (!mounted) {
         r.gateway.dispose();
         return;
@@ -182,26 +192,29 @@ class _ConnectPageState extends State<ConnectPage> {
     });
     try {
       // 候选表探活择优 + 失败换下一条（IKX5KQ）；单地址老码行为不变。
-      final r = await connectHost(host, onProgress: _onProgress)
-          .timeout(_connectBudget, onTimeout: () => throw HostConnectException(
-                '连接超时：探活或握手在 2 分钟内没有结果，请检查网络后重试',
-              ));
+      final r = await connectHost(host, onProgress: _onProgress).timeout(
+        _connectBudget,
+        onTimeout: () =>
+            throw HostConnectException('连接超时：探活或握手在 2 分钟内没有结果，请检查网络后重试'),
+      );
       if (!mounted) {
         r.gateway.dispose();
         return;
       }
       setState(() => _probeNote = r.note);
-      await _enterWith(r.gateway, r.gateway.baseUrl,
-          token: host.token, host: r.host);
+      await _enterWith(
+        r.gateway,
+        r.gateway.baseUrl,
+        token: host.token,
+        host: r.host,
+      );
     } on HostConnectException catch (e) {
       if (!mounted) return;
       setState(() {
         _busy = false;
         _failedHost = host;
         _error = '直连失败：${e.message}';
-        _probeNote = e.note.isEmpty
-            ? '（没有可用的探活结果；可再试一次或重新配对）'
-            : e.note;
+        _probeNote = e.note.isEmpty ? '（没有可用的探活结果；可再试一次或重新配对）' : e.note;
       });
     } on Object catch (e) {
       if (!mounted) return;
@@ -253,7 +266,13 @@ class _ConnectPageState extends State<ConnectPage> {
   /// 导入配置文本：`DSH1:…` 长码直接连（有 token）或填表；`<地址>#<配对码>` 短码
   /// 自动拆进地址与配对码两格并立即配对（桥 `/tunnel` 的回复形状）。
   Future<void> _importConfig() async {
-    final text = _config.text;
+    final raw = _config.text;
+    final rendezvous = RendezvousConfig.tryParse(raw);
+    if (rendezvous != null) {
+      await _importRendezvous(rendezvous);
+      return;
+    }
+    final text = raw;
     final link = parsePairingLink(text);
     if (link != null) {
       _host.text = link.baseUrl;
@@ -278,6 +297,51 @@ class _ConnectPageState extends State<ConnectPage> {
       // 无 token：只有地址，填进手动配对表单。
       _host.text = host.baseUrl;
       setState(() => _showImport = false);
+    }
+  }
+
+  /// 会合码：先记住仓库坐标，再拉一次地址。已有主机记录（token）就直接连，
+  /// 没有则把拉到的地址填进手动表单，等用户补配对码——首次仍要配对一次。
+  Future<void> _importRendezvous(RendezvousConfig rendezvous) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+      _probeNote = '正在拉取会合地址…';
+    });
+    try {
+      await RendezvousStore.saveConfig(rendezvous);
+      final snapshot = await fetchSnapshot(rendezvous);
+      final addresses = snapshot.addresses;
+      if (!mounted) return;
+      _host.text = addresses.first;
+      setState(() {
+        _showImport = false;
+        _probeNote = '已记住会合仓库（seq ${snapshot.seq}），地址变了会自动跟上';
+      });
+      final saved = _hosts.where((h) => (h.token ?? '').isNotEmpty).toList();
+      if (saved.isNotEmpty) {
+        final merged = DshHost(
+          id: saved.first.id,
+          displayName: saved.first.displayName,
+          baseUrl: addresses.first,
+          token: saved.first.token,
+          lastUsedAt: saved.first.lastUsedAt,
+          endpoints: [
+            ...addresses,
+            ...saved.first.candidates.where((c) => !addresses.contains(c)),
+          ],
+          preferredEndpoint: addresses.first,
+        );
+        await _connectHost(merged);
+      } else {
+        setState(() => _busy = false);
+      }
+    } on RendezvousException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = '会合码已保存，但拉取地址失败：$e（可继续手动填地址）';
+      });
     }
   }
 
@@ -345,7 +409,7 @@ class _ConnectPageState extends State<ConnectPage> {
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        '导入桥配置（DSH1 文本）',
+                        '导入配置（会合码 / DSH1 / 短码）',
                         style: DsTypography.small.copyWith(
                           color: c.labelSecondary,
                         ),
@@ -363,7 +427,7 @@ class _ConnectPageState extends State<ConnectPage> {
                   ),
                   cursorColor: c.brand,
                   decoration: InputDecoration(
-                    hintText: '粘贴 DSH1: 开头的配置文本',
+                    hintText: '粘贴会合二维码内容、DSH1: 配置文本，或「地址#配对码」一行',
                     hintStyle: DsTypography.inputPlaceholder.copyWith(
                       color: c.labelTertiary,
                     ),
@@ -420,8 +484,11 @@ class _ConnectPageState extends State<ConnectPage> {
                     alignment: Alignment.centerLeft,
                     child: TextButton.icon(
                       onPressed: () => _confirmRemove(_failedHost!),
-                      icon: Icon(Icons.delete_outline,
-                          size: 16, color: c.danger),
+                      icon: Icon(
+                        Icons.delete_outline,
+                        size: 16,
+                        color: c.danger,
+                      ),
                       label: Text(
                         '删除这条失效记录',
                         style: DsTypography.small.copyWith(color: c.danger),

@@ -23,6 +23,7 @@ import 'bridge/dlog.dart';
 import 'bridge/gateway.dart';
 import 'bridge/host_connect.dart';
 import 'bridge/hosts.dart';
+import 'bridge/rendezvous.dart';
 import 'bridge/notify.dart';
 import 'design/app_settings.dart';
 import 'design/tokens.dart';
@@ -99,10 +100,10 @@ class DshChatApp extends StatelessWidget {
   }
 
   ThemeMode _toThemeMode(AppThemeMode m) => switch (m) {
-        AppThemeMode.system => ThemeMode.system,
-        AppThemeMode.light => ThemeMode.light,
-        AppThemeMode.dark => ThemeMode.dark,
-      };
+    AppThemeMode.system => ThemeMode.system,
+    AppThemeMode.light => ThemeMode.light,
+    AppThemeMode.dark => ThemeMode.dark,
+  };
 
   /// 官方配色：浅/深两套 semantic alias 全部来自 DsColors。
   ThemeData _theme(DsColors c) {
@@ -157,6 +158,8 @@ class _AppRootState extends State<_AppRoot> {
   /// 调通道（省一次 MethodChannel 往返）。
   Future<void> _autoConnect() async {
     await DshCredentials.load();
+    // 会合服务的仓库坐标与上次地址在启动时一并恢复；拉取失败不影响直连。
+    await RendezvousStore.load();
     final base = DshCredentials.baseUrl;
     final token = DshCredentials.token;
     if (base == null || base.isEmpty || token == null || token.isEmpty) return;

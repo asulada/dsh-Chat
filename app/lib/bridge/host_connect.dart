@@ -7,6 +7,7 @@ library;
 import 'endpoint_select.dart';
 import 'gateway.dart';
 import 'hosts.dart';
+import 'rendezvous.dart';
 
 /// 连接成功的结果：网关 + 诊断（探了哪几条、选了哪条、为什么）。
 class HostConnectResult {
@@ -53,14 +54,14 @@ class EndpointTimeouts {
 /// 2.2s；同一个 10s 预算在弱网下会把「慢」判成「不通」，而局域网没有这个必要。
 EndpointTimeouts timeoutsFor(String baseUrl) =>
     classifyEndpoint(baseUrl) == EndpointKind.tunnel
-        ? const EndpointTimeouts(
-            connect: Duration(seconds: 20),
-            hello: Duration(seconds: 15),
-          )
-        : const EndpointTimeouts(
-            connect: Duration(seconds: 10),
-            hello: Duration(seconds: 8),
-          );
+    ? const EndpointTimeouts(
+        connect: Duration(seconds: 20),
+        hello: Duration(seconds: 15),
+      )
+    : const EndpointTimeouts(
+        connect: Duration(seconds: 10),
+        hello: Duration(seconds: 8),
+      );
 
 /// 这组候选要不要先探活。
 ///
@@ -84,14 +85,16 @@ Future<HostConnectResult> connectHost(
   if (token == null || token.isEmpty) {
     throw HostConnectException('这条记录没有配对 token，请重新配对');
   }
-  final candidates = host.candidates;
+  // 会合服务：连接前把桥此刻上报的地址并进候选表；拉不到就用缓存/老地址，绝不阻塞连接。
+  final refreshed = await applyRendezvous(host);
+  final candidates = refreshed.candidates;
   EndpointSelection? selection;
-  var target = host.baseUrl;
+  var target = refreshed.baseUrl;
   if (shouldProbeCandidates(candidates)) {
     onProgress?.call('正在探活 ${candidates.length} 条候选地址…');
     selection = await selectEndpoint(
       candidates,
-      preferred: host.preferredEndpoint ?? host.baseUrl,
+      preferred: refreshed.preferredEndpoint ?? refreshed.baseUrl,
       timeout: probeTimeout,
     );
     onProgress?.call(selection.note);
@@ -106,7 +109,7 @@ Future<HostConnectResult> connectHost(
     target = chosen;
   }
   return _retry(
-    host: host,
+    host: refreshed,
     token: token,
     candidates: candidates,
     start: target,
@@ -227,8 +230,5 @@ Future<HostConnectResult> _retry({
       if (!rotated) break;
     }
   }
-  throw HostConnectException(
-    failures.join('；'),
-    note: selection?.note ?? '',
-  );
+  throw HostConnectException(failures.join('；'), note: selection?.note ?? '');
 }
