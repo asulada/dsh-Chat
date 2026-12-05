@@ -28,6 +28,7 @@ class ConnectPage extends StatefulWidget {
 class _ConnectPageState extends State<ConnectPage> {
   final _host = TextEditingController(text: 'http://127.0.0.1:3090');
   final _code = TextEditingController();
+  final _giteeToken = TextEditingController();
   final _config = TextEditingController();
   final _deviceId =
       'dsh-chat-${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}';
@@ -310,7 +311,12 @@ class _ConnectPageState extends State<ConnectPage> {
     });
     try {
       await RendezvousStore.saveConfig(rendezvous);
-      final snapshot = await fetchSnapshot(rendezvous);
+      final token = _giteeToken.text.trim();
+      if (token.isNotEmpty) await RendezvousStore.saveToken(token);
+      final snapshot = await fetchSnapshot(
+        rendezvous,
+        token: token.isEmpty ? RendezvousStore.giteeToken : token,
+      );
       final addresses = snapshot.addresses;
       if (!mounted) return;
       _host.text = addresses.first;
@@ -440,6 +446,29 @@ class _ConnectPageState extends State<ConnectPage> {
                       borderSide: BorderSide(color: c.inputBorder),
                     ),
                     contentPadding: const EdgeInsets.all(14),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: _giteeToken,
+                  obscureText: true,
+                  style: DsTypography.small.copyWith(color: c.labelPrimary),
+                  cursorColor: c.brand,
+                  decoration: InputDecoration(
+                    hintText: 'Gitee 令牌（公开仓库留空；私有仓库必填）',
+                    hintStyle: DsTypography.inputPlaceholder.copyWith(
+                      color: c.labelTertiary,
+                    ),
+                    filled: true,
+                    fillColor: c.inputFill,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: c.inputBorder),
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 8),

@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:dshchat/bridge/hosts.dart';
 import 'package:dshchat/bridge/rendezvous.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// 桥端 `src/host/rendezvous/crypto.ts` 生成的固定密文（node crypto：
@@ -107,6 +109,53 @@ void main() {
       () => decryptEnvelope(wrongKey, _envelope),
       throwsA(isA<RendezvousException>()),
     );
+  });
+
+  test('私有仓库：带令牌走 contents API，403 明确提示令牌', () async {
+    const config = RendezvousConfig(
+      repo: 'westanke/dsh-rendezvous',
+      branch: 'master',
+      path: 'rooms/abc.json',
+      roomKey: 'bagz8oHHXyaiTSa1cw2VlQ',
+    );
+    final envelopeJson = jsonEncode(_envelope);
+    final client = MockClient((request) async {
+      expect(
+        request.url.path,
+        '/api/v5/repos/westanke/dsh-rendezvous/contents/rooms/abc.json',
+      );
+      expect(request.url.queryParameters['ref'], 'master');
+      expect(request.headers['authorization'], 'token gt');
+      return http.Response(
+        jsonEncode({'content': base64Encode(utf8.encode(envelopeJson))}),
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+    final snapshot = await fetchSnapshot(config, token: 'gt', client: client);
+    expect(snapshot.seq, 7);
+    expect(snapshot.addresses.first, 'https://abc.trycloudflare.com');
+
+    final denied = MockClient((_) async => http.Response('{}', 403));
+    expect(
+      () => fetchSnapshot(config, token: 'gt', client: denied),
+      throwsA(
+        isA<RendezvousException>().having(
+          (e) => e.message,
+          'message',
+          contains('令牌无效'),
+        ),
+      ),
+    );
+  });
+
+  test('contents API 的 base64 带换行也能解', () {
+    final body = jsonEncode({
+      'content': base64Encode(utf8.encode(jsonEncode(_envelope)))
+          .replaceAllMapped(RegExp(r'.{20}'), (m) => '${m[0]}\n'),
+    });
+    final envelope = decodeContentsEnvelope(body);
+    expect(envelope['seq'], 7);
   });
 
   test('没有会合配置时 applyRendezvous 原样返回', () async {

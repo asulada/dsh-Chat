@@ -104,8 +104,12 @@ class RendezvousStore {
 
   static const String _configKey = 'dsh.rendezvous';
   static const String _lastKey = 'dsh.rendezvous.last';
+  static const String _tokenKey = 'dsh.rendezvous.token';
 
   static RendezvousConfig? config;
+
+  /// 私有仓库才需要：Gitee 私人令牌（只存本机 prefs，与房间密钥同级）。
+  static String giteeToken = '';
   static int lastSeq = 0;
   static List<String> lastAddresses = const [];
   static DateTime? _lastFetch;
@@ -120,6 +124,7 @@ class RendezvousStore {
         config = null;
       }
     }
+    giteeToken = sp.getString(_tokenKey) ?? '';
     final last = sp.getString(_lastKey);
     if (last != null) {
       try {
@@ -150,14 +155,26 @@ class RendezvousStore {
     await sp.remove(_lastKey);
   }
 
+  static Future<void> saveToken(String token) async {
+    giteeToken = token.trim();
+    final sp = await SharedPreferences.getInstance();
+    if (giteeToken.isEmpty) {
+      await sp.remove(_tokenKey);
+    } else {
+      await sp.setString(_tokenKey, giteeToken);
+    }
+  }
+
   static Future<void> clear() async {
     config = null;
+    giteeToken = '';
     lastSeq = 0;
     lastAddresses = const [];
     _lastFetch = null;
     final sp = await SharedPreferences.getInstance();
     await sp.remove(_configKey);
     await sp.remove(_lastKey);
+    await sp.remove(_tokenKey);
   }
 
   static Future<void> _saveLast(RendezvousSnapshot snapshot) async {
@@ -194,24 +211,58 @@ Future<List<int>> _deriveKey(String roomKey) async {
 }
 
 /// 拉取、验签（GCM）并解出地址表；网络/格式错误抛 [RendezvousException]。
+/// 私有仓库的 API 取文件地址（公开仓库走 `raw`，不需要令牌）。
+Uri _apiUrl(RendezvousConfig config) {
+  final path = config.path.split('/').map(Uri.encodeComponent).join('/');
+  return Uri.parse(
+    'https://gitee.com/api/v5/repos/${config.repo}/contents/$path?ref=${Uri.encodeComponent(config.branch)}',
+  );
+}
+
+/// Gitee contents API 的响应 → 会合信封（`content` 是 base64，可能带换行）。
+Map<dynamic, dynamic> decodeContentsEnvelope(String body) {
+  final decoded = jsonDecode(body);
+  if (decoded is! Map) throw RendezvousException('Gitee 返回的不是文件对象');
+  final content = decoded['content'];
+  if (content is! String) throw RendezvousException('Gitee 没有返回文件内容');
+  final clean = content.replaceAll(RegExp(r'\s'), '');
+  final bytes = base64.decode(clean.padRight((clean.length + 3) & ~3, '='));
+  final envelope = jsonDecode(utf8.decode(bytes));
+  if (envelope is! Map) throw RendezvousException('会合点内容不是 JSON 对象');
+  return envelope;
+}
+
 Future<RendezvousSnapshot> fetchSnapshot(
   RendezvousConfig config, {
+  String token = '',
   Duration timeout = const Duration(seconds: 8),
   http.Client? client,
 }) async {
   final owned = client == null;
   final httpClient = client ?? http.Client();
+  final auth = token.trim().isEmpty ? '' : token.trim();
   try {
     final response = await httpClient
         .get(
-          Uri.parse(config.rawUrl),
-          headers: const {'accept': 'application/json'},
+          auth.isEmpty ? Uri.parse(config.rawUrl) : _apiUrl(config),
+          headers: {
+            'accept': 'application/json',
+            if (auth.isNotEmpty) 'authorization': 'token $auth',
+          },
         )
         .timeout(timeout);
+    if (response.statusCode == 401 || response.statusCode == 403) {
+      throw RendezvousException(
+        auth.isEmpty ? '会合点拒绝访问（私有仓库需要填 Gitee 令牌）' : 'Gitee 令牌无效或没有仓库读权限',
+      );
+    }
     if (response.statusCode != 200) {
       throw RendezvousException('会合点返回 HTTP ${response.statusCode}');
     }
-    final envelope = jsonDecode(utf8.decode(response.bodyBytes));
+    final body = utf8.decode(response.bodyBytes);
+    final envelope = auth.isEmpty
+        ? (jsonDecode(body) as Object?)
+        : decodeContentsEnvelope(body) as Object?;
     if (envelope is! Map) throw RendezvousException('会合点内容不是 JSON 对象');
     return await decryptEnvelope(config, envelope);
   } on TimeoutException {
@@ -292,7 +343,10 @@ Future<List<String>> resolveRendezvousAddresses({
     return RendezvousStore.lastAddresses;
   }
   try {
-    final snapshot = await fetchSnapshot(config);
+    final snapshot = await fetchSnapshot(
+      config,
+      token: RendezvousStore.giteeToken,
+    );
     return snapshot.addresses;
   } on RendezvousException {
     return RendezvousStore.lastAddresses;
