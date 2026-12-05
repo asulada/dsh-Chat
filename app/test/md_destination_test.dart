@@ -9,7 +9,7 @@ library;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gpt_markdown/plusparse/plusparse.dart';
 
-/// 按文档顺序收集第一个段落里的图片 / 链接目标串。
+/// 按文档顺序收集段落里的图片 / 链接目标串。
 List<String> _targets(String markdown) {
   final doc = Plusparse.parse(markdown);
   final out = <String>[];
@@ -24,43 +24,56 @@ List<String> _targets(String markdown) {
 }
 
 void main() {
-  test('Windows 绝对路径里的反斜杠原样保留（尖括号形式）', () {
-    expect(
-      _targets(r'![三版全帧](<D:\Programs\Toonflow-app\data\.tmp\h3test\out\cmp3.png>)'),
-      [r'D:\Programs\Toonflow-app\data\.tmp\h3test\out\cmp3.png'],
-    );
+  group('Windows 绝对路径的反斜杠原样保留', () {
+    test('尖括号形式（真机现场那条）', () {
+      expect(
+        _targets(
+          r'![三版全帧](<D:\Programs\Toonflow-app\data\.tmp\h3test\out\cmp3.png>)',
+        ),
+        [r'D:\Programs\Toonflow-app\data\.tmp\h3test\out\cmp3.png'],
+      );
+    });
+
+    test('不带尖括号', () {
+      expect(
+        _targets(r'![a](D:\x\data\.tmp\out\a.png)'),
+        [r'D:\x\data\.tmp\out\a.png'],
+      );
+    });
+
+    test(r'UNC 路径（\\server\share）', () {
+      expect(
+        _targets(r'![a](<\\server\share\data\.tmp\a.png>)'),
+        [r'\\server\share\data\.tmp\a.png'],
+      );
+    });
+
+    test('链接定义里的 Windows 路径', () {
+      expect(
+        _targets('![a][r]\n\n[r]: <D:\\x\\data\\.tmp\\a.png>'),
+        [r'D:\x\data\.tmp\a.png'],
+      );
+    });
+
+    test('中文与空格（不在转义集里，本来就不该动）', () {
+      expect(
+        _targets(r'![图](<D:\工作\我的 项目\.cache\a.png>)'),
+        [r'D:\工作\我的 项目\.cache\a.png'],
+      );
+    });
   });
 
-  test('Windows 绝对路径里的反斜杠原样保留（不带尖括号）', () {
-    expect(
-      _targets(r'![a](D:\x\data\.tmp\out\a.png)'),
-      [r'D:\x\data\.tmp\out\a.png'],
-    );
-  });
+  group('非 Windows 目标串仍按 CommonMark 反转义', () {
+    test('网址里的反斜杠转义照旧生效', () {
+      expect(_targets(r'[a](https://e.com/a\*b)'), ['https://e.com/a*b']);
+    });
 
-  test('UNC 路径同样保留反斜杠', () {
-    expect(
-      _targets(r'![a](<\\server\share\data\.tmp\a.png>)'),
-      [r'\\server\share\data\.tmp\a.png'],
-    );
-  });
+    test('相对路径照旧反转义', () {
+      expect(_targets(r'[a](docs/a\*b.md)'), ['docs/a*b.md']);
+    });
 
-  test('链接定义里的 Windows 路径也保留', () {
-    expect(
-      _targets('![a][r]\n\n[r]: <D:\\x\\data\\.tmp\\a.png>'),
-      [r'D:\x\data\.tmp\a.png'],
-    );
-  });
-
-  test('非 Windows 目标串仍按 CommonMark 反转义', () {
-    expect(_targets(r'[a](https://e.com/a\*b)'), ['https://e.com/a*b']);
-    expect(_targets(r'[a](docs/a\*b.md)'), ['docs/a*b.md']);
-  });
-
-  test('中文标点与空格不在转义集里，路径照旧', () {
-    expect(
-      _targets(r'![图](<D:\工作\我的 项目\.cache\a.png>)'),
-      [r'D:\工作\我的 项目\.cache\a.png'],
-    );
+    test('普通图片路径不受影响', () {
+      expect(_targets('![x](app/build/shots/x.png)'), ['app/build/shots/x.png']);
+    });
   });
 }

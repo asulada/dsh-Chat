@@ -78,30 +78,37 @@ void main() {
       expect(workspaceImagePathOf('shots/A.PNG', cwd: '/w'), '/w/shots/A.PNG');
     });
 
-    test('Windows 盘符绝对路径不被 cwd 前缀污染（2026-12-04 真机）', () {
-      // 正文原样：![第0帧四版](D:\Programs\Toonflow-app\data\.tmp\h3test\out\plus4_f0.png)
-      expect(
-        workspaceImagePathOf(
-          r'D:\Programs\Toonflow-app\data\.tmp\h3test\out\plus4_f0.png',
-          cwd: r'D:\Programs\Toonflow-app',
-        ),
-        'D:/Programs/Toonflow-app/data/.tmp/h3test/out/plus4_f0.png',
-      );
-      // 正斜杠写法同样当绝对路径。
-      expect(
-        workspaceImagePathOf(
-          'D:/Programs/Toonflow-app/x.png',
-          cwd: r'D:\Programs\Toonflow-app',
-        ),
-        'D:/Programs/Toonflow-app/x.png',
-      );
-    });
+    group('Windows 绝对路径（2026-12-02 真机）', () {
+      test('盘符 + 反斜杠：认绝对并归一到正斜杠', () {
+        expect(
+          workspaceImagePathOf(
+            r'D:\Programs\Toonflow-app\data\.tmp\h3test\out\cmp3.png',
+            cwd: r'D:\ai\proj',
+          ),
+          'D:/Programs/Toonflow-app/data/.tmp/h3test/out/cmp3.png',
+        );
+      });
 
-    test('Windows 相对路径的反斜杠也归一成正斜杠', () {
-      expect(
-        workspaceImagePathOf(r'out\shots\a.png', cwd: '/w/A'),
-        '/w/A/out/shots/a.png',
-      );
+      test('盘符 + 正斜杠', () {
+        expect(
+          workspaceImagePathOf('D:/x/shots/a.png', cwd: '/w'),
+          'D:/x/shots/a.png',
+        );
+      });
+
+      test('UNC 路径', () {
+        expect(
+          workspaceImagePathOf(r'\\server\share\shots\a.png'),
+          '//server/share/shots/a.png',
+        );
+      });
+
+      test('Windows 相对路径仍按 cwd 拼，且 cwd 也归一', () {
+        expect(
+          workspaceImagePathOf('shots\\a.png', cwd: r'D:\ai\proj'),
+          'D:/ai/proj/shots/a.png',
+        );
+      });
     });
   });
 

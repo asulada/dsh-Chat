@@ -97,7 +97,7 @@ extension _ComposerBuild on ComposerState {
           // 挪出，原因见 composer_images.dart 头注释）。
           if (_pendingImages.isNotEmpty)
             _PendingImageStrip(
-              images: _pendingImages,
+              images: List<ComposerDraftImage>.of(_pendingImages),
               colors: c,
               onRemove: (i) => _refresh(() {
                 _pendingImages.removeAt(i);
@@ -120,7 +120,7 @@ extension _ComposerBuild on ComposerState {
             permissionLabel: _permissionLabel,
             permissionActive: (widget.currentPermission ?? '').isNotEmpty,
             onPickPermission: _pickPermission,
-            hasImages: _pendingImages.isNotEmpty,
+            hasPendingImages: _pendingImages.isNotEmpty,
             canPickImage: widget.enabled,
             onPickImage: _openPlusPanel,
             onInsertContent: () {

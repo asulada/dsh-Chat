@@ -90,6 +90,12 @@ class DsSpacing {
   /// 键与容器边缘/键之间的间隙，dsh-go `composer.dart:175` `_keyGap = 6`。
   static const composerKeyGap = 6.0;
 
+  /// 后台任务详情里命令框的最大高度；超出就在框内滚动。
+  ///
+  /// 命令可以很长（多行脚本），不设上限会把输出区挤没；160 约等于 10 行
+  /// 12 号等宽文字，够看清开头与结尾。
+  static const jobCommandMaxHeight = 160.0;
+
   /// 输入文字字号，dsh-go `composer.dart:178` `_fontSize = 15.0`。
   static const composerFontSize = 15.0;
 
@@ -130,30 +136,29 @@ class DsSpacing {
   static const composerButtonGap = 6.0;
   static const composerScheduleSize = 24.0;
 
-  /// 待发送图片缩略图的边长（真机反馈 2026-11-30：「上传图片在输入区的上方
-  /// 不能预览」——原来那行是文件名 chip，只看得见名字、看不见图）。
+  /// 待发送图片缩略图的边长（2026-12-03 真机反馈「预览图太小了」）。
   ///
-  /// 2026-12-03 真机反馈「预览图太小了」：56 → 76。360dp 屏内容宽 = 360 −
-  /// 2×composerMargin(12) = 336dp，76 + tabChipGap(8) 一张 → 一行放得下 4 张
-  /// （4×76 + 3×8 = 328），第 5 张起横滑。76 也刚好是能看清一拍是「哪张截图」
-  /// 的最小尺寸，再小就只能靠文件名猜。
+  /// 原来待发图是**文件名 chip**（只看得见名字、看不见图）；改成缩略图后先取
+  /// 56，仍嫌小 —— 76 才够看清「拍的是哪张截图」，再小只能靠文件名猜。
+  /// 360dp 屏内容宽 = 360 − 2×composerMargin(12) = 336dp，一张 76 + 间距 8
+  /// ⇒ 一行放得下 4 张（4×76 + 3×8 = 328），第 5 张起横滑。
   static const composerImageThumb = 76.0;
 
-  /// 待发送图片缩略图圆角（8dp 与消息里代码块同量级，缩略图和历史图片看起来
-  /// 像同一套裁切）。缩略图放大到 76 后圆角同步放宽到 10，避免大图上显得太方。
+  /// 待发送图片缩略图的圆角：与消息里代码块同量级，看起来像同一套裁切；
+  /// 放大到 76 后同步放宽到 10，避免大图上显得太方。
   static const composerImageThumbRadius = 10.0;
 
-  /// 缩略图右上角删除键直径。
+  /// 缩略图右上角删除键的直径。
   ///
-  /// 2026-12-03 真机反馈「预览不好点，一点就删除了」：缩略图现在点一下是看图，
+  /// 2026-12-03 真机反馈「预览不好点，一点就删除了」：缩略图点击现在是看大图，
   /// 删图只认这个叉，所以叉收小一档（20 → 18），把图面尽量留给预览。
   static const composerImageRemoveSize = 18.0;
 
   /// 删除键的命中区边长。
   ///
-  /// 原来补到 32dp，在 56dp 的缩略图上等于盖住了右上大半个方块——用户想点图
-  /// 预览，手指却落在叉上直接就删了。收成 24（仍是 Material 的最小可点尺寸），
-  /// 只占角落一小块，其余面积归「点开预览」。
+  /// 原来补到 32dp，在 56dp 的缩略图上等于盖住右上大半个方块 —— 用户想点图
+  /// 预览、手指却落在叉上直接删了。收成 24（Material 最小可点尺寸），只占角落
+  /// 一小块，其余面积归「点开预览」。
   static const composerImageRemoveHit = 24.0;
 
   /// 输入条上的模型 chip 最大宽度（dsh-go 输入条那枚 `V4.1 Flash` 胶囊）。
@@ -382,13 +387,7 @@ class DsSpacing {
   static const settingsChipPadV = 6.0;
   static const settingsChipRadius = 16.0;
 
-  // ---- 跳转最新 FAB（本工程自定义，docs/design-tokens.md §4.6）----
-  /// 圆形按钮直径（仿 companion ChatDetail.kt:697 size 48.dp）。
-  static const fabSize = 44.0;
-
-  /// FAB 到右下角的间距（仿 companion padding 16.dp）。
-  static const fabMargin = 12.0;
-
+  // ---- 正文目录（本工程自定义，2026-12-04 移植）----
   /// 正文右侧「点开目录」的边条宽度（2026-12-01：按轮次跳转）。
   /// 只覆盖最右边一条窄带：正文列右侧本来就有 screenPad 的留白，
   /// 落在这里的点击多半是「想找位置」而不是「想点内容」。
@@ -405,6 +404,12 @@ class DsSpacing {
   /// 目录面板「正在加载更早的消息」那颗转圈的线宽（2026-12-02）。
   static const chatDirectoryProgressStroke = 2.0;
 
+  // ---- 跳转最新 FAB（本工程自定义，docs/design-tokens.md §4.6）----
+  /// 圆形按钮直径（仿 companion ChatDetail.kt:697 size 48.dp）。
+  static const fabSize = 44.0;
+
+  /// FAB 到右下角的间距（仿 companion padding 16.dp）。
+  static const fabMargin = 12.0;
   /// FAB 内箭头图标尺寸。
   static const fabIconSize = 20.0;
 
@@ -607,12 +612,6 @@ class DsSpacing {
   /// 展开态超限内滚时底部那条渐隐带的高度：内容末尾同时留出这一条，
   /// 滚到底时末行停在带子上方，不会被淡化盖住（2026-12-03 用户反馈）。
   static const pinFadeHeight = 18.0;
-
-  /// 后台任务详情里命令框的最大高度；超出这条就在框内滚动。
-  ///
-  /// 命令可以很长（多行脚本），不设上限会把输出区挤没；160 约等于 10 行
-  /// 12 号等宽文字，够看清开头与结尾。
-  static const jobCommandMaxHeight = 160.0;
 
   /// 卡片出现时正文视口让出的高度：折叠态卡高（`questionPinPadV` × 2 +
   /// 12 号字行高 18 = 30）加上离顶距离。2026-12-03 真机反馈「卡片压住列表

@@ -14,12 +14,17 @@ extension on ComposerState {
   /// 当前面板该显示什么：三态（候选 / 参数提示 / 不显示）由
   /// bridge/slash_commands.dart 的 paletteContentOf 判定，与 dsh-go 同判据。
   PaletteContent get _paletteContent {
+    if (!widget.enabled) return const PaletteNone();
+    // 用户主动关掉过（点外部/返回键/Esc），文本没变就别再弹。
+    if (_dismissedSlashText != null) return const PaletteNone();
+    // 二级菜单优先：`/model`、`/permission` 后面板换成可选项列表
+    // （commands-v1 缺失时 _commandMenuContent 恒为 null，落回旧逻辑）。
+    final menu = _commandMenuContent;
+    if (menu != null) return menu;
     final palette = _palette;
     // 新对话也放面板（只有客户端功能那四条）：命令要挂会话才能执行，
     // 但面板先能看见、先能选，回车由 _trySendCommand 建会话（IKX5MV）。
-    if (!widget.enabled || palette == null) return const PaletteNone();
-    // 用户主动关掉过（点外部/返回键/Esc），文本没变就别再弹。
-    if (_dismissedSlashText != null) return const PaletteNone();
+    if (palette == null) return const PaletteNone();
     return paletteContentOf(
       commands: palette,
       text: _controller.text,
@@ -56,6 +61,8 @@ extension on ComposerState {
   /// 拉一次面板清单并缓存：宿主命令走 `commands` 帧，技能走内核 `skills/list`
   /// （kernel-call；桥没放行/内核没装就自动没有技能行，不报错）。
   Future<void> _ensureCommands() async {
+    // 二级菜单有自己的生命周期：这里可能命中下面的缓存早退，所以钩子放最前。
+    _ensureCommandMenu();
     final gw = widget.gateway;
     final sid = widget.sessionId;
     if (gw == null) return;
@@ -95,12 +102,36 @@ extension on ComposerState {
     }
   }
 
+  /// 宿主命令：目录以 typed 的 `commandsCatalog()` 为准；解析为空或失败时
+  /// 退回裸 `commands` 帧的宽容解析（老桥 / 形状不兼容仍能出面板）。
+  ///
+  /// typed 目录的 `input` 只声明了 String，而桥 v2.11+ 发的是对象
+  /// `{hint}`（`CommandDescriptorView.input`），解析后提示恒为 null；
+  /// 带参命令（/goal、/plan、/feedback）若丢了提示，点选会直执行而不是
+  /// 插入文本。所以这里再用裸帧的同名行补一次——目录管「有哪些、什么顺序」，
+  /// 裸帧管「参数提示是什么」。
   Future<List<SlashCommand>> _loadHostCommands(
     GatewayClient gw,
     String sid,
   ) async {
-    final raw = await gw.listCommands(sid);
-    return SlashCommandList.from(raw).commands;
+    var catalogRows = const <SlashCommand>[];
+    try {
+      final catalog = await gw.commandsCatalog(sid);
+      catalogRows = [for (final d in catalog.commands) _hostCommandOf(d)];
+    } on RequestException {
+      // 老桥/不支持 typed 目录：直接走下面裸帧。
+    }
+    if (catalogRows.isEmpty) {
+      return SlashCommandList.from(await gw.listCommands(sid)).commands;
+    }
+    try {
+      final rawRows = SlashCommandList.from(await gw.listCommands(sid)).commands;
+      final byName = <String, SlashCommand>{for (final c in rawRows) c.name: c};
+      return [for (final row in catalogRows) byName[row.name] ?? row];
+    } on RequestException {
+      // 裸帧拉不到就只用目录行（参数提示缺失，但面板仍可用）。
+      return catalogRows;
+    }
   }
 
   /// 会话技能（内核 `skills/list`）：失败一律当「没有技能」，不影响命令面板。
@@ -130,6 +161,14 @@ extension on ComposerState {
   /// 与 dsh-go `_pick` 一致：能插入的插入（保留光标后的文本），不能插入的
   /// 直接执行——无参宿主命令点一下就跑，不必再让用户敲回车。
   void _applyCommand(SlashCommand cmd, {bool atCaret = true}) {
+    // 子菜单行：选项走 command-select，提示行（加载中/失败）什么都不做。
+    if (_isCommandMenuOptionRow(cmd)) {
+      _selectCommandOption(cmd);
+      return;
+    }
+    if (_isCommandMenuNoticeRow(cmd)) return;
+    // 一级面板里点 `/model`、`/permission`：交给二级选项面板（不再执行旧动作）。
+    if (_applyCommandMenuEntry(cmd)) return;
     final text = _controller.text;
     final caret = atCaret && _controller.selection.isValid
         ? _controller.selection.end
@@ -176,6 +215,16 @@ extension on ComposerState {
   /// 返回 true 表示这次回车已被命令面板消费，调用方不要再当消息发出去。
   bool _trySendCommand() {
     if (_pendingImages.isNotEmpty) return false;
+    // 二级菜单开着时回车只用来选中高亮项（没高亮就什么都不发），
+    // 绝不把 `/model` 整行当命令执行。
+    if (_commandMenuSpec != null) {
+      final matches = _slashMatches;
+      final index = _panelHighlight;
+      if (index >= 0 && index < matches.length) {
+        _applyCommand(matches[index], atCaret: false);
+      }
+      return true;
+    }
     final text = _controller.text;
     final draft = parseSlashInput(text);
     if (draft == null) return false;
@@ -207,3 +256,12 @@ extension on ComposerState {
     }
   }
 }
+
+/// `commands` 帧的描述符 → 面板行（host 命令走中文化/去隐藏项那一层）。
+SlashCommand _hostCommandOf(CommandDescriptor d) => SlashCommand(
+  name: d.name,
+  description: d.description,
+  inputHint: d.input,
+  definitionId: d.definitionId,
+  builtin: d.builtin ?? false,
+);

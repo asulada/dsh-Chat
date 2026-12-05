@@ -210,7 +210,10 @@ App 实测墨迹高（density 3.0）：H1 71px、H2 61px、H3 57px、正文 45px
 | 顶栏「会话统计」入口 | `ChatHeader.kt` ⋯ 菜单 → `ChatStatsSheet.kt` | 静音图标改为可点；Sheet 用 `DsColors.bgLayer1/labelPrimary/labelSecondary`、`DsTypography.h4/small/smallStrong`，`showModalBottomSheet`；统计由 `chatStatsOf(messages)` 本地计算，零请求 |
 | 双击复制整条消息 | `ChatMessageItems.kt` `combinedClickable onDoubleClick` | `GestureDetector(onDoubleTap)` 包气泡/正文，**刻意不挂 onLongPress**（否则选词手柄不出），`Clipboard.setData` + SnackBar |
 | 发送键三态 | `ChatComposer.kt` `ComposerSendPolicy.resolve` | `enum _SendKeyState { send, stop, disabled }`：有正文→`Icons.arrow_upward`、运行中且空→`Icons.stop` 发 `session-cancel`、其余→`+`/`graphic_eq` 占位；复用 `DsSpacing.composerButtonSize` / `_RoundIconButton` |
-| 待发送图片**缩略图** | 本仓自定义（companion `ChatComposer.kt` 无图片预览） | 2026-11-30 起由「文件名 chip」改成方缩略图（`composer_images.dart` 的 `_PendingImageTile`），4 个 token：`composerImageThumb`=76、`composerImageThumbRadius`=10、`composerImageRemoveSize`=18、`composerImageRemoveHit`=24。**2026-12-03 真机反馈「预览图太小了、一点就删除」两处调整**：边长 56 → 76（360dp 屏 4×76+3×8=328 一屏放 4 张，再多了横滑；56 时看不清是哪张截图），删除键可见 20 → 18、命中区 32 → 24（32dp 的命中区在 56dp 图上盖住右上大半块，想点图预览手指却落到叉上直接就删了）。文件名不上屏，只挂 `Tooltip`（长按可见、读屏可读）。历史：11-17 用 `composerImageChipMaxWidth`(128) 封顶长文件名防溢出，11-28 chip 独占输入条上方一行，11-30 该 token 与 chip 方案一起下线 |
+| 待发送图片缩略图边长 | `DsSpacing.composerImageThumb` | 76.0 | 2026-12-03 真机反馈「预览图太小了」。待发图原是文件名 chip（2026-11-17 的 `composerImageChipMaxWidth=128` 就是为它封顶的），chip 看不见图；改缩略图后先取 56 仍嫌小，76 才够看清「拍的是哪张截图」。360dp − 2×`composerMargin`(12) = 336dp，一张 76 + `tabChipGap`(8) ⇒ 一行 4 张（4×76+3×8=328），第 5 张起横滑 |
+| 待发送图片缩略图圆角 | `DsSpacing.composerImageThumbRadius` | 10.0 | 与代码块同量级；放大到 76 后从 8 放宽到 10，避免大图上显得太方 |
+| 缩略图删除键直径 | `DsSpacing.composerImageRemoveSize` | 18.0 | 2026-12-03「预览不好点，一点就删除了」：缩略图点击改为看大图，删图只认这枚叉，故从 20 收小一档，把图面留给预览 |
+| 缩略图删除键命中区 | `DsSpacing.composerImageRemoveHit` | 24.0 | 原来补到 32，在 56dp 缩略图上等于盖住右上大半个方块，想点图预览却落在叉上。收成 24（Material 最小可点尺寸），只占角落一块 |
 | 「重新生成 / 失败重试」 | `ChatRetry.kt`（重发最后一条有正文用户消息） | 协议无 regenerate 帧、未接 fork → 采用「重新提问」语义；`lastUserTextBefore()` 纯函数跳过空正文，`regenerateAt(int)` / `retryLast()` |
 | 停止运行 | `ChatHeader.kt` → WS `session-cancel` | `GatewayClient.cancelTurn(sessionId)` → `request('session-cancel', {'sessionId'})`；应答 `session-cancelled` 会回显 requestId（不在排除表）可 await |
 | 朗读 / 分享 | companion 无对应能力（全仓 grep 核实） | 官方 App 像素图标保留视觉，但明确 SnackBar「暂不支持」，不留 `() {}` 空实现 |
@@ -613,23 +616,13 @@ turnChangesOf(messages, turn)
 
 ## 4.18 输入条：多图 · @ 引用 · 任务条（2026-11-21 工单 1–5）
 
-**多图（工单 2）**：待发送图片从单个字段改成列表，最多 6 张；每张单独删、每张单独校验 8 MiB（companion
-`MAX_SOURCE_IMAGE_BYTES` 口径），一帧里多张 `PromptPart.image`，文本可空。
-
-**2026-11-30 缩略图 + 去重（真机反馈「上传图片在输入区的上方不能预览，且能重复添加相同文件」）**：
-文件名 chip 换成缩略图——`Image.memory` + `BoxFit.cover` 裁成 `composerImageThumb` 方图（11-30 为 56，
-12-03 真机反馈「预览图太小了」提到 76），右上角圆形删除键（可见 18、命中区 24，12-03 前分别是 20/32）；
-base64 在 `_PendingImageStripState._decoded` 里按路径缓存
-一次解码，避免每帧重解 8 MiB。解码失败退破图占位（仍能点叉删掉），文件名只留 `Tooltip`。
+**多图（工单 2）**：待发送图片从单个字段改成列表，最多 6 张；每张单独删。2026-12-03
+起改版：不再是输入条第二行的文件名 chip，而是输入条**上方**一条缩略图带
+（`ui/composer_images.dart`）——撑满一行再横滑、正向排布、单张也贴左边缘；点缩略图
+看大图（复用 `openImageViewer`），删图只认右上角那枚 18dp 的叉（命中区 24）。发送时逐张校验 8 MiB（companion `MAX_SOURCE_IMAGE_BYTES` 口径），
+一帧里多张 `PromptPart.image`，文本可空。
 去重按**字节内容**判（`sameComposerImage`，先比长度再比内容），不看文件名/路径——同一张图从相册
 和微信转存各选一次也算重复；命中则 SnackBar「这张图片已经在待发送列表里了」，不入队。
-
-**2026-11-28 位置重排（真机反馈「多个图片也只能看到一个图片的右边一小节删除」）**：
-旧实现把 chip 放在输入条展开后的第二行，和模型 chip 平分那一行的 flex 空间——405dp 屏上
-第二行给 footer 只有约 231dp，模型 chip 吃掉 140dp，留给图片约 91dp，加上横向滚动
-`reverse: true` 把内容钉在右端，屏幕上就只剩最后一张的删除键。现改为**输入条上方独立一行**
-（`ui/composer_images.dart` 的 `_PendingImageStrip`）：占满整行、从左往右正向排布、
-超出可左右拖动，输入条本体回到「一行收起 / 双行展开」的两行结构，图片多也不会挤掉行内按钮。
 
 **「+」与文件夹常驻（工单 5）**：两个圆钮不再跟发送键三态联动（旧实现
 `showAddImage: sendKey != stop` 会让运行中空输入时整排消失），改为常驻、
@@ -808,6 +801,9 @@ dsh-Go 的「拍照」（本仓原生通道无相机 Intent）、「生成」「
   新建、更多排在右侧。后台任务与定时任务都不再占顶栏：
   - 定时任务收进输入条右侧、上下文环之前：24dp 浅黄圆形时钟（`composerScheduleSize = 24`，
     `chatStatusWarn` 16% 底 + 同色 `schedule_outlined`），点开定时任务面板。
+  - 详情页顶部把 `job.label` 当命令全文显示（可换行、可长按复制），框高上限
+    `DsSpacing.jobCommandMaxHeight` = 160（约 10 行 12 号等宽字），超出在框内滚动；
+    列表标题放宽到两行 —— 命令常常长过一屏宽，只露一行等于只看到解释器路径
   - 后台任务胶囊高 20dp、左右内边距 8dp（`jobsPillHeight` / `jobsPillPadH`），浅绿底
     `chatStatusOk` 16%（`statusTintAlpha`）+ 同色文字，留在活动条右端。
   - 有后台任务时活动条上下内边距收到 4dp、左右各减 2dp；只有后台任务、没有活动文案时

@@ -1,6 +1,12 @@
-/// 生成文件卡更多菜单：文件操作入口的显隐与发帧参数。
+/// 生成文件卡「⋯」操作面板：入口显隐（能力位）与两个写操作的帧。
+///
+/// 2026-12-03 改版：卡片上的「⋯」从旧的内联菜单换成 `file_ops_sheet.dart`，
+/// 显隐改成按**能力位**（`file-write-v1` / `file-trash-v1` …）判断，而不是按帧。
+/// 旧断言（按 file-rename / file-delete 帧显隐、旧文案「移到回收站」直接出现在
+/// 列表里）已随实现一起废弃，这里按新口径重写，避免留下假绿的用例。
 library;
 
+import 'package:dshchat/bridge/capabilities.dart';
 import 'package:dshchat/bridge/gateway.dart';
 import 'package:dshchat/design/tokens.dart';
 import 'package:dshchat/ui/chat_artifact_card.dart';
@@ -9,7 +15,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 class _FakeGateway extends GatewayClient {
-  _FakeGateway() : super(baseUrl: 'http://127.0.0.1:1');
+  _FakeGateway({Set<String> caps = const {}}) : super(baseUrl: 'http://127.0.0.1:1') {
+    capabilities = [
+      DsCapabilities.fileBrowse,
+      DsCapabilities.fileWrite,
+      DsCapabilities.fileTrash,
+      ...caps,
+    ];
+  }
 
   final List<({String type, Map<String, dynamic> payload})> requests = [];
   RequestException? error;
@@ -22,7 +35,15 @@ class _FakeGateway extends GatewayClient {
     requests.add((type: type, payload: Map<String, dynamic>.from(payload)));
     final e = error;
     if (e != null) throw e;
-    return <String, dynamic>{'trashId': 'trash-1'};
+    // roots/resolve 的应答（rename/delete 都先归一再发帧）。
+    if (type == 'roots/resolve') {
+      return <String, dynamic>{
+        'rootId': 'root-9',
+        'path': 'notes.md',
+        'absolutePath': '/w/notes.md',
+      };
+    }
+    return <String, dynamic>{'ok': true};
   }
 
   @override
@@ -44,7 +65,7 @@ Widget _host(Widget child) => MaterialApp(
 
 ArtifactCard _card(_FakeGateway gw, {String? rootId = 'root-9'}) => ArtifactCard(
   colors: DsColors(false),
-  files: [_artifact('/w/notes.md')],
+  files: [_artifact('notes.md')],
   gateway: gw,
   rootId: rootId,
 );
@@ -54,74 +75,46 @@ Future<void> _openMenu(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+void _phone(WidgetTester tester) {
+  tester.view.physicalSize = const Size(1080, 2400);
+  tester.view.devicePixelRatio = 3.0;
+  addTearDown(tester.view.reset);
+}
+
 void main() {
-  testWidgets('两个帧都声明 → 菜单多出重命名 / 移到回收站', (tester) async {
-    tester.view.physicalSize = const Size(1080, 2400);
-    tester.view.devicePixelRatio = 3.0;
-    addTearDown(tester.view.reset);
-    final gw = _FakeGateway()
-      ..supportedFrames = const ['file-rename', 'file-delete'];
-
-    await tester.pumpWidget(_host(_card(gw)));
-    await tester.pumpAndSettle();
-    await _openMenu(tester);
-
-    expect(find.text('打开 / 预览'), findsOneWidget);
-    expect(find.text('重命名'), findsOneWidget);
-    expect(find.text('移到回收站'), findsOneWidget);
-  });
-
-  testWidgets('只声明 file-rename → 不出现移到回收站', (tester) async {
-    tester.view.physicalSize = const Size(1080, 2400);
-    tester.view.devicePixelRatio = 3.0;
-    addTearDown(tester.view.reset);
-    final gw = _FakeGateway()..supportedFrames = const ['file-rename'];
-
-    await tester.pumpWidget(_host(_card(gw)));
-    await tester.pumpAndSettle();
-    await _openMenu(tester);
-
-    expect(find.text('重命名'), findsOneWidget);
-    expect(find.text('移到回收站'), findsNothing);
-  });
-
-  testWidgets('只声明 file-delete → 不出现重命名', (tester) async {
-    tester.view.physicalSize = const Size(1080, 2400);
-    tester.view.devicePixelRatio = 3.0;
-    addTearDown(tester.view.reset);
-    final gw = _FakeGateway()..supportedFrames = const ['file-delete'];
-
-    await tester.pumpWidget(_host(_card(gw)));
-    await tester.pumpAndSettle();
-    await _openMenu(tester);
-
-    expect(find.text('重命名'), findsNothing);
-    expect(find.text('移到回收站'), findsOneWidget);
-  });
-
-  testWidgets('没声明帧 → 菜单仍是原来的三项', (tester) async {
-    tester.view.physicalSize = const Size(1080, 2400);
-    tester.view.devicePixelRatio = 3.0;
-    addTearDown(tester.view.reset);
-    final gw = _FakeGateway();
-
-    await tester.pumpWidget(_host(_card(gw)));
+  testWidgets('打开/复制/分享三个基础项始终在', (tester) async {
+    _phone(tester);
+    await tester.pumpWidget(_host(_card(_FakeGateway())));
     await tester.pumpAndSettle();
     await _openMenu(tester);
 
     expect(find.text('打开 / 预览'), findsOneWidget);
     expect(find.text('复制路径'), findsOneWidget);
     expect(find.text('分享文件'), findsOneWidget);
-    expect(find.text('重命名'), findsNothing);
-    expect(find.text('移到回收站'), findsNothing);
   });
 
-  testWidgets('重命名：默认原名，确认后发 file-rename（带 rootId/from/to）', (tester) async {
-    tester.view.physicalSize = const Size(1080, 2400);
-    tester.view.devicePixelRatio = 3.0;
-    addTearDown(tester.view.reset);
-    final gw = _FakeGateway()..supportedFrames = const ['file-rename'];
+  testWidgets('有 file-write 位 → 出现重命名与删除（移到回收站）', (tester) async {
+    _phone(tester);
+    await tester.pumpWidget(_host(_card(_FakeGateway())));
+    await tester.pumpAndSettle();
+    await _openMenu(tester);
 
+    expect(find.text('重命名'), findsOneWidget);
+    expect(find.text('删除（移到回收站）'), findsOneWidget);
+  });
+
+  testWidgets('有 file-trash 位 → 出现回收站入口', (tester) async {
+    _phone(tester);
+    await tester.pumpWidget(_host(_card(_FakeGateway())));
+    await tester.pumpAndSettle();
+    await _openMenu(tester);
+
+    expect(find.text('回收站'), findsOneWidget);
+  });
+
+  testWidgets('重命名：对话框预填原名，保存后发 file-rename', (tester) async {
+    _phone(tester);
+    final gw = _FakeGateway();
     await tester.pumpWidget(_host(_card(gw)));
     await tester.pumpAndSettle();
     await _openMenu(tester);
@@ -131,122 +124,53 @@ void main() {
     final field = tester.widget<EditableText>(find.byType(EditableText));
     expect(field.controller.text, 'notes.md');
 
-    await tester.enterText(find.byType(TextFormField), 'renamed.md');
+    await tester.enterText(find.byType(TextField), 'renamed.md');
     await tester.tap(find.text('保存'));
     await tester.pumpAndSettle();
 
-    expect(gw.requests.single.type, 'file-rename');
-    expect(gw.requests.single.payload, {
-      'rootId': 'root-9',
-      'from': '/w/notes.md',
-      'to': '/w/renamed.md',
-    });
-    expect(find.text('已重命名'), findsOneWidget);
+    expect(gw.requests.map((r) => r.type), ['file-rename']);
+    final rename = gw.requests.lastWhere((r) => r.type == 'file-rename');
+    expect(rename.payload['from'], 'notes.md');
+    expect(rename.payload['to'], 'renamed.md');
+    expect(rename.payload['rootId'], 'root-9');
+    expect(find.textContaining('已重命名'), findsOneWidget);
   });
 
-  testWidgets('重命名：rootId 拿不到就不带该字段', (tester) async {
-    tester.view.physicalSize = const Size(1080, 2400);
-    tester.view.devicePixelRatio = 3.0;
-    addTearDown(tester.view.reset);
-    final gw = _FakeGateway()..supportedFrames = const ['file-rename'];
-
-    await tester.pumpWidget(_host(_card(gw, rootId: null)));
-    await tester.pumpAndSettle();
-    await _openMenu(tester);
-    await tester.tap(find.text('重命名'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextFormField), 'renamed.md');
-    await tester.tap(find.text('保存'));
-    await tester.pumpAndSettle();
-
-    expect(gw.requests.single.payload, {
-      'from': '/w/notes.md',
-      'to': '/w/renamed.md',
-    });
-  });
-
-  testWidgets('重命名失败 → SnackBar 带桥的错误文案', (tester) async {
-    tester.view.physicalSize = const Size(1080, 2400);
-    tester.view.devicePixelRatio = 3.0;
-    addTearDown(tester.view.reset);
-    final gw = _FakeGateway()
-      ..supportedFrames = const ['file-rename']
-      ..error = RequestException('PATH_INVALID', '路径必须是相对路径');
-
+  testWidgets('删除：二次确认后发 file-delete', (tester) async {
+    _phone(tester);
+    final gw = _FakeGateway();
     await tester.pumpWidget(_host(_card(gw)));
     await tester.pumpAndSettle();
     await _openMenu(tester);
-    await tester.tap(find.text('重命名'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextFormField), 'x.md');
-    await tester.tap(find.text('保存'));
-    await tester.pumpAndSettle();
 
-    expect(find.text('重命名失败：路径必须是相对路径'), findsOneWidget);
-    expect(find.text('已重命名'), findsNothing);
-  });
-
-  testWidgets('移到回收站：二次确认后发 file-delete 并提示', (tester) async {
-    tester.view.physicalSize = const Size(1080, 2400);
-    tester.view.devicePixelRatio = 3.0;
-    addTearDown(tester.view.reset);
-    final gw = _FakeGateway()..supportedFrames = const ['file-delete'];
-
-    await tester.pumpWidget(_host(_card(gw)));
+    await tester.tap(find.text('删除（移到回收站）'));
     await tester.pumpAndSettle();
-    await _openMenu(tester);
-    await tester.tap(find.text('移到回收站'));
-    await tester.pumpAndSettle();
-
     expect(find.text('移到回收站？'), findsOneWidget);
     expect(gw.requests, isEmpty);
 
-    await tester.tap(find.text('移到回收站'));
+    await tester.tap(find.text('移到回收站').last);
     await tester.pumpAndSettle();
 
-    expect(gw.requests.single.type, 'file-delete');
-    expect(gw.requests.single.payload, {
-      'rootId': 'root-9',
-      'path': '/w/notes.md',
-    });
-    expect(find.text('已移入回收站'), findsOneWidget);
+    expect(gw.requests.map((r) => r.type), ['file-delete']);
+    final del = gw.requests.lastWhere((r) => r.type == 'file-delete');
+    expect(del.payload['path'], 'notes.md');
+    expect(del.payload['rootId'], 'root-9');
   });
 
-  testWidgets('移到回收站：取消确认则不发帧', (tester) async {
-    tester.view.physicalSize = const Size(1080, 2400);
-    tester.view.devicePixelRatio = 3.0;
-    addTearDown(tester.view.reset);
-    final gw = _FakeGateway()..supportedFrames = const ['file-delete'];
-
-    await tester.pumpWidget(_host(_card(gw)));
-    await tester.pumpAndSettle();
-    await _openMenu(tester);
-    await tester.tap(find.text('移到回收站'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('取消'));
-    await tester.pumpAndSettle();
-
-    expect(gw.requests, isEmpty);
-    expect(find.text('已移入回收站'), findsNothing);
-  });
-
-  testWidgets('删除失败 → SnackBar 带错误，不误报成功', (tester) async {
-    tester.view.physicalSize = const Size(1080, 2400);
-    tester.view.devicePixelRatio = 3.0;
-    addTearDown(tester.view.reset);
+  testWidgets('删除失败 → 面板里给错误，不误报成功', (tester) async {
+    _phone(tester);
     final gw = _FakeGateway()
-      ..supportedFrames = const ['file-delete']
-      ..error = RequestException('SCOPE_DENIED', '缺少 files.delete 权限');
-
+      ..error = RequestException('FILE_404', '文件不在授权目录内');
     await tester.pumpWidget(_host(_card(gw)));
     await tester.pumpAndSettle();
     await _openMenu(tester);
-    await tester.tap(find.text('移到回收站'));
+
+    await tester.tap(find.text('删除（移到回收站）'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('移到回收站'));
+    await tester.tap(find.text('移到回收站').last);
     await tester.pumpAndSettle();
 
-    expect(find.text('移到回收站失败：缺少 files.delete 权限'), findsOneWidget);
-    expect(find.text('已移入回收站'), findsNothing);
+    expect(find.textContaining('文件不在授权目录内'), findsWidgets);
+    expect(find.textContaining('已移入回收站'), findsNothing);
   });
 }

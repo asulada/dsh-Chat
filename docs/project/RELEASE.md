@@ -255,6 +255,15 @@ bash scripts/release.sh --publish
    两站 tag 都在；AtomGit 附件是**尽力而为**（CI 排队或令牌没配时可能暂缺），
    缺了只提示不算失败，以 Gitee 为准。
 
+   ⚠️ **Gitee 仓库附件总配额 1 GB**（2026-12-04 v1.0.48 实测撞满）：配额满了之后
+   `attach_files` 回 **HTTP 400 + `{"message":"验证失败：文件大小已超出仓库附件配额：1 GB"}`**，
+   而老脚本把响应 `>/dev/null` 丢掉、照样打 ✅，直到第 6 步回读才发现下载 404。
+   脚本已改成读响应码、非 201 立刻 `❌` 并报出 message。
+   腾空间的办法：删掉最老几个版本的 Release（正文先备份），**用同样的 tag / name / body
+   重建只留正文的 Release** —— tag 与说明都还在，只是那几个旧版本的二进制不再提供下载。
+   `curl -X DELETE …/releases/<id>` 是 204；重建要带 `target_commitish`（不带会 400
+   `target_commitish is missing`）。
+
 ### 阶段 C · iOS IPA（两段式，本机打不了）
 
 1. 触发镜像立即同步（别等 3 小时 cron）：

@@ -46,7 +46,7 @@ const List<String> kReadableExtensions = [
 /// 判据（顺序即优先级）：
 /// 1. 带 scheme（`http://` 等）→ null，交给浏览器；
 /// 2. `file://` → 去掉 scheme 当前缀；
-/// 3. 以 `/` 开头 → 绝对路径直接用；
+/// 3. 绝对路径（POSIX `/…`、Windows `C:\…`、UNC `\\…`）→ 直接用；
 /// 4. 相对路径：**必须命中 [kReadableExtensions]**，且给了 [cwd] 才拼；
 ///    否则一律 null（避免把 `a/b` 这种正文片段误当文件）。
 String? workspacePathOf(String raw, {String? cwd}) {
@@ -73,17 +73,17 @@ String? workspacePathOf(String raw, {String? cwd}) {
   final lower = path.toLowerCase();
   final readable = kReadableExtensions.any(lower.endsWith);
 
-  // 3) 绝对路径：`/…` 或 Windows 盘符（`D:/…`，反斜杠上面已归一）；只要看起来
-  //    有扩展名就算。
-  if (path.startsWith('/') || RegExp(r'^[A-Za-z]:/').hasMatch(path)) {
-    return readable || path.contains('.') ? path : null;
+  // 3) 绝对路径：POSIX `/…`、Windows `C:\…` / `C:/…`、UNC `\\…`。
+  //    只要看起来有扩展名，或者本来就是绝对路径，都算。
+  if (isAbsoluteWorkspacePath(path)) {
+    return readable || path.contains('.') ? toWirePath(path) : null;
   }
 
   // 4) 相对路径：必须有明确扩展名，且有 cwd 才能拼。
   if (!readable) return null;
   final base = cwd?.trim();
   if (base == null || base.isEmpty) return null;
-  return base.endsWith('/') ? '$base$path' : '$base/$path';
+  return joinWorkspacePath(base, path);
 }
 
 /// 打开工作区文件（全屏查看）。返回 true 表示这次点击已被本模块消化。

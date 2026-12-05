@@ -7,6 +7,7 @@ library;
 
 import 'dart:async';
 
+import 'package:dshchat/bridge/capabilities.dart';
 import 'package:dshchat/bridge/gateway.dart';
 import 'package:dshchat/bridge/jobs.dart';
 import 'package:dshchat/design/tokens.dart';
@@ -17,10 +18,10 @@ import 'package:material_ui/material_ui.dart';
 class _FakeJobsGateway extends GatewayClient {
   _FakeJobsGateway({this.jobs = const []})
     : super(baseUrl: 'http://127.0.0.1:1') {
-    // 面板按能力位 + 帧双检放行详情：老桥不声明就点不进详情页
-    // （`CapabilityGate.enabled`，见 bridge/capability_gate.dart）。
-    capabilities = const ['job-list-v1', 'job-output-v1', 'job-kill-v1'];
-    supportedFrames = const ['job-list', 'job-output', 'job-kill'];
+    // 详情页的可点入口由能力位 + 帧表双检（`CapabilityGate.enabled`）：
+    // 假网关不给这两样，任务行就不可点，详情根本进不去。
+    capabilities = [DsCapabilities.jobOutput];
+    supportedFrames = ['job-output'];
   }
 
   final List<Map<String, dynamic>> jobs;
@@ -77,6 +78,20 @@ Map<String, dynamic> _runningJob() => {
   'owner': 'lead',
   'status': 'running',
   'progress': 'downloading gradle',
+  'startedAt': 1700000000000,
+};
+
+/// 命令很长的一轮：列表只能露两行，详情里要完整给出（2026-12-03 真机反馈）。
+const _longCommand =
+    'bash -lc "cd /media/wangke/OFFICE/workspace/dsh-Chat/app && '
+    'flutter build apk --release --target-platform android-arm64 '
+    '--dart-define=DSH_BRIDGE=http://192.168.1.20:3090"';
+
+Map<String, dynamic> _longCommandJob() => {
+  'id': 'job-long',
+  'kind': 'bash',
+  'label': _longCommand,
+  'status': 'running',
   'startedAt': 1700000000000,
 };
 
@@ -312,17 +327,8 @@ void main() {
     expect(gateway.requests.single.$1, 'job-list');
   });
 
-  testWidgets('详情页完整显示命令，不被列表那一行省略挡掉', (tester) async {
-    // 2026-12-03 真机反馈：后台任务里看不到完整命令。列表与标题栏都是单行
-    // 省略，命令只能靠详情正文，所以这里断言详情里有一份可换行的全文。
-    const command =
-        'npm run build -- --mode production --outDir dist && '
-        'node scripts/postbuild.mjs --minify --sourcemap';
-    final gateway = _FakeJobsGateway(
-      jobs: [
-        {..._runningJob(), 'label': command},
-      ],
-    );
+  testWidgets('详情里完整显示命令，列表标题放宽到两行', (tester) async {
+    final gateway = _FakeJobsGateway(jobs: [_longCommandJob()]);
     final controller = JobsController(gateway: gateway, sessionId: 's1');
     addTearDown(controller.dispose);
 
@@ -339,16 +345,19 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
 
-    await tester.tap(find.text(command));
+    // 列表里那条命令是两行省略，不是一整条 —— 先把 `maxLines` 钉住。
+    final listLabel = tester.widget<Text>(find.text(_longCommand).first);
+    expect(listLabel.maxLines, 2);
+
+    // 点进详情：命令要以可选择文本（可长按复制）整段出现。
+    await tester.tap(find.text(_longCommand).first);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
 
-    final shown = tester
-        .widgetList<SelectableText>(find.byType(SelectableText))
-        .where((w) => w.data == command)
-        .toList();
-    expect(shown, hasLength(1));
-    // 不限行数：命令多长都完整排出来（超长在框内滚动，不是截断）。
-    expect(shown.single.maxLines, isNull);
+    final detail = find.widgetWithText(SelectableText, _longCommand);
+    expect(detail, findsOneWidget);
+    // 详情里的正文不受两行限制。
+    expect(tester.widget<SelectableText>(detail).maxLines, isNull);
   });
+
 }

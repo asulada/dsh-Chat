@@ -1,6 +1,8 @@
 /// 本轮改动卡 / 生成文件卡 / 查看改动页的渲染冒烟测试。
 library;
 
+import 'package:dshchat/bridge/capabilities.dart';
+import 'package:dshchat/bridge/gateway.dart';
 import 'package:dshchat/bridge/history_page.dart';
 import 'package:dshchat/bridge/tool_call.dart';
 import 'package:dshchat/design/app_settings.dart';
@@ -28,6 +30,27 @@ FileChange _change(String path, {int added = 3, int removed = 1, int hunks = 1})
       added: added,
       removed: removed,
     );
+
+/// 全能力位的假网关：生成文件卡的「⋯」在 2026-12-03 起按能力位门控，
+/// 没有网关（或老桥缺位）时整块不渲染，所以这里给一个恒真的实现。
+class _CapGateway extends GatewayClient {
+  _CapGateway() : super(baseUrl: 'http://127.0.0.1:1') {
+    // CapabilityGate.enabled 直接读 capabilities（不走 hasCapability），
+    // 所以假网关要把位塞进去，只覆写方法是不够的。
+    capabilities = const [
+      DsCapabilities.fileBrowse,
+      DsCapabilities.fileWrite,
+      DsCapabilities.fileTrash,
+      DsCapabilities.attachmentChunkedUpload,
+    ];
+  }
+
+  @override
+  bool hasCapability(String name) => true;
+
+  @override
+  bool hasFrame(String type) => true;
+}
 
 ArtifactFile _artifact(String path) =>
     ArtifactFile(path: path, kind: ArtifactKind.image);
@@ -190,6 +213,7 @@ void main() {
       _host(
         ArtifactCard(
           colors: DsColors(false),
+          gateway: _CapGateway(),
           files: [_artifact('/w/shot_landscape.png')],
         ),
       ),

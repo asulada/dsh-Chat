@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 
 import '../bridge/device.dart';
 import '../bridge/dlog.dart';
+import '../bridge/device_tools_binder.dart';
 import '../bridge/gateway.dart';
 import '../bridge/gateway_upload.dart';
 import '../bridge/mobile_frames.dart';
@@ -73,6 +74,10 @@ class ChatState extends ChangeNotifier
     hitl.addListener(notifyUi);
     appSettings.addListener(notifyUi); // 通用设置变更直达会话页（列表读 appSettings）
   }
+
+  /// 手机能力（device-tools）接线器：`main.dart` 在网关就绪后挂上，随网关重建。
+  /// null = 这台设备没有原生实现（桌面/iOS 未实现）或桥没开 device-tools-v1。
+  DeviceToolsBinder? deviceTools;
 
   final GatewayClient _gateway;
   StreamSubscription<GatewayEvent>? _sub;

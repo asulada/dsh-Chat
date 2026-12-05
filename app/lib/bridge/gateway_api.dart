@@ -552,7 +552,7 @@ extension GatewayApi on GatewayClient {
   /// 那要逐页拉全文（用户 2026-12-02 反馈「读取全部轮次很慢」）。
   ///
   /// 老桥不认这一帧会回 `UNKNOWN_TYPE`，调用方按「回退逐页 history」处理
-  /// （`chat_list.dart` 的目录扫描就是这么走的）。
+  /// （`chat_directory_scan.dart` 的目录扫描就是这么走的）。
   Future<SessionQuestionPage> historyQuestions(
     String sessionId, {
     int? beforeSeq,

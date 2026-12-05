@@ -5,7 +5,7 @@
 # 更新 docs/STRUCTURE.md。人肉记不住，所以做成门禁 —— 与 dsh-remote-bridge 的
 # docs-contract 同一思路，只是 Flutter 仓没有 TS 运行时，用 bash + grep 实现，零依赖。
 #
-# 检查四条：
+# 检查五条（第 5 条见文件末尾，委托 scripts/ci/wiring-check.py）：
 #   1) app/lib/ 下每个 .dart 文件都必须在 docs/STRUCTURE.md 里出现（按 lib/ 内相对路径匹配，
 #      即表格里写 `ui/chat_page.dart` 这种形式）；
 #   2) docs/STRUCTURE.md 里点名的 lib 文件必须真实存在（防改名后留死链）；
@@ -105,6 +105,17 @@ if [ -n "$hits" ]; then
   printf '%s\n' "$hits" | sed 's/^/      /'
 else
   say "  ✅ 无残留"
+fi
+
+# ── 5) 接线机检 ───────────────────────────────────────────────────────
+# 协议写全、analyze 绿、文档也登记了，但 UI 里没有调用点 —— 功能在 app 里
+# 根本看不见（2026-12-03 审计出 3872 行这种代码）。名单与豁免见 wiring-check.py。
+say "检查 bridge/ 协议文件是否有 UI 调用点 …"
+if bash scripts/ci/wiring-check.sh >/dev/null 2>&1; then
+  say "  ✅ 接线完整"
+else
+  bash scripts/ci/wiring-check.sh | sed 's/^/    /'
+  bad "bridge/ 下有协议文件没有 UI 调用点（见上）"
 fi
 
 say ""

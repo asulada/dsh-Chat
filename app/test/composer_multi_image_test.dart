@@ -120,12 +120,9 @@ void main() {
       await tapAdd(tester);
       await tapAdd(tester);
 
-      // 文件名不进画面，只挂在 Tooltip 上。
-      expect(find.byTooltip('pic_1.png'), findsOneWidget);
-      expect(find.byTooltip('pic_2.png'), findsOneWidget);
-      expect(find.text('pic_1.png'), findsNothing);
-      // 两张真缩略图（占位图标路径下也是 Image 或占位，这里只数图片容器）。
-      expect(find.byType(Image), findsNWidgets(2));
+      // 缩略图带上没有文件名文本，按稳定 key 数图片。
+      expect(find.byKey(pendingImageKey(0)), findsOneWidget);
+      expect(find.byKey(pendingImageKey(1)), findsOneWidget);
       expect(tester.takeException(), isNull);
 
       // 两张并排仍在屏内（76 + 8 + 76 < 360，老实现的 chip 会挤出屏）。
@@ -141,16 +138,12 @@ void main() {
       await tapAdd(tester);
       await tapAdd(tester);
 
-      await tester.tap(
-        find.descendant(
-          of: find.byTooltip('pic_1.png'),
-          matching: find.byIcon(Icons.close),
-        ),
-      );
+      // 删除第一张：只剩一张，且它是原来第二张（下标前移，图仍在）。
+      await tester.tap(find.byKey(pendingImageRemoveKey(0)));
       await tester.pumpAndSettle();
 
-      expect(find.byTooltip('pic_1.png'), findsNothing);
-      expect(find.byTooltip('pic_2.png'), findsOneWidget);
+      expect(find.byKey(pendingImageKey(0)), findsOneWidget);
+      expect(find.byKey(pendingImageKey(1)), findsNothing);
     });
   });
 

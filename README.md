@@ -11,12 +11,12 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/asulada/dsh-Chat/releases/tag/v1.0.46-asulada.3"><code>下载 v1.0.46-asulada.3 · APK</code></a>
+  <a href="https://github.com/asulada/dsh-Chat/releases/tag/v1.0.47-asulada.3"><code>下载 v1.0.47-asulada.3 · APK</code></a>
 </p>
 
 <p align="center">
   <a href="./README.en.md">English</a> ·
-  <img alt="Version" src="https://img.shields.io/badge/version-1.0.46--asulada.3-087f8c">
+  <img alt="Version" src="https://img.shields.io/badge/version-1.0.47--asulada.3-087f8c">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-2da44e">
   <img alt="Platforms" src="https://img.shields.io/badge/platform-Android%20%7C%20iOS%20%7C%20HarmonyOS-586069">
   <img alt="Built with Flutter" src="https://img.shields.io/badge/built%20with-Flutter-02569B">
@@ -86,17 +86,17 @@
 | **iOS** | 原生桥已补齐 IANA 时区、私有目录、通知、TTS、分享、选图、打开文件；CI 已构建出未签名 IPA。**未在 iPhone 真机验证**；安装/更新走 App Store |
 | **HarmonyOS** | **Flutter-OH 版已真机验证**（API 26）：配对、聊天、会话、分享、TTS、选图、通知与点击回跳均通过。正式 release HAP 需 AGC 正式签名 |
 
-当前版本：`app/pubspec.yaml` 为 `1.0.46-asulada.3+51`，tag `v1.0.46-asulada.3` —— 版本号 = 上游版本 + `-asulada.N` 预发布后缀，既贴上游的线、又能区分是谁打的包（见 [`docs/project/RELEASE.md`](docs/project/RELEASE.md) §0.1）。本仓的包发在[本仓 Release](https://github.com/asulada/dsh-Chat/releases)；上游线已发到 `v1.0.47`，源码已并入本仓，下一版接在 `v1.0.47-asulada.N` 上。
+当前版本：`app/pubspec.yaml` 为 `1.0.47-asulada.3+54`，tag `v1.0.47-asulada.3` —— 版本号 = 上游版本 + `-asulada.N` 预发布后缀，既贴上游的线、又能区分是谁打的包（见 [`docs/project/RELEASE.md`](docs/project/RELEASE.md) §0.1）。本仓的包发在[本仓 Release](https://github.com/asulada/dsh-Chat/releases)；上游线已发到 `v1.0.48`，源码已并入本仓，下一版接在 `v1.0.48-asulada.N` 上。
 
 未验证的功能不会被写成“已完成”。真机截图是唯一验收证据。
 
 ## 下载安装
 
-最新版 **v1.0.46-asulada.3**（本仓 GitHub Release；HAP / APP 与未签名 IPA 只在 CI 与本机构建里产出，不挂 Release）：
+最新版 **v1.0.47-asulada.3**（本仓 GitHub Release；HAP / APP 与未签名 IPA 只在 CI 与本机构建里产出，不挂 Release）：
 
 | 产物 | 大小 | SHA-256 |
 |---|---|---|
-| [APK](https://github.com/asulada/dsh-Chat/releases/download/v1.0.46-asulada.3/dshchat-1.0.46-asulada.3_51-android.apk) | 28,806,690 字节 | `49941b1cae1f53b41b231ef85fb21f93297b02c7fa4a693480ac5d90c4ad6e52` |
+| [APK](https://github.com/asulada/dsh-Chat/releases/download/v1.0.47-asulada.3/dshchat-1.0.47-asulada.3_54-android.apk) | 28,937,794 字节 | `073cbb2dd8b69105d0bb5211936297d5995d9d495340542dd632e1726bcde562` |
 
 - Android：直接安装 APK；部分机型会弹风险拦截页，勾选确认后继续。
 - HarmonyOS：`.app` 是上架包（发布证书签名，AppGallery 侧发布）；`.hap` 是安装包，

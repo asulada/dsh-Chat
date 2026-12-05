@@ -19,8 +19,8 @@
 
 import 'dart:async';
 
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../bridge/capabilities.dart';
 import '../bridge/capability_gate.dart';
@@ -129,6 +129,10 @@ class _ChatListState extends State<ChatList> {
   /// 只认「刚才真在底部」这一种情形，往上翻着读的时候一律不动。
   double _lastMetricsExtent = 0;
 
+  /// 本轮滚动开始时的可滚动长度：解冻后只在「内容真的长高了」时才补滚底，
+  /// 免得把输入框为了露出光标而做的自滚拽回底部（见 shouldRepinAfterSettle）。
+  double _extentAtScrollStart = 0;
+
   /// 上次看到的 `ChatState.sendEpoch`：变了说明用户刚点了发送。
   ///
   /// 用户往上翻历史时 `_wantsBottom` 被置 false，他自己发的消息进来也不会
@@ -136,16 +140,33 @@ class _ChatListState extends State<ChatList> {
   /// （2026-12-04 真机反馈「发送后不会自动拉到正文最底部，还停在原来的地方」）。
   int _seenSendEpoch = 0;
 
-  /// 本轮滚动开始时的可滚动长度：解冻后只在「内容真的长高了」时才补滚底，
-  /// 免得把输入框为了露出光标而做的自滚拽回底部（见 shouldRepinAfterSettle）。
-  double _extentAtScrollStart = 0;
-
   Timer? _settleTimer;
   String? _sessionId;
 
   /// 派生出的行序列（行模型见 chat_rows.dart）。
   List<ChatRow> _rows = const [];
   Map<String, int> _index = const {};
+
+  /// 行级 GlobalKey：目录跳转要量目标行的位置（见 `_jumpToRow`）。
+  ///
+  /// 挂在行内容上而不是外层 `ValueKey` 上：元素的复用键保持原来那套，
+  /// 这里只为「量得到」服务。
+  final Map<String, GlobalKey> _rowKeys = {};
+
+  /// 目录条目（按行序列指纹缓存：每条要跑一次空白折叠正则，
+  /// 流式期间 build 每帧都来，不能每次现算）。
+  List<ChatDirectoryEntry> _dirEntries = const [];
+  Object? _dirSignature;
+
+  /// 「读取全部轮次」向服务端扫到的提问（升序，跨会话切换即弃）。
+  List<ChatDirectoryEntry> _scannedTurns = const [];
+  bool _scanning = false;
+
+  /// 目录面板订阅的快照源：翻页时面板就地刷新，不再关掉重开。
+  final ValueNotifier<ChatDirectoryView> _dirFeed =
+      ValueNotifier<ChatDirectoryView>(
+    const ChatDirectoryView(entries: [], hasOlder: false),
+  );
 
   /// 行级 widget 缓存：行对象、上方向距、正文列宽都没变就复用同一个 widget。
   /// 行内容来自行自身的才进缓存（ChatRow.cacheable），流式正文不进。
@@ -166,28 +187,6 @@ class _ChatListState extends State<ChatList> {
 
   /// 视口高度（anchor 要用）。
   double _viewport = 0;
-
-  /// 行 → GlobalKey：目录跳转要拿目标行的真实位置。
-  /// 懒构建的行没有 element，只能先按比例估个位置把它滚进构建范围，
-  /// 再靠这个 key 量出准确偏移修正（见 [_jumpToRow]）。
-  final Map<String, GlobalKey> _rowKeys = {};
-
-  /// 目录条目缓存：按行序列指纹重算，别在流式帧里反复跑正则。
-  List<ChatDirectoryEntry> _dirEntries = const [];
-  Object? _dirSignature;
-
-  /// 「读取全部轮次」扫回来的服务端提问骨架（2026-12-02）：目录因此不再只
-  /// 覆盖已加载窗口。切会话即清空。
-  List<ChatDirectoryEntry> _scannedTurns = const [];
-
-  /// 正在扫（目录顶部那一行转圈、停用点击）。
-  bool _scanning = false;
-
-  /// 推给目录面板的快照：面板订阅它，翻页后就地刷新（不再关掉重开）。
-  final ValueNotifier<ChatDirectoryView> _dirFeed =
-      ValueNotifier<ChatDirectoryView>(
-        const ChatDirectoryView(entries: [], hasOlder: false),
-      );
 
   @override
   void initState() {
@@ -248,6 +247,11 @@ class _ChatListState extends State<ChatList> {
     _questionExpanded = false;
     _questionRows = const [];
     _questionSpan.clear();
+    // 目录：换会话后「读到的全部轮次」属于上一个会话，必须丢掉
+    // （否则新会话的目录里挂着旧会话的提问）。
+    _scannedTurns = const [];
+    _dirEntries = const [];
+    _dirSignature = null;
     _scrollToBottomDeferred(animated: false);
   }
 
@@ -998,6 +1002,8 @@ class _ChatListState extends State<ChatList> {
     final state = widget.state;
     final colors = widget.colors;
     _deriveRows(state);
+    // 目录快照每帧推给面板（帧后生效，面板订阅它做就地刷新）。
+    _publishDirectory(_directoryEntries());
 
     final showFab = shouldShowFab(atBottom: _atBottom, scrolling: _scrolling);
 
@@ -1117,12 +1123,12 @@ class _ChatListState extends State<ChatList> {
                   ),
                 ),
               ),
-              ),
+            ),
               // 右侧把手：点一下弹「正文目录」（按轮次列出、点一条跳过去）。
               // 2026-12-02 用户反馈「右侧完全没有提示」——原来只有一条透明的
               // 命中区，等于没有入口；现在挂一颗看得见的小胶囊，命中区覆盖
               // 整条右缘（translucent 让拖动照旧落到下层滚动视图）。
-              if (entries.length > 1)
+              if (_rows.length > 1)
                 Positioned(
                   right: 0,
                   top: 0,
@@ -1229,6 +1235,8 @@ class _ChatListState extends State<ChatList> {
     }
     return 0;
   }
+
+  // ---- 正文目录（按轮次列出、点一条跳过去）----
 
   Widget _buildRow(int index, ChatState state, double columnMax) {
     if (index < 0 || index >= _rows.length) return const SizedBox.shrink();

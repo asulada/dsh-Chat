@@ -5,11 +5,11 @@ part of 'jobs_sheet.dart';
 // 私有字段与 `_c`/`_ctrl` 照旧可见（照 composer_build.dart 的既有写法）。
 extension _JobsDetail on _JobsSheetState {
   Widget _detailBody(JobInfo job) {
-    // 命令本体放在详情里完整显示（列表与标题栏都是单行省略/两行截断）。
+    // 命令本体放在详情里完整显示（列表与标题栏都是单行省略）。
     //
-    // 后台任务面板原来只有标题 + 元信息 + 输出，命令一长就只剩开头一截，
+    // 后台任务面板原来只有 1 行标题 + 元信息 + 输出，命令一长就只剩开头一截，
     // 用户看不到自己让 agent 跑的是哪条命令（2026-12-03 真机反馈）。
-    // 这里给可换行、可长按复制的正文，不受行数限制；桥的 `JobView` 只有
+    // 这里给可换行、可长按复制的正文，不受 1 行限制；桥的 `JobView` 只有
     // `label` 一个文本字段，所以能显示的全文上限由它决定。
     final command = job.label.trim();
     final meta = <String>[
@@ -230,8 +230,8 @@ extension _JobsDetail on _JobsSheetState {
                         Expanded(
                           child: Text(
                             job.label.isEmpty ? job.id : job.label,
-                            // 两行：命令一长就只剩开头几个字，用户看不出跑的
-                            // 是哪条（2026-12-03 反馈）；完整命令在详情页顶部。
+                            // 两行：命令常常长过一屏宽，只露一行等于只看到
+                            // 解释器路径（2026-12-03 真机反馈）。
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: DsTypography.smallStrong.copyWith(

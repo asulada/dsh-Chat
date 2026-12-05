@@ -12,6 +12,7 @@ import '../design/tokens.dart';
 import 'ai_origin_mark.dart';
 import 'chat_state.dart';
 import 'chat_setup.dart';
+import 'device_capabilities_sheet.dart';
 import 'session_tabs_sheet.dart';
 
 class ChatOverflowMenu extends StatelessWidget {
@@ -45,6 +46,14 @@ class ChatOverflowMenu extends StatelessWidget {
             await _export(context, share: false);
           case 'share':
             await _export(context, share: true);
+          case 'phone':
+            // 手机能力（device-tools）：桥只转发调用，真正干活的是本机原生。
+            final binder = state.deviceTools;
+            if (binder == null) {
+              _toast(context, '手机能力不可用');
+            } else {
+              showDeviceCapabilitiesSheet(context, binder: binder);
+            }
           case 'model':
             // 有会话 → 切当前会话的模型；没有会话 → 选一个「接下来要用的模型」
             // （存草稿，建会话后补应用，见 chat_setup.dart）。切完不重拉历史
@@ -57,6 +66,8 @@ class ChatOverflowMenu extends StatelessWidget {
         // 老桥没有模型目录时「调整模型」不出现：点开也只会弹加载失败。
         if (CapabilityGate.enabled(state.gateway, DsCapabilities.modelCatalog))
           _menuItem('model', Icons.tune, '调整模型'),
+        if (state.deviceTools != null)
+          _menuItem('phone', Icons.phone_iphone, '手机能力'),
         if (state.sessionId != null && state.messages.isNotEmpty) ...[
           const PopupMenuDivider(),
           _menuItem('export', Icons.copy_all_outlined, '复制对话（Markdown）'),

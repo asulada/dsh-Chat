@@ -396,9 +396,22 @@ except Exception: print('')" 2>/dev/null || true)
       ok "Gitee 已有 $base"
     else
       [ "$DRY_RUN" = "1" ] && { say "  [dry] 上传 $base"; continue; }
-      curl -s -X POST "https://gitee.com/api/v5/repos/$REPO_GITEE/releases/$id/attach_files" \
-        -F "access_token=$GT" -F "file=@$f" >/dev/null
-      ok "Gitee 已传 $base"
+      # ⚠️ 必须看响应码，不能 `>/dev/null` 就当成功。2026-12-04 v1.0.48 实测：
+      # 仓库附件配额（1 GB）满了以后，API 回 **400 + JSON message**
+      # 「验证失败：文件大小已超出仓库附件配额：1 GB」，而旧写法只 discard 响应、
+      # 照样打 ✅ —— 直到第 4 步「全渠道回读」才发现下载 404，中间白等一轮上传。
+      local resp code
+      resp=$(curl -s -X POST "https://gitee.com/api/v5/repos/$REPO_GITEE/releases/$id/attach_files" \
+        -F "access_token=$GT" -F "file=@$f" \
+        -w $'\n%{http_code}')
+      code=$(printf '%s' "$resp" | tail -n1)
+      if [ "$code" = "201" ] || [ "$code" = "200" ]; then
+        ok "Gitee 已传 $base"
+      else
+        bad "Gitee 上传 $base 失败（HTTP $code）：$(printf '%s' "$resp" | sed '$d' | head -c 300)"
+        bad "  附件配额满时先清旧版附件：删 Release 重建只留正文（见 docs/project/RELEASE.md）"
+        return 1
+      fi
     fi
   done
 }

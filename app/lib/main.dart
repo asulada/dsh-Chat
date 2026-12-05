@@ -17,6 +17,8 @@ import 'dart:async';
 
 import 'bridge/credentials.dart';
 import 'bridge/device.dart';
+import 'bridge/device_tools_binder.dart';
+import 'bridge/device_tools_controller.dart';
 import 'bridge/dlog.dart';
 import 'bridge/gateway.dart';
 import 'bridge/host_connect.dart';
@@ -129,6 +131,7 @@ class _AppRoot extends StatefulWidget {
 
 class _AppRootState extends State<_AppRoot> {
   GatewayClient? _gateway;
+  DeviceToolsBinder? _deviceTools;
   ChatState? _chatState;
 
   // 系统通知（对齐 dsh-go）：监听网关事件弹通知，点通知跳回对应会话。
@@ -186,7 +189,16 @@ class _AppRootState extends State<_AppRoot> {
   }
 
   void _onReady(GatewayClient gateway) {
-    final state = ChatState(gateway);
+    // 手机能力（device-tools）：每次网关就绪都重建——租约按连接记，重连必须重新登记。
+    // 没有原生实现的平台（桌面/iOS 未做）由 binder 自己降级，不登记也不报错。
+    _deviceTools?.dispose();
+    final binder = DeviceToolsBinder(
+      gateway: gateway,
+      controller: DeviceToolsController(gateway: gateway),
+    );
+    _deviceTools = binder;
+    unawaited(binder.start());
+    final state = ChatState(gateway)..deviceTools = binder;
     _notifyWatcher?.dispose();
     _notifyWatcher = NotifyWatcher(state)
       ..onOpenSession = (sid) => state.openSessionById(sid);
@@ -265,6 +277,7 @@ class _AppRootState extends State<_AppRoot> {
   @override
   void dispose() {
     _tapSub?.cancel();
+    _deviceTools?.dispose();
     _notifyWatcher?.dispose();
     _chatState?.dispose();
     _gateway?.dispose();

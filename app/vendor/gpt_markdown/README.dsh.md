@@ -8,20 +8,21 @@
 #     switch cases since it doesn't match 'TargetPlatform.ohos'.
 #   上游尚未提供 ohos 支持，故本地保留一份打了一行补丁的副本。
 
-# 改动（两处，补丁都可 upstream）
+# 改动（共两处，补丁可 upstream）
 #   1) lib/shared_render.dart：在 `case TargetPlatform.fuchsia:` 之后增加
 #      `case TargetPlatform.ohos:`，让鸿蒙与 Android/iOS/fuchsia 同属
-#      「触摸设备 → 表格不画横向滚动条」这一分支。（见上「原因」）
-#   2) lib/plusparse/{definitions,inline_parser}.dart（2026-12-02）：链接/图片
-#      目标的转义口径。CommonMark 会把 `\.` 之类的反斜杠转义吃掉，而 Windows
-#      路径里 `\` 就是分隔符，`data\.tmp` 被解析成 `data.tmp` → 客户端拿一个
-#      不存在的路径去取字节，桥回 404，界面报「文件不在授权目录内」（真机案例：
-#      D:\Programs\Toonflow-app\data\.tmp\h3test\out\cmp3.png）。
-#      改法：新增 `looksLikeWindowsPath()` / `unescapeDestination()`，目标串
-#      整条像 Windows 绝对路径（`C:\…`、`C:/…`、UNC `\\server\…`）时原样保留，
-#      其余仍按 CommonMark 反转义；`inline_parser.dart` 的两处 URL 解码与
-#      `definitions.dart` 的 `_decode`（链接定义）都改走 `unescapeDestination`。
-#      回归：app/test/md_destination_test.dart。
+#      「触摸设备 → 表格不画横向滚动条」这一分支。
+#
+#   2) lib/plusparse/{definitions,inline_parser}.dart（2026-12-02 真机）：
+#      链接/图片目标串走 CommonMark 反斜杠反转义，会把 Windows 路径里的
+#      `\.` 吃掉 —— `D:\…\data\.tmp\out\cmp3.png` 变成 `D:\…\data.tmp\out\cmp3.png`，
+#      客户端拿一个不存在的路径去 roots/resolve，界面报「不在授权目录内」，
+#      看着像权限问题。修法：目标串若像 Windows 路径（`C:\`/`C:/` 盘符或
+#      `\\server` UNC）就**不**做反斜杠反转义；其余目标串照旧按 CommonMark 处理
+#      （`[a](https://e.com/a\*b)` 仍要变成 `a*b`）。
+#      实现在 definitions.dart 的 `looksLikeWindowsPath` / `unescapeDestination`，
+#      inline_parser.dart 的 inline link 与 link reference 两处解码改走它；
+#      链接 title 不经过这一层。回归：app/test/md_destination_test.dart。
 
 # 版本
 #   上游 gpt_markdown 1.4.1（pub.dev），BSD 风格许可证见本目录 LICENSE

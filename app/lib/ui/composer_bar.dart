@@ -20,7 +20,7 @@ class _ComposerBar extends StatefulWidget {
     required this.permissionLabel,
     required this.permissionActive,
     required this.onPickPermission,
-    required this.hasImages,
+    required this.hasPendingImages,
     required this.canPickImage,
     required this.onPickImage,
     required this.onInsertContent,
@@ -48,10 +48,11 @@ class _ComposerBar extends StatefulWidget {
   final bool permissionActive;
   final VoidCallback onPickPermission;
 
-  /// 是否有待发送图片。图片 chip 本身在输入条上方的 [_PendingImageStrip]
-  /// （2026-11-28 挪出：挤在第二行时只露出一张图的右端），这里只留「有没有」
-  /// 给展开动画判断——有图也算有内容，要展开成双行。
-  final bool hasImages;
+  /// 是否有待发送图片。
+  ///
+  /// 图片本身画在输入条上方的缩略图带里（`composer_images.dart`）；这里只用
+  /// 来判断要不要展开成双行（模型 chip 那一行）。
+  final bool hasPendingImages;
 
   /// 加图/文件夹按钮的可用性（未连接时置灰）。按钮**常驻**，不再随发送键
   /// 三态隐藏——运行中空输入时也要能加图、能 @（2026-11-21 工单 5）。
@@ -106,7 +107,8 @@ class _ComposerBarState extends State<_ComposerBar>
 
   /// 展开态：有文字或有待发图片。空输入一律单行收起。
   bool get _expanded =>
-      widget.controller.text.trim().isNotEmpty || widget.hasImages;
+      widget.controller.text.trim().isNotEmpty ||
+      widget.hasPendingImages;
 
   @override
   void initState() {
@@ -249,6 +251,8 @@ class _ComposerBarState extends State<_ComposerBar>
               onTap: widget.onPickModel!,
             ),
           ),
+        // 待发送图片画在输入条上方的缩略图带里（`composer_images.dart`），
+        // 第二行只剩模型 chip 与右侧按钮，中间永远是一个撑开的 Spacer。
         const Spacer(),
         // 输入超过可见行数：给一个明确出口，长文可以进全屏编辑。
         // 2026-12-05 真机：原来只有一个 18px 的小图标，长文写满以后用户

@@ -11,12 +11,12 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/asulada/dsh-Chat/releases/tag/v1.0.46-asulada.3"><code>Download v1.0.46-asulada.3 · APK</code></a>
+  <a href="https://github.com/asulada/dsh-Chat/releases/tag/v1.0.47-asulada.3"><code>Download v1.0.47-asulada.3 · APK</code></a>
 </p>
 
 <p align="center">
   <a href="./README.md">中文</a> ·
-  <img alt="Version" src="https://img.shields.io/badge/version-1.0.46--asulada.3-087f8c">
+  <img alt="Version" src="https://img.shields.io/badge/version-1.0.47--asulada.3-087f8c">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-2da44e">
   <img alt="Platforms" src="https://img.shields.io/badge/platform-Android%20%7C%20iOS%20%7C%20HarmonyOS-586069">
   <img alt="Built with Flutter" src="https://img.shields.io/badge/built%20with-Flutter-02569B">
@@ -89,15 +89,15 @@ Right: settings, with connection state, device permissions, appearance and notif
 | **iOS** | Native bridge covers IANA time zone, private directory, notifications, TTS, sharing, image picker and file opening. CI builds an unsigned IPA. **Not verified on an iPhone**; updates go through the App Store |
 | **HarmonyOS** | **Flutter-OH build verified on HarmonyOS hardware / API 26**: pairing, chat, sessions, sharing, TTS, picker and notifications (including tap-to-return) passed. Release distribution needs an AGC certificate/profile |
 
-Current version: `app/pubspec.yaml` is `1.0.46-asulada.3+51` (tag `v1.0.46-asulada.3`) — the fork tracks the upstream line and tags its own builds `-asulada.N` pre-releases, so a build can be told apart from upstream (see [`docs/project/RELEASE.md`](docs/project/RELEASE.md) §0.1). The fork publishes on [its own Release page](https://github.com/asulada/dsh-Chat/releases); upstream has shipped `v1.0.47`, whose source is already merged here, and the next fork release picks up that base as `v1.0.47-asulada.N`.
+Current version: `app/pubspec.yaml` is `1.0.47-asulada.3+54` (tag `v1.0.47-asulada.3`) — the fork tracks the upstream line and tags its own builds `-asulada.N` pre-releases, so a build can be told apart from upstream (see [`docs/project/RELEASE.md`](docs/project/RELEASE.md) §0.1). The fork publishes on [its own Release page](https://github.com/asulada/dsh-Chat/releases); upstream has shipped `v1.0.48`, whose source is already merged here, and the next fork release picks up that base as `v1.0.48-asulada.N`.
 
 ## Download and install
 
-Latest **v1.0.46-asulada.3** (this repository's GitHub Release; HAP / APP and the unsigned IPA are produced by CI and local builds, not attached to releases):
+Latest **v1.0.47-asulada.3** (this repository's GitHub Release; HAP / APP and the unsigned IPA are produced by CI and local builds, not attached to releases):
 
 | Artifact | Size | SHA-256 |
 |---|---|---|
-| [APK](https://github.com/asulada/dsh-Chat/releases/download/v1.0.46-asulada.3/dshchat-1.0.46-asulada.3_51-android.apk) | 28,806,690 bytes | `49941b1cae1f53b41b231ef85fb21f93297b02c7fa4a693480ac5d90c4ad6e52` |
+| [APK](https://github.com/asulada/dsh-Chat/releases/download/v1.0.47-asulada.3/dshchat-1.0.47-asulada.3_54-android.apk) | 28,937,794 bytes | `073cbb2dd8b69105d0bb5211936297d5995d9d495340542dd632e1726bcde562` |
 
 - Android: install the APK directly. Some Android builds show a risk-interception page; confirm and continue.
 - HarmonyOS: the `.app` is the store package (signed with the release cert, published on

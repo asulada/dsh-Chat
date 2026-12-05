@@ -2,6 +2,7 @@
 /// 「+」「语音」圆钮；容器下方居中免责提示。
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -13,6 +14,7 @@ import 'package:flutter/services.dart';
 
 import '../bridge/capabilities.dart';
 import '../bridge/capability_gate.dart';
+import '../bridge/command_frames.dart';
 import '../bridge/gateway.dart';
 import '../bridge/image_media_type.dart';
 import '../bridge/models.dart';
@@ -39,6 +41,7 @@ part 'composer_rows.dart';
 part 'composer_editor.dart';
 part 'composer_permission.dart';
 part 'composer_slash.dart';
+part 'composer_command_menu.dart';
 part 'composer_speech.dart';
 
 /// 待发送图片：选图后暂存，随下一条消息一起发（2026-11-21 起支持多张）。

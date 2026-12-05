@@ -163,7 +163,18 @@ class DeviceToolStatus {
   /// 宽容解析：坏帧不抛异常，缺字段回「未登记」。
   factory DeviceToolStatus.fromJson(Map<String, dynamic> json) =>
       DeviceToolStatus(
-        status: json['status'] == 'registered' ? 'registered' : 'not-registered',
+        // 桥的 `device-tools-registered` 应答**不带** `status` 字段
+        // （src/host/device-tools.ts:259-267 只给 connectionLeaseId /
+        // permissionSync / permissions / statusQuery / modules）。
+        // 2026-12-03 真机：只认 `status=='registered'` 会把整条连接判成未登记，
+        // `_onInvocation` 直接 return，每次工具调用都静默拖到桥超时。
+        // 正确信号是「拿到了非空租约」。
+        status: json['status'] is String
+            ? (json['status'] == 'registered' ? 'registered' : 'not-registered')
+            : (json['connectionLeaseId'] is String &&
+                      (json['connectionLeaseId'] as String).isNotEmpty
+                  ? 'registered'
+                  : 'not-registered'),
         connectionLeaseId: json['connectionLeaseId'] is String
             ? json['connectionLeaseId'] as String
             : null,
