@@ -28,6 +28,7 @@ class RendezvousConfig {
     required this.path,
     required this.roomKey,
     this.login = '',
+    this.publicKey = '',
     this.expiresAt,
   });
 
@@ -41,6 +42,9 @@ class RendezvousConfig {
 
   /// 桥登录的 Gitee 账号；非空时客户端必须用同一账号。
   final String login;
+
+  /// 桥的 Ed25519 公钥（base64url）；非空时每次地址更新都要验签。
+  final String publicKey;
 
   /// 配置码过期时间；null 表示旧格式（不带过期）。
   final DateTime? expiresAt;
@@ -56,6 +60,7 @@ class RendezvousConfig {
     'path': path,
     'key': roomKey,
     'login': login,
+    'pub': publicKey,
     if (expiresAt != null) 'expMs': expiresAt!.millisecondsSinceEpoch,
   };
 
@@ -91,6 +96,7 @@ class RendezvousConfig {
         path: path,
         roomKey: key,
         login: login is String ? login : '',
+        publicKey: j['pub'] is String ? j['pub'] as String : '',
         expiresAt: expiresAt is int
             ? DateTime.fromMillisecondsSinceEpoch(expiresAt)
             : null,
@@ -111,14 +117,17 @@ class RendezvousConfig {
       final path = j['path'];
       final key = j['key'];
       final login = j['login'];
+      final pub = j['pub'];
       final exp = j['exp'];
       if (repo is! String ||
           branch is! String ||
           path is! String ||
           key is! String ||
-          login is! String) {
+          login is! String ||
+          pub is! String) {
         return null;
       }
+      if (base64Url.decode(base64Url.normalize(pub)).length != 32) return null;
       if (!RegExp(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$').hasMatch(repo)) {
         return null;
       }
@@ -130,6 +139,7 @@ class RendezvousConfig {
         path: path,
         roomKey: key,
         login: login,
+        publicKey: pub,
         expiresAt: exp is int ? DateTime.fromMillisecondsSinceEpoch(exp) : null,
       );
     } on FormatException {
@@ -401,6 +411,24 @@ Future<RendezvousSnapshot> fetchSnapshot(
 
 /// 解密一段已经解析好的信封（`{v,seq,blob:{iv,ct}}`）。抽出来是为了让单测
 /// 能用桥端生成的固定密文做跨语言校验，不依赖网络。
+/// 桥的 Ed25519 签名：消息与桥端 `signSnapshot()` 逐字节一致。
+Future<void> _verifyBridgeSignature(
+  String publicKey,
+  int seq,
+  String iv,
+  String ct,
+  String signature,
+) async {
+  final message = utf8.encode('dsh-rdv-sig-v1|$seq|$iv|$ct');
+  final publicBytes = base64Url.decode(base64Url.normalize(publicKey));
+  final sigBytes = base64Url.decode(base64Url.normalize(signature));
+  final ok = await Ed25519().verify(
+    message,
+    signature: Signature(sigBytes, publicKey: SimplePublicKey(publicBytes, type: KeyPairType.ed25519)),
+  );
+  if (!ok) throw RendezvousException('签名校验失败：这条地址不是桥发出的');
+}
+
 Future<RendezvousSnapshot> decryptEnvelope(
   RendezvousConfig config,
   Map<dynamic, dynamic> envelope,
@@ -413,6 +441,13 @@ Future<RendezvousSnapshot> decryptEnvelope(
   final ct = blob['ct'];
   if (iv is! String || ct is! String) {
     throw RendezvousException('密文字段不完整');
+  }
+  if (config.publicKey.isNotEmpty) {
+    final sig = envelope['sig'];
+    if (sig is! String || sig.isEmpty) {
+      throw RendezvousException('会合点缺少签名（配置码可能过期，请重新导入）');
+    }
+    await _verifyBridgeSignature(config.publicKey, seq, iv, ct, sig);
   }
   final ivBytes = base64Url.decode(iv.padRight((iv.length + 3) & ~3, '='));
   final ctBytes = base64Url.decode(ct.padRight((ct.length + 3) & ~3, '='));

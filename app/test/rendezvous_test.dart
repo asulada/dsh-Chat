@@ -181,6 +181,7 @@ void main() {
       'path': 'rendezvous.json',
       'key': 'bagz8oHHXyaiTSa1cw2VlQ',
       'login': login,
+      'pub': 'Fv411hGnd4vwkjXMw0X6X8GJbDv9UyKJpuBJS1p0WSo',
       'exp': exp,
     };
     String encode(Map<String, dynamic> m) =>
@@ -240,6 +241,54 @@ void main() {
     expect(
       RendezvousStore.configFor('devices/bbbbbbbbbbbb.json')!.path,
       'devices/bbbbbbbbbbbb.json',
+    );
+  });
+
+  test('签名地址包：桥公钥验签，改签名/换桥都拒绝', () async {
+    const pub = 'Fv411hGnd4vwkjXMw0X6X8GJbDv9UyKJpuBJS1p0WSo';
+    final envelope = <String, dynamic>{
+      'v': 1,
+      'seq': 7,
+      'blob': {
+        'v': 1,
+        'alg': 'A256GCM',
+        'iv': 'ipYGBFmoLdVRCFvd',
+        'ct':
+            'kJmcJCZBzL3pwADT4i880f1AAk7lZBS767-p7kfDNZ22YFLjj7TCnwitKeMgi8ZY9hR8jznd1wOxNobmaJQhrU2ef6hwhOTvE7jMkhxuKxt__sdhovtOEbaUa9EO3p-04m3aWG-pfdcUN068xkH_ES2avbubmEye5W1cP2fP4-JE4xteqcBMpGZnBvM33NBjOwJXB8KCAUnjzOveq7arZqhKOJTXwzzvIERUqsTb0xf70h2SgKc3UxIiqRPzXWgHlSA',
+      },
+      'sig':
+          '9GeAg2jS5hahTukaLiC92Q-2mA6by3xpdQwxGwyqAwlB1j-JkJ4Wxp7LIP25WVGiRpxNc5-1gmPnaqpYrFClAw',
+    };
+    final config = RendezvousConfig(
+      repo: 'westanke/dsh-rendezvous',
+      branch: 'master',
+      path: 'devices/aaaaaaaaaaaa.json',
+      roomKey: 'bagz8oHHXyaiTSa1cw2VlQ',
+      login: 'westanke',
+      publicKey: pub,
+    );
+    final snapshot = await decryptEnvelope(config, envelope);
+    expect(snapshot.seq, 7);
+    expect(snapshot.addresses.first, 'https://abc.trycloudflare.com');
+
+    final sig = envelope['sig'] as String;
+    final badSig = {...envelope, 'sig': 'AAAA${sig.substring(4)}'};
+    expect(
+      () => decryptEnvelope(config, badSig),
+      throwsA(isA<RendezvousException>()),
+    );
+
+    final otherPub = RendezvousConfig(
+      repo: config.repo,
+      branch: config.branch,
+      path: config.path,
+      roomKey: config.roomKey,
+      login: config.login,
+      publicKey: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    );
+    expect(
+      () => decryptEnvelope(otherPub, envelope),
+      throwsA(isA<RendezvousException>()),
     );
   });
 }
