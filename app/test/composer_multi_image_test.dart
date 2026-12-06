@@ -28,6 +28,7 @@ void main() {
 
   late Directory tmpDir;
   var pickCount = 0;
+  var lastLimit = -1;
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -35,6 +36,7 @@ void main() {
     tmpDir = Directory('build/composer-multi-image-test')
       ..createSync(recursive: true);
     pickCount = 0;
+    lastLimit = -1;
   });
 
   tearDown(() {
@@ -48,10 +50,14 @@ void main() {
   /// `sameFile: true` 时永远返回同一个路径、同一份字节——用来验证按内容去重
   /// （模拟相册里连点两下同一张图）。注意字节必须逐张不同，否则正常用例会被
   /// 去重逻辑拦下来。
+  ///
+  /// `batch` = 一次系统选择器回几张（2026-12-05 起相册支持多选，通道
+  /// `pickImages` 回的是列表）。
   Future<void> pumpComposer(
     WidgetTester tester, {
     bool streaming = false,
     bool sameFile = false,
+    int batch = 1,
   }) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 3.0;
@@ -61,23 +67,29 @@ void main() {
         .setMockMethodCallHandler(const MethodChannel('dsh/platform'), (
           method,
         ) {
-          if (method.method != 'pickImage') return null;
-          if (!sameFile) pickCount += 1;
-          final name = sameFile ? 'dup.png' : 'pic_$pickCount.png';
-          final file = File('${tmpDir.path}/$name');
-          if (!sameFile || !file.existsSync()) {
-            file.writeAsBytesSync(<int>[
-              0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
-              // 每张图多补一个字节，让「不同图」在字节层面真的不同；
-              // 末尾填充不影响 PNG 魔数判定（解码失败退占位图标，也验 errorBuilder）。
-              ...List<int>.filled(32 + pickCount, 0),
-            ]);
+          if (method.method != 'pickImages') return null;
+          final args = method.arguments as Map<Object?, Object?>?;
+          lastLimit = args?['limit'] as int? ?? -1;
+          final items = <Object?>[];
+          for (var i = 0; i < batch; i++) {
+            if (!sameFile) pickCount += 1;
+            final name = sameFile ? 'dup.png' : 'pic_$pickCount.png';
+            final file = File('${tmpDir.path}/$name');
+            if (!sameFile || !file.existsSync()) {
+              file.writeAsBytesSync(<int>[
+                0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+                // 每张图多补一个字节，让「不同图」在字节层面真的不同；
+                // 末尾填充不影响 PNG 魔数判定（解码失败退占位图标，也验 errorBuilder）。
+                ...List<int>.filled(32 + pickCount, 0),
+              ]);
+            }
+            items.add(<String, Object>{
+              'path': file.path,
+              'name': name,
+              'mediaType': 'image/png',
+            });
           }
-          return Future<Map<String, Object>>.value(<String, Object>{
-            'path': file.path,
-            'name': name,
-            'mediaType': 'image/png',
-          });
+          return Future<List<Object?>>.value(items);
         });
 
     await tester.pumpWidget(
@@ -157,8 +169,40 @@ void main() {
 
       expect(find.byTooltip('dup.png'), findsOneWidget);
       expect(find.byType(Image), findsOneWidget);
-      expect(find.text('这张图片已经在待发送列表里了'), findsOneWidget);
+      expect(find.textContaining('已经在待发送列表里了'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('相册一次多选（2026-12-05 真机反馈「要可以多选」）', () {
+    testWidgets('一次勾三张，三张都以缩略图留在待发送列表', (tester) async {
+      await pumpComposer(tester, batch: 3);
+      await tapAdd(tester);
+
+      expect(find.byKey(pendingImageKey(0)), findsOneWidget);
+      expect(find.byKey(pendingImageKey(1)), findsOneWidget);
+      expect(find.byKey(pendingImageKey(2)), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      // 上限按剩余空位传给系统选择器（6 − 0）。
+      expect(lastLimit, 6);
+    });
+
+    testWidgets('超过 6 张只留 6 张，并说明多的没加入', (tester) async {
+      await pumpComposer(tester, batch: 8);
+      await tapAdd(tester);
+
+      expect(find.byKey(pendingImageKey(5)), findsOneWidget);
+      expect(find.byKey(pendingImageKey(6)), findsNothing);
+      expect(find.textContaining('最多带'), findsWidgets);
+    });
+
+    testWidgets('同一批里勾了同一张两次只留一张', (tester) async {
+      await pumpComposer(tester, sameFile: true, batch: 2);
+      await tapAdd(tester);
+
+      expect(find.byTooltip('dup.png'), findsOneWidget);
+      expect(find.byKey(pendingImageKey(1)), findsNothing);
+      expect(find.textContaining('已经在待发送列表里了'), findsOneWidget);
     });
   });
 

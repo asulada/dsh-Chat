@@ -155,6 +155,48 @@ class DshPlatform {
     }
   }
 
+  /// 调起系统相册/文件选择器**多选**图片（2026-12-05 真机反馈「上传图片选择
+  /// 要可以多选」）。
+  ///
+  /// 与 [pickImage] 走同一套原生预处理（字节魔数定类型、HEIC 等转码、复制进
+  /// 应用缓存），只是选择器允许多选：
+  /// - Android：`ACTION_GET_CONTENT` + `EXTRA_ALLOW_MULTIPLE`，从 `clipData` 逐个取；
+  /// - iOS：`PHPickerConfiguration.selectionLimit = limit`；
+  /// - 鸿蒙：`PhotoViewPicker.maxSelectNumber = limit`。
+  ///
+  /// [limit] 是本次最多能选几张（输入条按剩余空位传 6 − 已有张数）。
+  /// 返回按选择顺序排好的列表，每条要么是 `{path,name,mediaType}`，要么是
+  /// `{error: 中文原因}`（单张失败不影响其它张）；用户取消 / 通道异常返回 null。
+  static Future<List<Map<String, String>>?> pickImages({int limit = 6}) async {
+    try {
+      final r = await _channel.invokeMethod<List<Object?>>('pickImages', {
+        'limit': limit,
+      });
+      if (r == null) return null;
+      final out = <Map<String, String>>[];
+      for (final item in r) {
+        if (item is! Map) continue;
+        final error = item['error'] as String?;
+        if (error != null && error.isNotEmpty) {
+          out.add({'error': error});
+          continue;
+        }
+        final path = item['path'] as String?;
+        if (path == null || path.isEmpty) continue;
+        out.add({
+          'path': path,
+          'name': item['name'] as String? ?? '',
+          'mediaType': item['mediaType'] as String? ?? '',
+        });
+      }
+      return out;
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
   /// 拉起系统安装器安装已下好的 APK（2026-12-02：下载改由 Dart 侧带代理完成，
   /// 见 bridge/apk_download.dart，这里只负责「把文件交给安装器」）。
   ///

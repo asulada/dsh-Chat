@@ -134,8 +134,9 @@ Future<({String? error, String? mediaType})> resolvePickedImage(
 }
 
 /// 选图结果 → 读字节 → base64 暂存。
-/// [picked] 是 DshPlatform.pickImage() 的结果；mediaType 由原生侧按字节魔数
-/// 判定并回传（内核不收的格式已转码），这里直接透传，不再按文件名扩展名猜。
+/// [picked] 是 DshPlatform.pickImage() / pickImages() 里的一条结果；mediaType
+/// 由原生侧按字节魔数判定并回传（内核不收的格式已转码），这里直接透传，
+/// 不再按文件名扩展名猜。
 Future<({String path, String name, String mediaType, String base64})?>
 pickComposerImage(Map<String, String> picked, String mediaType) async {
   final bytes = await File(picked['path']!).readAsBytes();

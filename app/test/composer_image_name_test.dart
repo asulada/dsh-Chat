@@ -62,12 +62,14 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
           const MethodChannel('dsh/platform'),
-          (method) => method.method == 'pickImage'
-              ? Future<Map<String, Object>>.value(<String, Object>{
-                  'path': imageFile.path,
-                  'name': _longName,
-                  'mediaType': 'image/png',
-                })
+          (method) => method.method == 'pickImages'
+              ? Future<List<Object?>>.value(<Object?>[
+                  <String, Object>{
+                    'path': imageFile.path,
+                    'name': _longName,
+                    'mediaType': 'image/png',
+                  },
+                ])
               : null,
         );
 

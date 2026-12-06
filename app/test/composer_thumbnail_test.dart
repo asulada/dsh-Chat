@@ -61,18 +61,20 @@ void main() {
         .setMockMethodCallHandler(
       const MethodChannel('dsh/platform'),
       (method) {
-        if (method.method != 'pickImage') return null;
+        if (method.method != 'pickImages') return null;
         pickCount += 1;
         // 每次选图给一个不同文件名，避免两条记录共用同一 path 缓存键。
         // 字节也各差一个尾字节：待发送列表按**内容**去重（`sameComposerImage`），
         // 两次选同一张图只会留一条，本用例要的是「两张不同的图」。
         final file = File('${tmpDir.path}/shot_$pickCount.png')
           ..writeAsBytesSync(<int>[..._tinyPng, 0x00, pickCount]);
-        return Future<Map<String, Object>>.value(<String, Object>{
-          'path': file.path,
-          'name': 'shot_$pickCount.png',
-          'mediaType': 'image/png',
-        });
+        return Future<List<Object?>>.value(<Object?>[
+          <String, Object>{
+            'path': file.path,
+            'name': 'shot_$pickCount.png',
+            'mediaType': 'image/png',
+          },
+        ]);
       },
     );
 
@@ -170,14 +172,16 @@ void main() {
         .setMockMethodCallHandler(
       const MethodChannel('dsh/platform'),
       (method) {
-        if (method.method != 'pickImage') return null;
+        if (method.method != 'pickImages') return null;
         final file = File('${tmpDir.path}/broken.png')
           ..writeAsStringSync('not an image');
-        return Future<Map<String, Object>>.value(<String, Object>{
-          'path': file.path,
-          'name': 'broken.png',
-          'mediaType': 'image/png',
-        });
+        return Future<List<Object?>>.value(<Object?>[
+          <String, Object>{
+            'path': file.path,
+            'name': 'broken.png',
+            'mediaType': 'image/png',
+          },
+        ]);
       },
     );
     await pickImage(tester);

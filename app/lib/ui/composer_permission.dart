@@ -6,7 +6,7 @@ part of 'composer.dart';
 /// 权限档位与选图——两项都是输入条上的次级交互，放一起便于守 §7 行数。
 extension _ComposerPermission on ComposerState {
   /// 「+」圆钮：弹附件面板（2026-11-22，对齐 dsh-Go `plus_panel.dart`）。
-  /// 面板里选「相册」再走回 [_pickImage]、「文件」走 `@` 提及插入。
+  /// 面板里选「相册」再走回 [_pickImages]（可多选）、「文件」走 `@` 提及插入。
   Future<void> _openPlusPanel() async {
     final action = await showPlusPanel(
       context,
@@ -32,7 +32,7 @@ extension _ComposerPermission on ComposerState {
     if (!mounted || action == null) return;
     switch (action) {
       case PlusAction.album:
-        await _pickImage();
+        await _pickImages();
       case PlusAction.files:
         _focus.requestFocus();
         insertAtMention(_controller, _onChanged);
@@ -73,36 +73,72 @@ extension _ComposerPermission on ComposerState {
     widget.onCommand(on ? '/plan' : '/plan off');
   }
 
-  Future<void> _pickImage() async {
-    final picked = await DshPlatform.pickImage();
-    if (picked == null || !mounted) return;
-    final resolved = await resolvePickedImage(picked);
-    if (!mounted) return;
-    if (resolved.error != null) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(resolved.error!)));
-      return;
-    }
-    final img = await pickComposerImage(picked, resolved.mediaType!);
-    if (img == null || !mounted) return;
-    // 同一张图再加一次直接忽略（真机反馈 2026-11-30：「能重复添加相同文件」）：
-    // 相册里连点两下就是两张一模一样的图，发出去既浪费额度和上下文，界面上
-    // 也分不清哪张是哪张。按字节内容判重，见 sameComposerImage。
-    if (_pendingImages.any((e) => sameComposerImage(e, img))) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text('这张图片已经在待发送列表里了')));
-      return;
-    }
-    if (_pendingImages.length >= ComposerState._maxImages) {
+  /// 相册选图（2026-12-05 起支持多选：系统选择器一次可以勾多张）。
+  ///
+  /// 逐张走既有预处理（原生侧已按字节定类型并转码 → [resolvePickedImage] 复核 →
+  /// [pickComposerImage] 读字节存 base64），单张失败只跳过这一张：
+  /// - 去重按字节内容判（[sameComposerImage]，真机反馈 2026-11-30「能重复添加
+  ///   相同文件」），同一张图在同一批里勾两次也只留一条；
+  /// - 条数上限 [_maxImages] 由剩余空位算出来传给原生，多勾的由客户端截住，
+  ///   并给一句说明——静默少图比报错更难查。
+  Future<void> _pickImages() async {
+    final remaining = ComposerState._maxImages - _pendingImages.length;
+    if (remaining <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('一条消息最多带 ${ComposerState._maxImages} 张图片')),
       );
       return;
     }
-    _refresh(() {
-      _pendingImages.add(img);
-      _syncImageDraft();
-    });
+    final picked = await DshPlatform.pickImages(limit: remaining);
+    if (picked == null || picked.isEmpty || !mounted) return;
+
+    final added = <_PendingImage>[];
+    final notes = <String>[];
+    for (final p in picked) {
+      final error = p['error'];
+      if (error != null && error.isNotEmpty) {
+        notes.add(error);
+        continue;
+      }
+      final resolved = await resolvePickedImage(p);
+      if (resolved.error != null) {
+        notes.add(resolved.error!);
+        continue;
+      }
+      if (_pendingImages.length + added.length >= ComposerState._maxImages) {
+        notes.add('一条消息最多带 ${ComposerState._maxImages} 张图片');
+        break;
+      }
+      final img = await pickComposerImage(p, resolved.mediaType!);
+      if (img == null) {
+        notes.add('读不到「${p['name'] ?? '这张图'}」的字节');
+        continue;
+      }
+      if (_pendingImages.any((e) => sameComposerImage(e, img)) ||
+          added.any((e) => sameComposerImage(e, img))) {
+        notes.add('「${img.name}」已经在待发送列表里了');
+        continue;
+      }
+      added.add(img);
+    }
+    if (!mounted) return;
+    if (added.isNotEmpty) {
+      _refresh(() {
+        _pendingImages.addAll(added);
+        _syncImageDraft();
+      });
+    }
+    if (notes.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            notes.length == 1
+                ? notes.first
+                : '${notes.first}（另有 ${notes.length - 1} 张未加入）',
+          ),
+        ),
+      );
+    }
   }
 
   /// 拉取权限档位清单并弹出选择菜单（服务端是权威；失败给明确提示）。

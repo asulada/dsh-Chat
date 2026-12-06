@@ -2,7 +2,7 @@
  * 平台能力插件 —— Flutter MethodChannel `dsh/platform`。
  *
  * 对齐安卓 MainActivity.kt 的 dsh/platform（:116）：
- *   speak / stopSpeak / share / pickImage / appVersion /
+ *   speak / stopSpeak / share / pickImage / pickImages（多选）/ appVersion /
  *   downloadApk / downloadStatus / installApk / openFile / shareFile
  *
  * 鸿蒙口径：
@@ -31,7 +31,7 @@ import {
   MethodChannel,
   MethodResult
 } from '@ohos/flutter_ohos';
-import { pickImage, PickedPhoto } from '../platform/PhotoPick';
+import { pickImage, pickImages, PickedPhoto } from '../platform/PhotoPick';
 import { shareText } from '../platform/Share';
 import { speak, stopSpeak } from '../platform/Tts';
 import { Dlog } from '../platform/Dlog';
@@ -92,6 +92,9 @@ export default class DshPlatformPlugin implements FlutterPlugin, AbilityAware {
         break;
       case 'pickImage':
         this.handlePickImage(result);
+        break;
+      case 'pickImages':
+        this.handlePickImages(call, result);
         break;
       case 'downloadApk':
         // 鸿蒙不允许应用自更新（应用市场审核制）。
@@ -166,7 +169,44 @@ export default class DshPlatformPlugin implements FlutterPlugin, AbilityAware {
       });
   }
 
-  /** 文件字节落 cacheDir → startAbility 交系统查看器。 */
+  /** 多选选图（2026-12-05）：回一个 Map 数组，条目形状与单选一致。 */
+  private handlePickImages(call: MethodCall, result: MethodResult): void {
+    const ctx: common.UIAbilityContext | null = this.uiContext;
+    if (ctx === null) {
+      result.success(null);
+      return;
+    }
+    let limit: number = 6;
+    const args = call.args as Map<Object, Object>;
+    const rawLimit = args.get('limit');
+    if (rawLimit !== undefined && rawLimit !== null) {
+      const n: number = rawLimit as number;
+      if (n >= 1) {
+        limit = n;
+      }
+    }
+    pickImages(ctx, limit)
+      .then((photos: PickedPhoto[] | null) => {
+        if (photos === null) {
+          result.success(null);
+          return;
+        }
+        const list: Array<Map<string, Object>> = [];
+        for (const photo of photos) {
+          const one: Map<string, Object> | null = pickedMapOf(photo);
+          if (one !== null) {
+            list.push(one);
+          }
+        }
+        result.success(list);
+      })
+      .catch((e: Object) => {
+        Dlog.warn('pickImages failed: ' + JSON.stringify(e));
+        result.success(null);
+      });
+  }
+
+
   private handleOpenFile(call: MethodCall, result: MethodResult): void {
     const ctx: common.UIAbilityContext | null = this.uiContext;
     if (ctx === null) {

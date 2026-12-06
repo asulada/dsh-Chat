@@ -177,6 +177,33 @@ class MainActivity : FlutterActivity() {
                             result.success(null)
                         }
                     }
+                    "pickImages" -> {
+                        // 多选（2026-12-05 真机反馈「上传图片选择要可以多选」）：
+                        // 同一条 ACTION_GET_CONTENT 通路，EXTRA_ALLOW_MULTIPLE 让
+                        // 选择器允许多选；上限由 Dart 侧按剩余空位传下来（limit，
+                        // 缺省 6），这里只用来决定要不要开多选并截断多余结果。
+                        if (pickImageResult != null) {
+                            result.success(null)
+                            return@setMethodCallHandler
+                        }
+                        val limit = ((call.arguments as? Map<*, *>)?.get("limit") as? Number)
+                            ?.toInt() ?: 6
+                        pickImageResult = result
+                        pickImagesLimit = limit
+                        val intent = Intent(Intent.ACTION_GET_CONTENT).apply {
+                            type = "image/*"
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, limit > 1)
+                        }
+                        try {
+                            startActivityForResult(intent, pickImagesRequest)
+                        } catch (e: Exception) {
+                            pickImageResult = null
+                            pickImagesLimit = 0
+                            result.success(null)
+                        }
+                    }
                     "appVersion" -> {
                         // 版本随发版自动同步：Flutter 工具链把 pubspec 的 version
                         // 写进 gradle 的 versionName/versionCode，这里原样上抛，
@@ -283,53 +310,99 @@ class MainActivity : FlutterActivity() {
 
     // 选图请求码（pickImage：ACTION_GET_CONTENT 系统选择器，零权限零依赖）。
     private val pickImageRequest = 4201
+
+    // 多选选图（pickImages）：同一个 pickImageResult 收口，靠请求码分辨，
+    // 一次只允许一个在途请求；pickImagesLimit 是该次的张数上限（0 = 不限）。
+    private val pickImagesRequest = 4202
+    private var pickImagesLimit = 0
     private var pickImageResult: MethodChannel.Result? = null
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (deviceToolsChannel?.onActivityResult(requestCode, resultCode, data) == true) return
-        if (requestCode != pickImageRequest) return
+        if (requestCode != pickImageRequest && requestCode != pickImagesRequest) return
+        val multi = requestCode == pickImagesRequest
+        val limit = pickImagesLimit
         val result = pickImageResult
         pickImageResult = null
+        pickImagesLimit = 0
         if (result == null) return
-        val uri: Uri? = data?.data
-        if (resultCode != RESULT_OK || uri == null) {
+        if (resultCode != RESULT_OK) {
             result.success(null)
             return
         }
-        try {
-            // 复制进应用缓存目录（content:// URI 跨进程读取不稳定）。
-            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            if (bytes == null) {
-                result.success(mapOf("error" to "读取图片失败，请重新选择"))
+        if (!multi) {
+            val uri: Uri? = data?.data
+            if (uri == null) {
+                result.success(null)
                 return
             }
-            // 按字节魔数定真实类型：不信 DISPLAY_NAME（华为常无扩展名/纯数字），
-            // 也不直接发 image/heic（内核内联 prompt 只收 4 种，见
-            // docs/huawei-heic-upload-report.md §3/§4.3）。内核不收的格式在
-            // 客户端转码成 JPEG/PNG 后再回传。
-            when (val prepared = ImagePickHelper.prepare(bytes)) {
-                is ImagePickHelper.Prepared.Failure -> {
-                    result.success(mapOf("error" to prepared.message))
-                    return
+            // 单选的返回形状保持不变（Map），老调用方不用动。
+            result.success(cachePickedUri(uri))
+            return
+        }
+        try {
+            // 多选结果在 clipData 里（data.data 只是其中一张，甚至为空）。
+            val uris = ArrayList<Uri>()
+            val clip = data?.clipData
+            if (clip != null) {
+                for (i in 0 until clip.itemCount) {
+                    clip.getItemAt(i)?.uri?.let { uris.add(it) }
                 }
-                is ImagePickHelper.Prepared.Success -> {
-                    val cacheFile = File(cacheDir, ImagePickHelper.cacheFileName(prepared.extension))
-                    cacheDir.mkdirs()
-                    cacheFile.writeBytes(prepared.bytes)
-                    val name = ImagePickHelper.displayName(queryDisplayName(uri), prepared.mediaType)
-                    result.success(
+            }
+            if (uris.isEmpty()) data?.data?.let { uris.add(it) }
+            if (uris.isEmpty()) {
+                result.success(null)
+                return
+            }
+            // 上限只截断、不报错：多勾的那几张本来就没有位置放，Dart 侧也按
+            // remaining 传了 limit。
+            val picked = ArrayList<Map<String, String>>()
+            for (uri in uris.take(if (limit > 0) limit else uris.size)) {
+                picked.add(cachePickedUri(uri))
+            }
+            result.success(picked)
+        } catch (e: Exception) {
+            result.success(listOf(mapOf("error" to "读取图片失败：${e.message ?: "未知错误"}")))
+        }
+    }
+
+    /**
+     * 把选择器给的一张图落进应用缓存目录（content:// URI 跨进程读取不稳定）。
+     *
+     * 单张失败只回 `{error}`，不影响同批其它张：按字节魔数定真实类型（不信
+     * DISPLAY_NAME——华为常无扩展名/纯数字），内核不收的格式（HEIC/HEIF/BMP/
+     * AVIF）在客户端转码成 JPEG/PNG 后再发（见 docs/huawei-heic-upload-report.md
+     * §3/§4.3）。
+     */
+    private fun cachePickedUri(uri: Uri): Map<String, String> {
+        return try {
+            val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            if (bytes == null) {
+                mapOf("error" to "读取图片失败，请重新选择")
+            } else {
+                when (val prepared = ImagePickHelper.prepare(bytes)) {
+                    is ImagePickHelper.Prepared.Failure ->
+                        mapOf("error" to prepared.message)
+                    is ImagePickHelper.Prepared.Success -> {
+                        val cacheFile =
+                            File(cacheDir, ImagePickHelper.cacheFileName(prepared.extension))
+                        cacheDir.mkdirs()
+                        cacheFile.writeBytes(prepared.bytes)
                         mapOf(
                             "path" to cacheFile.absolutePath,
-                            "name" to name,
+                            "name" to ImagePickHelper.displayName(
+                                queryDisplayName(uri),
+                                prepared.mediaType,
+                            ),
                             "mediaType" to prepared.mediaType,
                         )
-                    )
+                    }
                 }
             }
         } catch (e: Exception) {
             // 不再静默吞掉：把可读原因回传，由 Dart 侧弹 SnackBar。
-            result.success(mapOf("error" to "读取图片失败：${e.message ?: "未知错误"}"))
+            mapOf("error" to "读取图片失败：${e.message ?: "未知错误"}")
         }
     }
 
