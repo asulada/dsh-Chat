@@ -171,4 +171,55 @@ void main() {
     expect(same.baseUrl, host.baseUrl);
     expect(same.endpoints, host.endpoints);
   });
+
+  test('DSH1 配置码解析、过期标记与账号校验', () async {
+    Map<String, dynamic> body({required int exp, String login = 'westanke'}) => {
+      'v': 1,
+      'k': 'rdv',
+      'repo': 'westanke/dsh-rendezvous',
+      'branch': 'master',
+      'path': 'rendezvous.json',
+      'key': 'bagz8oHHXyaiTSa1cw2VlQ',
+      'login': login,
+      'exp': exp,
+    };
+    String encode(Map<String, dynamic> m) =>
+        'DSH1:${base64Url.encode(utf8.encode(jsonEncode(m)))}';
+
+    final future = DateTime.now()
+        .add(const Duration(hours: 1))
+        .millisecondsSinceEpoch;
+    final config = RendezvousConfig.tryParse(encode(body(exp: future)));
+    expect(config, isNotNull);
+    expect(config!.path, 'rendezvous.json');
+    expect(config.login, 'westanke');
+    expect(config.isExpired, isFalse);
+
+    final expired = RendezvousConfig.tryParse(encode(body(
+      exp: DateTime.now().subtract(const Duration(minutes: 1))
+          .millisecondsSinceEpoch,
+    )));
+    expect(expired!.isExpired, isTrue);
+
+    final ok = MockClient((req) async {
+      expect(req.url.path, '/api/v5/user');
+      expect(req.headers['authorization'], 'token gt');
+      return http.Response(jsonEncode({'login': 'westanke'}), 200);
+    });
+    await verifyRendezvousAccount(config, token: 'gt', client: ok);
+
+    final other = MockClient(
+      (_) async => http.Response(jsonEncode({'login': 'someone'}), 200),
+    );
+    expect(
+      () => verifyRendezvousAccount(config, token: 'gt', client: other),
+      throwsA(
+        isA<RendezvousException>().having(
+          (e) => e.message,
+          'message',
+          contains('Gitee 账号'),
+        ),
+      ),
+    );
+  });
 }

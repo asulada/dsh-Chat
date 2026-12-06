@@ -310,8 +310,13 @@ class _ConnectPageState extends State<ConnectPage> {
       _probeNote = '正在拉取会合地址…';
     });
     try {
-      await RendezvousStore.saveConfig(rendezvous);
+      if (rendezvous.isExpired) {
+        throw RendezvousException('配置码已过期，请在桥面板重新生成');
+      }
       final token = _giteeToken.text.trim();
+      final effectiveToken = token.isEmpty ? RendezvousStore.giteeToken : token;
+      await verifyRendezvousAccount(rendezvous, token: effectiveToken);
+      await RendezvousStore.saveConfig(rendezvous);
       if (token.isNotEmpty) await RendezvousStore.saveToken(token);
       final snapshot = await fetchSnapshot(
         rendezvous,

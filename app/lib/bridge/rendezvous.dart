@@ -27,6 +27,8 @@ class RendezvousConfig {
     required this.branch,
     required this.path,
     required this.roomKey,
+    this.login = '',
+    this.expiresAt,
   });
 
   /// 形如 `owner/name`。
@@ -37,6 +39,14 @@ class RendezvousConfig {
   final String path;
   final String roomKey;
 
+  /// 桥登录的 Gitee 账号；非空时客户端必须用同一账号。
+  final String login;
+
+  /// 配置码过期时间；null 表示旧格式（不带过期）。
+  final DateTime? expiresAt;
+
+  bool get isExpired => expiresAt != null && DateTime.now().isAfter(expiresAt!);
+
   String get rawUrl => 'https://gitee.com/$repo/raw/$branch/$path';
 
   Map<String, dynamic> toJson() => {
@@ -45,11 +55,14 @@ class RendezvousConfig {
     'branch': branch,
     'path': path,
     'key': roomKey,
+    'login': login,
+    if (expiresAt != null) 'expMs': expiresAt!.millisecondsSinceEpoch,
   };
 
   /// 解析二维码/粘贴文本；不是会合码一律返回 null（调用方继续按 DSH1/短码处理）。
   static RendezvousConfig? tryParse(String raw) {
     final text = raw.trim();
+    if (text.startsWith('DSH1:')) return _tryParseCode(text);
     if (!text.startsWith('{')) return null;
     try {
       final j = jsonDecode(text);
@@ -70,11 +83,54 @@ class RendezvousConfig {
       }
       if (branch.isEmpty || path.isEmpty) return null;
       if (!RegExp(r'^[A-Za-z0-9_-]{22}$').hasMatch(key)) return null;
+      final login = j['login'];
+      final expiresAt = j['expMs'];
       return RendezvousConfig(
         repo: repo,
         branch: branch,
         path: path,
         roomKey: key,
+        login: login is String ? login : '',
+        expiresAt: expiresAt is int
+            ? DateTime.fromMillisecondsSinceEpoch(expiresAt)
+            : null,
+      );
+    } on FormatException {
+      return null;
+    }
+  }
+
+  /// `DSH1:` + base64url(JSON)：`{v:1,k:"rdv",repo,branch,path,key,login,exp}`。
+  static RendezvousConfig? _tryParseCode(String text) {
+    try {
+      final raw = base64Url.decode(base64Url.normalize(text.substring(5).trim()));
+      final j = jsonDecode(utf8.decode(raw));
+      if (j is! Map || j['v'] != 1 || j['k'] != 'rdv') return null;
+      final repo = j['repo'];
+      final branch = j['branch'];
+      final path = j['path'];
+      final key = j['key'];
+      final login = j['login'];
+      final exp = j['exp'];
+      if (repo is! String ||
+          branch is! String ||
+          path is! String ||
+          key is! String ||
+          login is! String) {
+        return null;
+      }
+      if (!RegExp(r'^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$').hasMatch(repo)) {
+        return null;
+      }
+      if (branch.isEmpty || path.isEmpty) return null;
+      if (!RegExp(r'^[A-Za-z0-9_-]{22}$').hasMatch(key)) return null;
+      return RendezvousConfig(
+        repo: repo,
+        branch: branch,
+        path: path,
+        roomKey: key,
+        login: login,
+        expiresAt: exp is int ? DateTime.fromMillisecondsSinceEpoch(exp) : null,
       );
     } on FormatException {
       return null;
@@ -230,6 +286,40 @@ Map<dynamic, dynamic> decodeContentsEnvelope(String body) {
   final envelope = jsonDecode(utf8.decode(bytes));
   if (envelope is! Map) throw RendezvousException('会合点内容不是 JSON 对象');
   return envelope;
+}
+
+/// 校验令牌登录的 Gitee 账号与桥的账号一致（用户要求「必须同一个账号」）。
+Future<void> verifyRendezvousAccount(
+  RendezvousConfig config, {
+  required String token,
+  Duration timeout = const Duration(seconds: 8),
+  http.Client? client,
+}) async {
+  if (token.trim().isEmpty || config.login.isEmpty) return;
+  final owned = client == null;
+  final http.Client httpClient = client ?? http.Client();
+  try {
+    final res = await httpClient
+        .get(
+          Uri.parse('https://gitee.com/api/v5/user'),
+          headers: {'authorization': 'token ${token.trim()}'},
+        )
+        .timeout(timeout);
+    if (res.statusCode == 401 || res.statusCode == 403) {
+      throw RendezvousException('Gitee 令牌无效或没有读权限');
+    }
+    if (res.statusCode != 200) throw RendezvousException('Gitee 账号校验失败（${res.statusCode}）');
+    final body = jsonDecode(res.body);
+    final login = body is Map ? body['login'] : null;
+    if (login is! String || login.isEmpty) throw RendezvousException('Gitee 没有返回账号名');
+    if (login != config.login) {
+      throw RendezvousException('必须使用与桥相同的 Gitee 账号（桥账号：${config.login}）');
+    }
+  } on TimeoutException {
+    throw RendezvousException('Gitee 账号校验超时');
+  } finally {
+    if (owned) httpClient.close();
+  }
 }
 
 Future<RendezvousSnapshot> fetchSnapshot(
