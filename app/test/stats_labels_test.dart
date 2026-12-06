@@ -24,6 +24,7 @@ void main() {
     expect(statLabel('pressureTokens'), '上次请求占用');
     expect(statLabel('contextWindow'), '上下文窗口');
     expect(statLabel('usedPercent'), '占用率');
+    expect(statLabel('cacheHitRate'), '缓存命中率');
   });
 
   test('未知键拆词，不是原样一串 camelCase', () {
@@ -63,6 +64,34 @@ void main() {
       contextPercentOf({'pressureTokens': '1', 'contextWindow': '0'}),
       isNull,
     );
+  });
+
+  test('输入 Token 缓存命中率：算得出才给，紧跟缓存读取', () {
+    expect(
+      cacheHitRateOf({
+        'cacheReadTokens': '46968320',
+        'uncachedInputTokens': '842034',
+      }),
+      '98.24%',
+    );
+    // 老内核没有 uncachedInputTokens：退回 inputTokens 当分母。
+    expect(cacheHitRateOf({'cacheReadTokens': '90', 'inputTokens': '100'}), '90.00%');
+    // 缺分母、分母为 0 都不显示这一行。
+    expect(cacheHitRateOf({'cacheReadTokens': '5'}), isNull);
+    expect(
+      cacheHitRateOf({'cacheReadTokens': '0', 'uncachedInputTokens': '0'}),
+      isNull,
+    );
+    final groups = serverStatGroups({
+      'tokenUsage': {
+        'cacheReadTokens': 46968320,
+        'uncachedInputTokens': 842034,
+        'outputTokens': 263382,
+      },
+    });
+    final keys = groups['Token 用量']!.map((e) => e.key).toList();
+    expect(keys, ['cacheReadTokens', 'cacheHitRate', 'uncachedInputTokens', 'outputTokens']);
+    expect(groups['Token 用量']![1].value, '98.24%');
   });
 
   test('重复项只在值相等时才藏', () {

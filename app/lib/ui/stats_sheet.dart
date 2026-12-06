@@ -77,6 +77,7 @@ const Map<String, String> statLabels = <String, String>{
   'totalTokens': 'Token 合计',
   'cacheReadTokens': '缓存读取 Token',
   'cacheWriteTokens': '缓存写入 Token',
+  'cacheHitRate': '缓存命中率',
   'reasoningTokens': '思考 Token',
   // 上下文占用（contextPressure）
   'pressureTokens': '上次请求占用',
@@ -181,6 +182,12 @@ Map<String, List<MapEntry<String, String>>> serverStatGroups(
       if (key == 'pressureTokens' && percent != null) {
         rows.add(MapEntry<String, String>('usedPercent', percent));
       }
+      if (key == 'cacheReadTokens') {
+        final rate = cacheHitRateOf(flat);
+        if (rate != null) {
+          rows.add(MapEntry<String, String>('cacheHitRate', rate));
+        }
+      }
     }
     if (rows.isNotEmpty) out[group.value] = rows;
   }
@@ -219,6 +226,21 @@ String? contextPercentOf(Map<String, String> flat) {
   final total = double.tryParse(flat['contextWindow'] ?? '');
   if (used == null || total == null || total <= 0) return null;
   return '${(used / total * 100).toStringAsFixed(2)}%';
+}
+
+/// 输入 Token 的缓存命中率（2026-12-06 用户要求：「统计页要有输入 token 命中率」）。
+///
+/// 分母优先用 `缓存读取 + 未命中缓存的输入`（两者都是内核直出的分项，加得起
+/// 才是「输入总量」）；老内核没有 `uncachedInputTokens` 时退回 `inputTokens`
+/// （那版把缓存读取算在内），再没有就不显示这一行。
+String? cacheHitRateOf(Map<String, String> flat) {
+  final read = double.tryParse(flat['cacheReadTokens'] ?? '');
+  if (read == null || read < 0) return null;
+  final uncached = double.tryParse(flat['uncachedInputTokens'] ?? '');
+  final input = double.tryParse(flat['inputTokens'] ?? '');
+  final total = uncached != null ? read + uncached : input;
+  if (total == null || total <= 0) return null;
+  return '${(read / total * 100).toStringAsFixed(2)}%';
 }
 
 /// 从当前会话消息 + 服务端投影计算统计并弹出底部 Sheet。
