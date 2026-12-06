@@ -9,10 +9,15 @@ extension _ComposerBuild on ComposerState {
     final slashMatches = _slashMatches;
     // 斜杠面板三态：候选（列表）/ 参数提示（单行）/ 不显示。
     final slashContent = at == null ? _paletteContent : const PaletteNone();
+    // 待发送缩略图行一出现，输入条整体长高，上方如果还按文本态的 16dp 留白，
+    // 真机上就是「图片头顶空出一大截」（2026-12-05 真机反馈）；有附件时收到
+    // composerKeyGap，和图片条到输入框那一段（同样 6dp）对称。
+    final hasAttachment = _pendingImages.isNotEmpty || _pendingTexts.isNotEmpty;
+    final topGap = hasAttachment ? DsSpacing.composerKeyGap : widget.topGap;
     return Padding(
       padding: EdgeInsets.fromLTRB(
         DsSpacing.composerMargin,
-        widget.topGap,
+        topGap,
         DsSpacing.composerMargin,
         0,
       ),
