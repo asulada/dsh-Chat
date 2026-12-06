@@ -321,6 +321,16 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
 - `正文出来又被收回去` —— 一轮可连续提交多条带正文的 `assistant/message`（工具前一句、工具后一句），`hasReplyContent` 为真时**不许当帧清 `streamText`**：接替它的 `reloadHistory` 是一次网络往返（真机实测空窗 11.4s），失败/裁剪/归档 404 时正文永远接不回来。口径是「攥住（`holdStreamText` 按段记 seq）→ 历史真含该 seq 才摘前缀；轮结束没接住就固化成 `localEcho` 消息」。回归用例 `app/test/stream_settle_test.dart`。
 - `鸿蒙发版版本未同步` —— `scripts/harmony-release.sh` 把 `AppScope/app.json5` 的 `versionCode`/`versionName` 与 `pubspec` 的一致性当**硬闸门**（AGC 会拒收同版本号），版本 bump 后忘了同步会直接报「AppScope/app.json5 版本(…) 与 pubspec(…) 不一致，先同步」并中止 `.app` 打包。**发版阶段 A 之前先同步 `app/ohos/AppScope/app.json5`**（上一个版本也是在发版提交里同步的）；跑 `scripts/release.sh` 前必须 `source tools/env.sh`，否则走系统 `/usr/lib/android-sdk` 报 `LicenceNotAcceptedException: ndk;28.2.13676358`。
 
+- `图片一直显示取图中` —— 正文里的工作区图片（`app/lib/ui/md_image.dart` 的 `DsMarkdownImage`）
+  取字节失败时若抛的是 `Error`（JSON 强转的 `TypeError`、大文件 `Uint8List.fromList` 的
+  `OutOfMemoryError` 都是 Error，不是 Exception），而 `_load()` 原来只写 `on Exception catch`，
+  于是 `_loading` 永远停在 `true`：卡片一直停在「取图中…」、日志一片空白；而且旧代码只给
+  「失败 / 未定位」开点击，卡在加载中的这张**点都点不动**，没有任何反馈出口（2026-12-06 真机报障）。
+  口径：`on Object catch` 连 Error 一起收；`loader(path).timeout(60s)` 再兜一层（桥的
+  `/roots/resolve` 与 `/roots/{id}/content` 各自 30s）；`_gen` 代号让过期的在途结果作废（别让慢请求
+  把新图覆盖成旧图）；卡片在「在途 / 失败 / 未定位」三种状态都可点、点按 `_retry()`
+  强制重取；日志写 `md image failed: <path> (<code|异常>)` + 栈前三帧。回归
+  `app/test/md_image_test.dart` 三条（Error 落卡 / 不回应超时落卡 / 点按重取出图）。
 - `analyze 报一堆未定义名字` —— 合并冲突「两边都留」很容易漏掉某个方法的闭合 `}`，之后整个文件的成员被解析进上一个方法体，下游表现却是**别处**报几十上百条 `Undefined name 'xxx'` + `Missing concrete implementation of 'State.build'`（实测 `app/lib/design/app_settings.dart` 少一个 `}` → `app/lib/ui/chat_list.dart` 一次报 123 条）。看到这种「成片未定义」，先 `flutter analyze <单个文件>` 拿到最上游那条 `Expected to find '}'`，别顺着下游名字去找定义。
 - `iOS CI 编不过 video_player_avfoundation` —— release.yml 的 ios job 报
   `Extra argument 'isolation' in call`（AVFactory.swift:120）+

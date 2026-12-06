@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -152,6 +153,71 @@ void main() {
       expect(find.byType(Image), findsNothing);
       expect(find.text('broken.png'), findsOneWidget);
       expect(find.text('取图失败'), findsOneWidget);
+    });
+
+    // 2026-12-06 真机「图片一直显示取图中」：下面三条都钉住「任何情况下卡片
+    // 都要落到一个可见结论」，不许停在「取图中…」，也不许点不动。
+    testWidgets('取字节器抛 Error（不是 Exception）也落到卡片', (tester) async {
+      await tester.pumpWidget(
+        wrap(
+          DsMarkdownImage(
+            url: 'shots/err.png',
+            colors: const DsColors(false),
+            cwd: '/w/root',
+            // JSON 强转失败是 TypeError、大文件是 OutOfMemoryError —— 都是 Error，
+            // 早先只 catch Exception，`_loading` 就永远停在 true。
+            loadBytes: (_) async => throw ArgumentError('bad json'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('取图中…'), findsNothing);
+      expect(find.textContaining('取图失败'), findsOneWidget);
+    });
+
+    testWidgets('取字节器一直不回应：超时后给「取图超时」', (tester) async {
+      final never = Completer<Uint8List>();
+      await tester.pumpWidget(
+        wrap(
+          DsMarkdownImage(
+            url: 'shots/hang.png',
+            colors: const DsColors(false),
+            cwd: '/w/root',
+            loadBytes: (_) => never.future,
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('取图中…'), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 61));
+      expect(find.text('取图超时'), findsOneWidget);
+      expect(find.text('取图中…'), findsNothing);
+    });
+
+    testWidgets('卡片点一下强制重取：第二次拿到字节就出图', (tester) async {
+      var calls = 0;
+      await tester.pumpWidget(
+        wrap(
+          DsMarkdownImage(
+            url: 'shots/retry.png',
+            colors: const DsColors(false),
+            cwd: '/w/root',
+            loadBytes: (_) async {
+              calls++;
+              if (calls == 1) throw Exception('boom');
+              return _png;
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('取图失败'), findsOneWidget);
+
+      await tester.tap(find.text('retry.png'));
+      await tester.pumpAndSettle();
+      expect(calls, 2);
+      expect(find.byType(Image), findsOneWidget);
     });
 
     testWidgets('没有取字节器也给卡片（比如老会话拿不到 cwd）', (tester) async {

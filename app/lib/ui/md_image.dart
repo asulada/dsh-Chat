@@ -194,7 +194,7 @@ class _DsMarkdownImageState extends State<DsMarkdownImage> {
         return;
       }
       setState(() => _path = path);
-      unawaited(_load());
+      unawaited(_load(force: true));
     });
   }
 
@@ -213,47 +213,61 @@ class _DsMarkdownImageState extends State<DsMarkdownImage> {
     if (old.url != widget.url || old.cwd != widget.cwd) {
       _bytes = null;
       _error = null;
+      // 让在途的旧请求作废（代号一变，它的结果回来也不会再上屏）。
+      _gen++;
       _path = workspaceImagePathOf(widget.url, cwd: _cwd);
       final cached = _path == null ? null : _cache[_path!];
       if (cached != null) {
         _bytes = cached;
       } else if (!_isNetwork && !_isData && _path != null) {
-        unawaited(_load());
+        unawaited(_load(force: true));
       }
     }
   }
 
-  Future<void> _load() async {
+  /// 加载兜底超时：桥的 `/roots/resolve` 与 `/roots/{id}/content` 各自 30s 超时，
+  /// 这里再兜一层 —— 任何情况下卡片都必须落到一个**可见结论**，不能停在
+  /// 「取图中…」（2026-12-06 真机：图片一直显示取图中，且卡片点不动）。
+  static const Duration _loadTimeout = Duration(seconds: 60);
+
+  /// 每次加载的代号：地址/路径变了就用新代号，旧的在途结果直接丢弃，
+  /// 免得慢请求回来把新图覆盖成旧图。
+  int _gen = 0;
+
+  /// 点一下卡片强制重取（`force` 连在途的那次也重来）。
+  void _retry() => unawaited(_load(force: true));
+
+  Future<void> _load({bool force = false}) async {
     _path ??= workspaceImagePathOf(widget.url, cwd: _cwd);
     final path = _path;
     final loader = widget.loadBytes;
-    if (path == null || loader == null || _loading) return;
+    if (path == null || loader == null) return;
+    if (_loading && !force) return;
+    final gen = ++_gen;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final bytes = await loader(path);
+      final bytes = await loader(path).timeout(_loadTimeout);
+      if (!mounted || gen != _gen) return;
       _cache[path] = bytes;
-      if (!mounted) return;
       setState(() {
         _bytes = bytes;
         _loading = false;
       });
-    } on Exception catch (e) {
+    } on Object catch (e, st) {
+      // **必须 catch Object，不能只 catch Exception**：JSON 强转失败抛的是
+      // `TypeError`（Error 的子类，不是 Exception），`Uint8List.fromList` 撞大文件
+      // 抛 `OutOfMemoryError` 也一样 —— 漏掉它们时 `_loading` 永远停在 true，
+      // 卡片就是「一直取图中…」，日志里还一片空白（2026-12-06 真机报障）。
+      if (gen != _gen) return;
+      // 卡片上只给一句「取图失败」查不出原因（2026-12-04 真机卡在这儿）：
+      // 路径、桥的 code、异常类型与最上面三帧全写进诊断日志。
+      DshLog.w('md image failed: $path (${_describe(e)})\n${_firstFrames(st)}');
       if (!mounted) return;
-      // 卡片上只说「取图失败」查不出原因（2026-12-04 真机报障时卡在这儿），
-      // 把路径和桥的 code 写进诊断日志。
-      DshLog.w(
-        'md image failed: $path (${e is RequestException ? '${e.code} ${e.message}' : e})',
-      );
-      // 桥的 404 是「不在授权根内」，其余都是网络/权限问题 —— 两者都只给卡片，
-      // 不弹错（正文里一张图取不到不该打断阅读）。
-      final message = e is RequestException && e.code == 'FILE_404'
-          ? '不在授权目录内'
-          : '取图失败';
       setState(() {
-        _error = message;
+        _error = _messageFor(e);
         _loading = false;
       });
     }
@@ -312,17 +326,16 @@ class _DsMarkdownImageState extends State<DsMarkdownImage> {
     final pending = _path == null && !_isNetwork && !_isData;
     final label =
         _error ?? (_loading ? '取图中…' : (pending ? '待定位工作目录' : '无法预览'));
-    // 路径未知也能点：多半是会话工作目录还没到，点一下重算再取。
+    // 失败、在途、路径还没定位到 —— 三种状态都能点：点一下强制重取。
+    // 早先只给「失败 / 未定位」开点击，于是卡在「取图中」的那张图连反馈都没有
+    // （2026-12-06 真机）。路径未知时点一下也能重算（会话 cwd 可能刚到）。
     final canRetry =
-        widget.loadBytes != null &&
-        (_error != null || pending) &&
-        (_path != null ||
-            workspaceImagePathOf(widget.url, cwd: widget.cwd) != null);
+        widget.loadBytes != null && (_error != null || _loading || pending);
     final card = _fallback(
       colors,
       label,
       name: _basename(_path ?? widget.url),
-      onTap: canRetry ? _load : null,
+      onTap: canRetry ? _retry : null,
     );
     // 本地图给个外框，视觉上跟正文分段（官方附件卡是浅灰底 + 圆角）。
     return ConstrainedBox(
@@ -399,3 +412,23 @@ String _basename(String path) {
   final parts = path.split('/').where((s) => s.isNotEmpty);
   return parts.isEmpty ? path : parts.last;
 }
+
+/// 日志里的原因：桥的 `RequestException` 带上 code + message，其余直接用异常串。
+String _describe(Object e) =>
+    e is RequestException ? '${e.code} ${e.message}' : '$e';
+
+/// 卡片上的短原因。
+/// 桥的 404 是「不在授权根内」；其余给 code 便于报障时自证；
+/// `Error`（TypeError / OOM 这类）额外给类型名 —— 它们是 2026-12-06
+/// 「一直取图中」的嫌疑人群，卡上先露出来才好指认。
+String _messageFor(Object e) {
+  if (e is TimeoutException) return '取图超时';
+  if (e is RequestException) {
+    return e.code == 'FILE_404' ? '不在授权目录内' : '取图失败（${e.code}）';
+  }
+  if (e is Error) return '取图失败（${e.runtimeType}）';
+  return '取图失败';
+}
+
+/// 栈的前三帧（日志一行里够定位了，整栈交给 IDE）。
+String _firstFrames(StackTrace st) => st.toString().split('\n').take(3).join('\n');
