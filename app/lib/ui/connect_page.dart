@@ -90,6 +90,7 @@ class _ConnectPageState extends State<ConnectPage> {
         lastUsedAt: DateTime.now().millisecondsSinceEpoch,
         endpoints: host?.candidates ?? const [],
         preferredEndpoint: baseUrl,
+        rendezvousPath: host?.rendezvousPath,
       ),
     );
     if (!mounted) return;
@@ -342,6 +343,7 @@ class _ConnectPageState extends State<ConnectPage> {
             ...saved.first.candidates.where((c) => !addresses.contains(c)),
           ],
           preferredEndpoint: addresses.first,
+          rendezvousPath: rendezvous.path,
         );
         await _connectHost(merged);
       } else {

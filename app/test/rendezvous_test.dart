@@ -222,4 +222,24 @@ void main() {
       ),
     );
   });
+
+  test('同一账号多台桥：按文件路径各存各的配置', () async {
+    RendezvousConfig cfg(String path) => RendezvousConfig(
+      repo: 'westanke/dsh-rendezvous',
+      branch: 'master',
+      path: path,
+      roomKey: 'bagz8oHHXyaiTSa1cw2VlQ',
+      login: 'westanke',
+    );
+    await RendezvousStore.saveConfig(cfg('devices/aaaaaaaaaaaa.json'));
+    await RendezvousStore.saveConfig(cfg('devices/bbbbbbbbbbbb.json'));
+    expect(
+      RendezvousStore.configFor('devices/aaaaaaaaaaaa.json')!.path,
+      'devices/aaaaaaaaaaaa.json',
+    );
+    expect(
+      RendezvousStore.configFor('devices/bbbbbbbbbbbb.json')!.path,
+      'devices/bbbbbbbbbbbb.json',
+    );
+  });
 }

@@ -161,7 +161,12 @@ class RendezvousStore {
   static const String _configKey = 'dsh.rendezvous';
   static const String _lastKey = 'dsh.rendezvous.last';
   static const String _tokenKey = 'dsh.rendezvous.token';
+  static const String _mapKey = 'dsh.rendezvous.map';
 
+  /// 按文件路径索引：一个 Gitee 账号下可能有多台桥，每台一份配置。
+  static final Map<String, RendezvousConfig> _configs = {};
+
+  /// 最近导入的那份，兼容旧调用。
   static RendezvousConfig? config;
 
   /// 私有仓库才需要：Gitee 私人令牌（只存本机 prefs，与房间密钥同级）。
@@ -172,14 +177,34 @@ class RendezvousStore {
 
   static Future<void> load() async {
     final sp = await SharedPreferences.getInstance();
+    _configs.clear();
+    final mapRaw = sp.getString(_mapKey);
+    if (mapRaw != null) {
+      try {
+        final j = jsonDecode(mapRaw);
+        if (j is Map) {
+          for (final entry in j.entries) {
+            final cfg = RendezvousConfig.tryParse(jsonEncode(entry.value));
+            if (cfg != null) _configs[cfg.path] = cfg;
+          }
+        }
+      } on FormatException {
+        _configs.clear();
+      }
+    }
     final raw = sp.getString(_configKey);
     if (raw != null) {
       try {
-        config = RendezvousConfig.tryParse(raw);
+        final cfg = RendezvousConfig.tryParse(raw);
+        if (cfg != null) {
+          _configs.putIfAbsent(cfg.path, () => cfg);
+          config = cfg;
+        }
       } on FormatException {
         config = null;
       }
     }
+    if (config == null && _configs.isNotEmpty) config = _configs.values.last;
     giteeToken = sp.getString(_tokenKey) ?? '';
     final last = sp.getString(_lastKey);
     if (last != null) {
@@ -203,12 +228,20 @@ class RendezvousStore {
 
   static Future<void> saveConfig(RendezvousConfig next) async {
     config = next;
+    _configs[next.path] = next;
     lastSeq = 0;
     lastAddresses = const [];
     _lastFetch = null;
     final sp = await SharedPreferences.getInstance();
     await sp.setString(_configKey, jsonEncode(next.toJson()));
+    await sp.setString(_mapKey, jsonEncode({for (final e in _configs.entries) e.key: e.value.toJson()}));
     await sp.remove(_lastKey);
+  }
+
+  /// 取某台桥的会合配置；路径为空时退回最近导入的那份（老单桥记录）。
+  static RendezvousConfig? configFor(String? path) {
+    if (path != null && _configs.containsKey(path)) return _configs[path];
+    return config;
   }
 
   static Future<void> saveToken(String token) async {
@@ -424,9 +457,10 @@ Future<RendezvousSnapshot> decryptEnvelope(
 
 /// 取地址：优先网络（60 秒内复用），失败退回上次缓存；都没有返回空表（**不抛**）。
 Future<List<String>> resolveRendezvousAddresses({
+  String? path,
   Duration cacheTtl = const Duration(seconds: 60),
 }) async {
-  final config = RendezvousStore.config;
+  final config = RendezvousStore.configFor(path);
   if (config == null) return const [];
   final fetchedAt = RendezvousStore._lastFetch;
   if (fetchedAt != null && DateTime.now().difference(fetchedAt) < cacheTtl) {
@@ -450,7 +484,7 @@ String _normalize(String url) => url.trim().replaceAll(RegExp(r'/+$'), '');
 /// 合并规则：会合地址排在前面（它们是桥**此刻**的真相），老候选留在后面兜底；
 /// 老 baseUrl 仍在新表里就保留它，否则换成第一条。
 Future<DshHost> applyRendezvous(DshHost host) async {
-  final addresses = await resolveRendezvousAddresses();
+  final addresses = await resolveRendezvousAddresses(path: host.rendezvousPath);
   if (addresses.isEmpty) return host;
   final merged = <String>[];
   for (final url in [...addresses, ...host.candidates]) {

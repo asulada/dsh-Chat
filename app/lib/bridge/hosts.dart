@@ -25,6 +25,7 @@ class DshHost {
     required this.lastUsedAt,
     this.endpoints = const [],
     this.preferredEndpoint,
+    this.rendezvousPath,
   });
 
   factory DshHost.fromJson(Map<String, dynamic> j) => DshHost(
@@ -38,6 +39,7 @@ class DshHost {
         if (e is String) e,
     ],
     preferredEndpoint: j['preferredEndpoint'] as String?,
+    rendezvousPath: j['rendezvousPath'] as String?,
   );
 
   /// 幂等 id：FNV-1a 摘要 16 hex（同地址重复导入只更新不重复建行）。
@@ -60,6 +62,9 @@ class DshHost {
   /// 上次连接成功的地址（IKX5KQ 第 4 点：下次先试它，失败立刻换）。
   final String? preferredEndpoint;
 
+  /// 这台桥的会合文件路径（`devices/<hex>.json`）；多桥共用一个 Gitee 账号时用它区分。
+  final String? rendezvousPath;
+
   /// 连接时该试的地址表：老记录只有 baseUrl，也要能照常连。
   List<String> get candidates {
     final list = <String>[];
@@ -77,6 +82,7 @@ class DshHost {
     List<String>? endpoints,
     int? lastUsedAt,
     String? token,
+    String? rendezvousPath,
   }) => DshHost(
     id: id,
     displayName: displayName,
@@ -85,6 +91,7 @@ class DshHost {
     lastUsedAt: lastUsedAt ?? this.lastUsedAt,
     endpoints: endpoints ?? this.endpoints,
     preferredEndpoint: preferredEndpoint ?? this.preferredEndpoint,
+    rendezvousPath: rendezvousPath ?? this.rendezvousPath,
   );
 
   Map<String, dynamic> toJson() => {
@@ -95,6 +102,7 @@ class DshHost {
     'lastUsedAt': lastUsedAt,
     'endpoints': endpoints,
     'preferredEndpoint': ?preferredEndpoint,
+    'rendezvousPath': ?rendezvousPath,
   };
 }
 
