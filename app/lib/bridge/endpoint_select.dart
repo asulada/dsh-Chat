@@ -15,8 +15,8 @@ import 'dart:convert';
 import 'dart:io';
 
 /// 地址类型，同时也是择优的档位（值越小越优先）：
-/// `lan` 局域网 → `virtualNet` 虚拟网（100.64/10）→ `tunnel` 隧道 → `other` 公网。
-enum EndpointKind { lan, virtualNet, tunnel, other }
+/// `lan` 局域网 → `virtualNet` 虚拟网（100.64/10）→ `ipv6` IPv6 直连 → `tunnel` 隧道 → `other` 公网。
+enum EndpointKind { lan, virtualNet, ipv6, tunnel, other }
 
 /// 探活超时（单条）：桥的 healthz 是纯内存应答，2.5s 足够；
 /// 再长会让「两条都不通」的等待变得难以忍受。
@@ -80,6 +80,7 @@ EndpointKind classifyEndpoint(String baseUrl) {
     return EndpointKind.tunnel;
   }
   if (isVirtualNetHost(host)) return EndpointKind.virtualNet;
+  if (host.contains(':')) return EndpointKind.ipv6;
   if (isPrivateHost(host)) return EndpointKind.lan;
   return EndpointKind.other;
 }
@@ -151,6 +152,117 @@ bool isPrivateHost(String host) {
   }
   return false;
 }
+
+/// 本机当前具备的网络能力：用接口名与地址做启发式判断，不引平台插件。
+class ClientNetworkCapabilities {
+  const ClientNetworkCapabilities({
+    required this.hasLanInterface,
+    required this.lanSubnets,
+    required this.hasVirtualNet,
+    required this.hasIpv6,
+  });
+
+  /// 有 Wi-Fi/以太网类接口（Android `wlan0`、iOS `en0`、Linux `wlan*`/`eth*`/`en*`）。
+  final bool hasLanInterface;
+
+  /// 本机私有 IPv4 的 /24 前缀（`192.168.1`）。
+  final Set<String> lanSubnets;
+
+  /// 本机有 100.64/10 地址（Tailscale/ZeroTier 等虚拟网）。
+  final bool hasVirtualNet;
+
+  /// 本机有可用 IPv6（非 link-local）。
+  final bool hasIpv6;
+
+  static const empty = ClientNetworkCapabilities(
+    hasLanInterface: false,
+    lanSubnets: {},
+    hasVirtualNet: false,
+    hasIpv6: false,
+  );
+
+  /// 探测前过滤掉本机不可能走通的候选：
+  /// - 局域网：要有同 /24 的本机地址（有网卡但不同网段也走不通）；
+  /// - 虚拟网：本机得先有 100.64/10；
+  /// - IPv6：本机得有非 link-local 的 IPv6；
+  /// - 隧道与公网永远保留（最后的兜底）。
+  List<String> filter(List<String> candidates) {
+    final kept = <String>[];
+    for (final url in candidates) {
+      final kind = classifyEndpoint(url);
+      final host = Uri.tryParse(url)?.host ?? '';
+      switch (kind) {
+        case EndpointKind.lan:
+          if (isLiteralIPv4(host)) {
+            final parts = host.split('.');
+            if (parts.length == 4 && parts.length >= 3 && lanSubnets.contains(parts.take(3).join('.'))) {
+              kept.add(url);
+            }
+          } else if (hasLanInterface) {
+            kept.add(url);
+          }
+        case EndpointKind.virtualNet:
+          if (hasVirtualNet) kept.add(url);
+        case EndpointKind.ipv6:
+          if (hasIpv6) kept.add(url);
+        case EndpointKind.tunnel:
+        case EndpointKind.other:
+          kept.add(url);
+      }
+    }
+    // 全被过滤掉时保留原表：宁可白探一次，也不能让用户连不上。
+    return kept.isEmpty ? candidates : kept;
+  }
+
+  static Future<ClientNetworkCapabilities> detect() async {
+    var hasLan = false;
+    var hasVnet = false;
+    var hasV6 = false;
+    final subnets = <String>{};
+    try {
+      final interfaces = await NetworkInterface.list(
+        includeLoopback: false,
+        type: InternetAddressType.any,
+      );
+      for (final iface in interfaces) {
+        final name = iface.name.toLowerCase();
+        final wifiLike = name.startsWith('wlan') ||
+            name.startsWith('wl') ||
+            name.startsWith('eth') ||
+            name == 'en0' ||
+            name.startsWith('en');
+        for (final addr in iface.addresses) {
+          if (addr.type == InternetAddressType.IPv4) {
+            if (isVirtualNetHost(addr.address)) {
+              hasVnet = true;
+            }
+            if (isPrivateHost(addr.address) && !isVirtualNetHost(addr.address)) {
+              if (wifiLike) {
+                hasLan = true;
+                final p = addr.address.split('.');
+                if (p.length == 4) subnets.add(p.take(3).join('.'));
+              }
+            }
+          } else if (addr.type == InternetAddressType.IPv6) {
+            if (!addr.isLinkLocal) hasV6 = true;
+          }
+        }
+      }
+    } on Object {
+      // 拿不到接口列表就按「全都不具备」处理（只留隧道兜底）。
+    }
+    return ClientNetworkCapabilities(
+      hasLanInterface: hasLan,
+      lanSubnets: subnets,
+      hasVirtualNet: hasVnet,
+      hasIpv6: hasV6,
+    );
+  }
+}
+
+/// 字面量 IPv4（排除域名）。
+bool isLiteralIPv4(String host) =>
+    RegExp(r'^\d{1,3}(\.\d{1,3}){3}$').hasMatch(host);
 
 /// 单条地址的探活结果。
 class EndpointProbe {
@@ -289,6 +401,7 @@ class EndpointSelection {
     final why = switch (picked.kind) {
       EndpointKind.lan => '局域网优先',
       EndpointKind.virtualNet => '虚拟网优先',
+      EndpointKind.ipv6 => 'IPv6 直连优先',
       EndpointKind.tunnel => '隧道（同档按延迟）',
       EndpointKind.other => '公网（同档按延迟）',
     };
@@ -305,8 +418,10 @@ Future<EndpointSelection> selectEndpoint(
   String? preferred,
   Duration timeout = kEndpointProbeTimeout,
   HttpClient? client,
+  ClientNetworkCapabilities? capabilities,
 }) async {
-  final probes = await probeEndpoints(baseUrls, timeout: timeout, client: client);
+  final caps = capabilities ?? await ClientNetworkCapabilities.detect();
+  final probes = await probeEndpoints(caps.filter(baseUrls), timeout: timeout, client: client);
   // probeEndpoints 的关闭是 concurrent 的，但 Future.wait 之后才关；
   // 这里 probeEndpoints 内部已 close，无需再管。
   final chosen = pickEndpoint(probes, preferred: preferred);
