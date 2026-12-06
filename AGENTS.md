@@ -331,6 +331,17 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
   把新图覆盖成旧图）；卡片在「在途 / 失败 / 未定位」三种状态都可点、点按 `_retry()`
   强制重取；日志写 `md image failed: <path> (<code|异常>)` + 栈前三帧。回归
   `app/test/md_image_test.dart` 三条（Error 落卡 / 不回应超时落卡 / 点按重取出图）。
+  **同一个坑的第二层（2026-12-06 追加，抓到真凶）**：卡片改成显示异常类型后，真机文案是
+  `取图失败（_TypeError）` —— 抛的正是 `type 'double' is not a subtype of type 'int?'`。
+  病根在 `app/lib/bridge/gateway_rest.dart` 的 `gatewayResolvePath`：openapi 把
+  `ResolvedPath.modifiedAt` / `size` 声明成 `integer`（`docs/api/openapi.yaml:1959-1960`），
+  而桥发的是 Node 的 `stat.mtimeMs`（**带小数的毫秒**，实测 `1796516878223.6611`，
+  源码 `dsh-remote-bridge/src/host/root-resolver.ts:227` `modifiedAt: info.mtimeMs`），
+  客户端旧代码 `j['modifiedAt'] as int?` 于是每次都抛 —— 所以是**所有**正文工作区图片一起坏，
+  不是某一条路径的事。口径：应答数字字段一律收 `num` 再截断（`ResolvedFile.fromJson` + 私有
+  `_intOrNull` / `_strOrEmpty`），**协议层不许出现裸 `as int?`**；回归
+  `app/test/gateway_resolve_test.dart` 两例。教训：openapi 的 `integer` 不等于线上是整数，
+  Node 发出去的 float 到了 Dart 侧就是 `double`；桥侧要不要按 schema 取整，另行对 bridge 提。
 - `analyze 报一堆未定义名字` —— 合并冲突「两边都留」很容易漏掉某个方法的闭合 `}`，之后整个文件的成员被解析进上一个方法体，下游表现却是**别处**报几十上百条 `Undefined name 'xxx'` + `Missing concrete implementation of 'State.build'`（实测 `app/lib/design/app_settings.dart` 少一个 `}` → `app/lib/ui/chat_list.dart` 一次报 123 条）。看到这种「成片未定义」，先 `flutter analyze <单个文件>` 拿到最上游那条 `Expected to find '}'`，别顺着下游名字去找定义。
 - `iOS CI 编不过 video_player_avfoundation` —— release.yml 的 ios job 报
   `Extra argument 'isolation' in call`（AVFactory.swift:120）+

@@ -187,13 +187,7 @@ Future<ResolvedFile> gatewayResolvePath(
     if (kind != 'file') {
       throw RequestException('NOT_FILE', '目标不是文件');
     }
-    return ResolvedFile(
-      rootId: (j['rootId'] ?? '') as String,
-      path: (j['path'] ?? '') as String,
-      size: j['size'] as int?,
-      modifiedAt: j['modifiedAt'] as int?,
-      contentType: j['contentType'] as String?,
-    );
+    return ResolvedFile.fromJson(j);
   } on TimeoutException {
     throw RequestException('TIMEOUT', '路径解析超时');
   } finally {
@@ -201,7 +195,13 @@ Future<ResolvedFile> gatewayResolvePath(
   }
 }
 
-/// resolveAbsolutePath 的应答（openapi.yaml:1820-1831，只取客户端要用的字段）。
+/// resolveAbsolutePath 的应答（openapi.yaml:1951-1961，只取客户端要用的字段）。
+///
+/// ⚠️ 数字字段一律走 [_intOrNull] 收 `num`：openapi 说 `size` / `modifiedAt` 是
+/// `integer`，可桥实际发的是 Node 的 **`stat.mtimeMs`（带小数的毫秒）**
+/// （`src/host/root-resolver.ts:227` `modifiedAt: info.mtimeMs`，
+/// 实测 `1796516878223.6611`）。直接 `as int?` 会抛 `_TypeError`，而它逃出
+/// `DshMarkdownImage._load()` 的 catch 后卡片永远停在「取图中…」（2026-12-06 真机）。
 class ResolvedFile {
   const ResolvedFile({
     required this.rootId,
@@ -210,6 +210,14 @@ class ResolvedFile {
     this.modifiedAt,
     this.contentType,
   });
+
+  factory ResolvedFile.fromJson(Map<String, dynamic> j) => ResolvedFile(
+    rootId: _strOrEmpty(j['rootId']),
+    path: _strOrEmpty(j['path']),
+    size: _intOrNull(j['size']),
+    modifiedAt: _intOrNull(j['modifiedAt']),
+    contentType: j['contentType'] is String ? j['contentType'] as String : null,
+  );
 
   final String rootId;
 
@@ -224,6 +232,17 @@ class ResolvedFile {
   final int? modifiedAt;
   final String? contentType;
 }
+
+/// 桥的 `integer` 字段可能带小数（`stat.mtimeMs`）或干脆是 `double`：
+/// 收 `num` 再截断，绝不抛 `TypeError`。
+int? _intOrNull(Object? v) {
+  if (v is int) return v;
+  if (v is num) return v.toInt();
+  if (v is String) return int.tryParse(v);
+  return null;
+}
+
+String _strOrEmpty(Object? v) => v is String ? v : '';
 
 /// REST GET /api/v1/roots（listRoots，openapi.yaml:135-149，files.read
 /// scope）：本设备授权根清单。Root{id,label,createdAt}，绝对路径不下发。
