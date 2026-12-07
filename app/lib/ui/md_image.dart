@@ -49,6 +49,19 @@ bool isAbsoluteWorkspacePath(String path) {
   return path.startsWith(r'\\');
 }
 
+/// 去掉盘符前那个多余的斜杠：`/d:/a.png` → `d:/a.png`。
+///
+/// 为什么必须单独一条（2026-12-07 真机诊断日志）：
+/// `md image failed: /d:/Programs/Toonflow-app/docs/…/ff_provider_ref.jpg
+/// (FILE_404 文件不存在或不在授权目录内)` —— 正文里的 Windows 路径常被写成
+/// `/D:/Programs/…`（`file:///D:/…` 摘掉 `file:` 后、或模型自己拼路径时都可能留下这个
+/// 前导斜杠）。桥把 `/d:/…` 当成「当前盘根下的 `d:` 目录」（Node
+/// `path.win32.resolve('/d:/x')` → `<cwd 所在盘>:\d:\x`），于是永远 404，
+/// 而客户端看起来就是「不在授权目录内」，像是权限问题。
+/// 反斜杠归一之后调用（`/D:\x` 也能命中）。
+String stripDriveSlash(String path) =>
+    RegExp(r'^/[A-Za-z]:/').hasMatch(path) ? path.substring(1) : path;
+
 /// 送桥前统一成**正斜杠**。桥的 `wireRelative` 也用 `/`，两端保持一致，
 /// 免得同一个文件在「原路径」与「相对路径」两种写法下被当成两个。
 String toWirePath(String path) => path.replaceAll(r'\', '/');
@@ -83,6 +96,7 @@ String? workspaceImagePathOf(String raw, {String? cwd}) {
   // 拼成 `D:/proj/D:\a\b.png` 这种垃圾路径（2026-12-04 真机：正文里的
   // `D:\Programs\…\plus4_f0.png` 卡片显示「取图失败」）。
   path = path.replaceAll('\\', '/');
+  path = stripDriveSlash(path);
   if (path.contains('://')) return null;
 
   // Markdown 里常把路径写在句子里，行尾标点要剔掉（与 workspacePathOf 同口径，

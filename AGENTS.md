@@ -342,6 +342,17 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
   `_intOrNull` / `_strOrEmpty`），**协议层不许出现裸 `as int?`**；回归
   `app/test/gateway_resolve_test.dart` 两例。教训：openapi 的 `integer` 不等于线上是整数，
   Node 发出去的 float 到了 Dart 侧就是 `double`；桥侧要不要按 schema 取整，另行对 bridge 提。
+  **同一个坑的第三层（2026-12-07 诊断日志）**：卡片改可读之后再报的是
+  `md image failed: /d:/Programs/Toonflow-app/docs/…/ff_provider_ref.jpg (FILE_404 文件不存在或不在授权目录内)`
+  —— 正文里的 Windows 路径被写成了 `/D:/Programs/…`（`file:///D:/…` 摘掉 `file:` 后会得到
+  `\\D:\\…` 再归一成 `/D:/…`；模型自己拼路径时也常带这个前导斜杠）。桥把它当「当前盘根下的
+  `d:` 目录」（Node `path.win32.resolve('/d:/x')` → `<cwd 盘>:\d:\x`），于是永远 404，
+  界面上却读作「不在授权目录内」，又像权限问题。口径：`stripDriveSlash()`
+  （`app/lib/ui/md_image.dart`，在反斜杠归一之后调用，`^/[A-Za-z]:/` → 去掉首个斜杠）由
+  `workspaceImagePathOf()` 与 `workspacePathOf()` 共用 —— 依旧遵守「路径判据只能有一处口径」，
+  别在两个函数里各写一份正则。回归 `app/test/md_image_test.dart` 与
+  `app/test/workspace_link_test.dart` 各「盘符前多一个斜杠」一例（同时断言真 POSIX
+  `/srv/…` 与无冒号的 `/d/…` 不被误伤）。
 - `analyze 报一堆未定义名字` —— 合并冲突「两边都留」很容易漏掉某个方法的闭合 `}`，之后整个文件的成员被解析进上一个方法体，下游表现却是**别处**报几十上百条 `Undefined name 'xxx'` + `Missing concrete implementation of 'State.build'`（实测 `app/lib/design/app_settings.dart` 少一个 `}` → `app/lib/ui/chat_list.dart` 一次报 123 条）。看到这种「成片未定义」，先 `flutter analyze <单个文件>` 拿到最上游那条 `Expected to find '}'`，别顺着下游名字去找定义。
 - `iOS CI 编不过 video_player_avfoundation` —— release.yml 的 ios job 报
   `Extra argument 'isolation' in call`（AVFactory.swift:120）+

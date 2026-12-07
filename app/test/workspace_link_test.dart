@@ -85,6 +85,20 @@ void main() {
       test('没有扩展名的 Windows 绝对路径仍当文件', () {
         expect(workspacePathOf(r'D:\x\docs\a.unknownext'), 'D:/x/docs/a.unknownext');
       });
+
+      test('盘符前多一个斜杠：去掉它（与 md_image 同口径）', () {
+        expect(
+          workspacePathOf('/d:/Programs/Toonflow-app/docs/plan.md'),
+          'd:/Programs/Toonflow-app/docs/plan.md',
+        );
+        expect(
+          workspacePathOf(r'/D:\Programs\docs\a.md', cwd: '/w'),
+          'D:/Programs/docs/a.md',
+        );
+        // 真 POSIX 路径 / 无冒号形态不受影响。
+        expect(workspacePathOf('/srv/docs/a.md'), '/srv/docs/a.md');
+        expect(workspacePathOf('/d/docs/a.md'), '/d/docs/a.md');
+      });
     });
   });
 }

@@ -110,6 +110,26 @@ void main() {
           'D:/ai/proj/shots/a.png',
         );
       });
+
+      test('盘符前多一个斜杠：去掉它（2026-12-07 真机日志 FILE_404）', () {
+        // 正文里写的是 `/D:/Programs/…`：桥把首个 `/` 当「当前盘根」，
+        // 拼出 `C:\d:\Programs\…`，于是永远 404。
+        expect(
+          workspaceImagePathOf(
+            '/d:/Programs/Toonflow-app/docs/测试存档文件/ff_provider_ref.jpg',
+          ),
+          'd:/Programs/Toonflow-app/docs/测试存档文件/ff_provider_ref.jpg',
+        );
+        // 反斜杠版本：归一成正斜杠后同样去掉前导斜杠。
+        expect(
+          workspaceImagePathOf(r'/D:\Programs\shots\a.png'),
+          'D:/Programs/shots/a.png',
+        );
+        // 真的 POSIX 绝对路径不受影响。
+        expect(workspaceImagePathOf('/srv/shots/a.png'), '/srv/shots/a.png');
+        // `/d/a.png`（没冒号）不是盘符，原样留着。
+        expect(workspaceImagePathOf('/d/shots/a.png'), '/d/shots/a.png');
+      });
     });
   });
 

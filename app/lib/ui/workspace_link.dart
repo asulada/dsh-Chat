@@ -65,6 +65,8 @@ String? workspacePathOf(String raw, {String? cwd}) {
   // 反斜杠一律归一成正斜杠：桥只认正斜杠，下面的「以 / 开头 = 绝对路径」也只看
   // 正斜杠，否则 `D:\a\b.md` 会被当相对路径拼到 cwd 后面（与 md_image 同口径）。
   path = path.replaceAll('\\', '/');
+  // `/d:/…` 与 `D:/…` 是同一个文件，但桥只认后者（与 md_image 同口径）。
+  path = stripDriveSlash(path);
 
   // 去掉行尾标点（句号、逗号、右括号、引号），正文里常把路径写在句子里。
   path = path.replaceAll(RegExp(r'[.,;:)\]}' "'" r']+$'), '');
