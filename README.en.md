@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://gitee.com/westanke/dsh-Chat/releases/tag/v1.0.49"><code>Download v1.0.49 · APK / HAP</code></a>
+  <a href="https://gitee.com/westanke/dsh-Chat/releases/tag/v1.0.50"><code>Download v1.0.50 · APK / HAP</code></a>
 </p>
 
 <p align="center">
@@ -89,17 +89,17 @@ Right: settings, with connection state, device permissions, appearance and notif
 | **iOS** | Native bridge covers IANA time zone, private directory, notifications, TTS, sharing, image picker and file opening. CI builds an unsigned IPA. **Not verified on an iPhone**; updates go through the App Store |
 | **HarmonyOS** | **Flutter-OH build verified on HarmonyOS hardware / API 26**: pairing, chat, sessions, sharing, TTS, picker and notifications (including tap-to-return) passed. Release distribution needs an AGC certificate/profile |
 
-Current version: `app/pubspec.yaml` is `1.0.49+50`, tag `v1.0.49`.
+Current version: `app/pubspec.yaml` is `1.0.50+51`, tag `v1.0.50`.
 
 ## Download and install
 
-Latest **v1.0.49** (Gitee primary; GitHub mirrors the same tag):
+Latest **v1.0.50** (Gitee primary; GitHub mirrors the same tag):
 
 | Artifact | Size | SHA-256 |
 |---|---|---|
-| [APK](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.49/dsh-Chat-v1.0.49.apk) | 28,492,278 bytes | `3ef60d56dfc4b5801e7f9c2a65947c121dfb734c1150992e3432774745c838a0` |
-| [HAP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.49/dsh-Chat-v1.0.49-unsigned.hap) | 36,027,973 bytes | `da7bdf4625502fd2ee64b5e884768c69e486678b597349d630e532a0b04ec479` (unsigned, for local verification) |
-| [APP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.49/dsh-Chat-v1.0.49-harmony.app) | 17,140,706 bytes | `47afb5ec5753a709eb7653a016913644d957c240fdedf76df831b13d48b2efdf` |
+| [APK](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.50/dsh-Chat-v1.0.50.apk) | 28,536,370 bytes | `fcff6df1d051dde265bd39e3bd6bbdc404a9589cf5fb851f9e2c4b044a23b7f4` |
+| [HAP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.50/dsh-Chat-v1.0.50-unsigned.hap) | 36,023,476 bytes | `e27e0918c781946718ffa7034baf1a41a61aeb4f7b186fda17dac4bf1e40eda2` (unsigned, for local verification) |
+| [APP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.50/dsh-Chat-v1.0.50-harmony.app) | 17,173,287 bytes | `0852d566a299736b13a975938e7fd182070ebe1c4cd59fce858aca08ab518ba3` |
 
 - Android: install the APK directly. Some Android builds show a risk-interception page; confirm and continue.
 - HarmonyOS: the `.app` is the store package (signed with the release cert, published on

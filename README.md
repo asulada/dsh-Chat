@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://gitee.com/westanke/dsh-Chat/releases/tag/v1.0.49"><code>下载 v1.0.49 · APK / HAP</code></a>
+  <a href="https://gitee.com/westanke/dsh-Chat/releases/tag/v1.0.50"><code>下载 v1.0.50 · APK / HAP</code></a>
 </p>
 
 <p align="center">
@@ -86,19 +86,19 @@
 | **iOS** | 原生桥已补齐 IANA 时区、私有目录、通知、TTS、分享、选图、打开文件；CI 已构建出未签名 IPA。**未在 iPhone 真机验证**；安装/更新走 App Store |
 | **HarmonyOS** | **Flutter-OH 版已真机验证**（API 26）：配对、聊天、会话、分享、TTS、选图、通知与点击回跳均通过。正式 release HAP 需 AGC 正式签名 |
 
-当前版本：`app/pubspec.yaml` 为 `1.0.49+50`，tag `v1.0.49`。
+当前版本：`app/pubspec.yaml` 为 `1.0.50+51`，tag `v1.0.50`。
 
 未验证的功能不会被写成“已完成”。真机截图是唯一验收证据。
 
 ## 下载安装
 
-最新版 **v1.0.49**（Gitee 主站；GitHub 镜像同步同一 tag）：
+最新版 **v1.0.50**（Gitee 主站；GitHub 镜像同步同一 tag）：
 
 | 产物 | 大小 | SHA-256 |
 |---|---|---|
-| [APK](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.49/dsh-Chat-v1.0.49.apk) | 28,492,278 字节 | `3ef60d56dfc4b5801e7f9c2a65947c121dfb734c1150992e3432774745c838a0` |
-| [HAP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.49/dsh-Chat-v1.0.49-unsigned.hap) | 36,027,973 字节 | `da7bdf4625502fd2ee64b5e884768c69e486678b597349d630e532a0b04ec479`（未签名，本机验证用） |
-| [APP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.49/dsh-Chat-v1.0.49-harmony.app) | 17,140,706 字节 | `47afb5ec5753a709eb7653a016913644d957c240fdedf76df831b13d48b2efdf` |
+| [APK](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.50/dsh-Chat-v1.0.50.apk) | 28,536,370 字节 | `fcff6df1d051dde265bd39e3bd6bbdc404a9589cf5fb851f9e2c4b044a23b7f4` |
+| [HAP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.50/dsh-Chat-v1.0.50-unsigned.hap) | 36,023,476 字节 | `e27e0918c781946718ffa7034baf1a41a61aeb4f7b186fda17dac4bf1e40eda2`（未签名，本机验证用） |
+| [APP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.50/dsh-Chat-v1.0.50-harmony.app) | 17,173,287 字节 | `0852d566a299736b13a975938e7fd182070ebe1c4cd59fce858aca08ab518ba3` |
 
 - Android：直接安装 APK；部分机型会弹风险拦截页，勾选确认后继续。
 - HarmonyOS：`.app` 是上架包（发布证书签名，AppGallery 侧发布）；`.hap` 是安装包，
