@@ -402,6 +402,8 @@ class _QuestionCardState extends State<_QuestionCard> {
   Widget _customField(UserQuestion q) {
     return TextField(
       controller: _custom.putIfAbsent(q.id, TextEditingController.new),
+      // 软键盘弹出时留在键盘上方（卡片在聊天列表里，默认 20 容易被盖住）。
+      scrollPadding: const EdgeInsets.only(top: 20, bottom: 120),
       style: DsTypography.small,
       decoration: const InputDecoration(
         isDense: true,
