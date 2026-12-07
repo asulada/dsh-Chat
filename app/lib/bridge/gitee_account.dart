@@ -104,12 +104,14 @@ class GiteeDiscovery {
     required this.addresses,
     required this.deviceName,
     required this.updatedAt,
+    required this.autoPairKey,
   });
 
   final GiteeTokens tokens;
   final List<String> addresses;
   final String deviceName;
   final String updatedAt;
+  final String autoPairKey;
 }
 
 /// 打开浏览器走 Gitee 授权，回环服务接收 code，返回令牌。
@@ -188,7 +190,43 @@ Future<GiteeDiscovery> discoverRendezvous() async {
     addresses: state.addresses,
     deviceName: state.deviceName,
     updatedAt: state.updatedAt,
+    autoPairKey: state.autoPairKey,
   );
+}
+
+/// 用私有仓库下发的 autoPairKey 直接换设备令牌（不需要一次性配对码）。
+Future<String> autoPairWithBridge(
+  String baseUrl,
+  String key,
+  String deviceName,
+) async {
+  final base = baseUrl.trim().replaceFirst(RegExp(r'/+$'), '');
+  final client = HttpClient()
+    ..connectionTimeout = const Duration(seconds: 10);
+  try {
+    final request =
+        await client.postUrl(Uri.parse('$base/api/v1/devices/auto-pair'));
+    request.headers.contentType = ContentType.json;
+    request.write(jsonEncode({'key': key, 'deviceName': deviceName}));
+    final response = await request.close().timeout(const Duration(seconds: 12));
+    final body = await response.transform(utf8.decoder).join();
+    if (response.statusCode == 201) {
+      final json = jsonDecode(body) as Map<String, dynamic>;
+      final token = json['token'] as String? ?? '';
+      if (token.isEmpty) throw GiteeAccountException('桥没有返回设备令牌');
+      return token;
+    }
+    if (response.statusCode == 401) {
+      throw GiteeAccountException('自动配对密钥无效：在桥面板重新登录一次 Gitee');
+    }
+    throw GiteeAccountException('自动配对失败：桥返回 ${response.statusCode}');
+  } on GiteeAccountException {
+    rethrow;
+  } on Exception {
+    throw GiteeAccountException('自动配对失败：连不上 $base');
+  } finally {
+    client.close(force: true);
+  }
 }
 
 Future<HttpServer> _bindCallbackServer() async {
@@ -317,10 +355,11 @@ Future<String> _fetchLogin(String access) async {
 }
 
 class _RendezvousState {
-  _RendezvousState(this.addresses, this.deviceName, this.updatedAt);
+  _RendezvousState(this.addresses, this.deviceName, this.updatedAt, this.autoPairKey);
   final List<String> addresses;
   final String deviceName;
   final String updatedAt;
+  final String autoPairKey;
 }
 
 Future<_RendezvousState> _fetchState(GiteeTokens tokens) async {
@@ -347,10 +386,15 @@ Future<_RendezvousState> _fetchState(GiteeTokens tokens) async {
   if (addresses.isEmpty) {
     throw GiteeAccountException('会合文件里没有可用地址，桥可能还没发布');
   }
+  final autoPairKey = state['autoPairKey'] as String? ?? '';
+  if (autoPairKey.isEmpty) {
+    throw GiteeAccountException('会合文件里没有自动配对密钥：在桥面板重新登录一次 Gitee');
+  }
   return _RendezvousState(
     addresses,
     state['deviceName'] as String? ?? '',
     state['updatedAt'] as String? ?? '',
+    autoPairKey,
   );
 }
 

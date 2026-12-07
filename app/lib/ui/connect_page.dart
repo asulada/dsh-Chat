@@ -340,12 +340,41 @@ class _ConnectPageState extends State<ConnectPage> {
         );
         await _connectHost(merged);
       } else {
-        setState(() {
-          _busy = false;
-          _showImport = false;
-          _probeNote = '已获取地址${found.deviceName.isEmpty ? '' : '（${found.deviceName}）'}，'
-              '请填配对码完成首次配对';
-        });
+        setState(() => _probeNote = '正在自动配对…');
+        String? token;
+        String? base;
+        Object? lastError;
+        for (final address in found.addresses) {
+          try {
+            token = await autoPairWithBridge(
+              address,
+              found.autoPairKey,
+              DshDevice.displayName,
+            );
+            base = address;
+            break;
+          } on Object catch (e) {
+            lastError = e;
+          }
+        }
+        if (!mounted) return;
+        if (token == null || base == null) {
+          setState(() {
+            _busy = false;
+            _error = '地址拿到了，但自动配对失败：${lastError ?? '没有可用地址'}';
+          });
+          return;
+        }
+        final host = DshHost(
+          id: DshHost.stableId(base),
+          displayName: found.deviceName.isEmpty ? 'DSH Bridge' : found.deviceName,
+          baseUrl: base,
+          token: token,
+          lastUsedAt: DateTime.now().millisecondsSinceEpoch,
+          endpoints: found.addresses,
+          preferredEndpoint: base,
+        );
+        await _connectHost(host);
       }
     } on GiteeAccountException catch (e) {
       if (!mounted) return;
