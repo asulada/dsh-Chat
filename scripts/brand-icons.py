@@ -179,6 +179,8 @@ def ios_launch():
 
 def ohos_icon():
     save(icon(1024, TEAL, WHITE, inset=0.18), OHOS)
+    # 鸿蒙启动窗口图标：透明底，落在 startWindowBackground 的墨色上。
+    save(colored(512, TEAL), OHOS.parent / "start_icon.png")
 
 
 def preview():
@@ -211,7 +213,7 @@ def main():
     ios_icons()
     print("ios launch:")
     ios_launch()
-    print("ohos icon:")
+    print("ohos icons:")
     ohos_icon()
 
 

@@ -846,6 +846,9 @@ dsh-Go 的「拍照」（本仓原生通道无相机 Intent）、「生成」「
   （RGB，无 alpha）；鸿蒙 `app/ohos/.../media/icon.png` 1024。
 - iOS 启动屏：`LaunchScreen.storyboard` 底色 `#0B1220`，`LaunchImage*.png` 为
   透明青绿标记（120/240/360，contentMode=center）。
+- 鸿蒙启动窗口：`module.json5` 的 `startWindowBackground=@color/start_window_background`
+  （`entry/.../element/color.json` = `#0B1220`）、`startWindowIcon=$media:start_icon`
+  （透明青绿标记 512，系统启动窗不画方底，直接落在墨色上）。
 
 ## 5. 截图资产（ref/）
 - official-login-page.png 登录页（+86 152 1388 0002 / 验证码输入 / 发送验证码按钮）
