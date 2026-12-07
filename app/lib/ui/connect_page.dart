@@ -37,6 +37,7 @@ class _ConnectPageState extends State<ConnectPage> {
   final _host = TextEditingController(text: 'http://192.168.1.126:3090');
   final _code = TextEditingController();
   final _giteeToken = TextEditingController();
+  final _tokenFocus = FocusNode(); // 令牌已保存时，聚焦即全选，输入直接覆盖
   final _config = TextEditingController(); // 会合码 / DSH1: / 「地址#配对码」
   final _deviceId =
       'dsh-chat-${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}';
@@ -63,6 +64,21 @@ class _ConnectPageState extends State<ConnectPage> {
   @override
   void initState() {
     super.initState();
+    // 令牌默认保存：上次粘贴的令牌回填，obscure 后只显示成 *；点击聚焦全选，
+    // 直接输入就是覆盖旧令牌。main() 里的 RendezvousStore.load() 是异步的，
+    // 这里再读一次，避免首帧时静态字段还是空的。
+    _giteeToken.text = RendezvousStore.giteeToken;
+    RendezvousStore.load().then((_) {
+      if (!mounted || _giteeToken.text.isNotEmpty) return;
+      setState(() => _giteeToken.text = RendezvousStore.giteeToken);
+    });
+    _tokenFocus.addListener(() {
+      if (!_tokenFocus.hasFocus) return;
+      final len = _giteeToken.text.length;
+      if (len > 0) {
+        _giteeToken.selection = TextSelection(baseOffset: 0, extentOffset: len);
+      }
+    });
     DshHosts.load().then((hosts) {
       if (mounted) setState(() => _hosts = hosts);
     });
@@ -74,6 +90,7 @@ class _ConnectPageState extends State<ConnectPage> {
     _code.dispose();
     _config.dispose();
     _giteeToken.dispose();
+    _tokenFocus.dispose();
     super.dispose();
   }
 
@@ -275,18 +292,11 @@ class _ConnectPageState extends State<ConnectPage> {
     });
   }
 
-  /// 导入配置文本：会合码（会合服务二维码内容）→ 拉地址；
-  /// `DSH1:…` 长码直接连（有 token）或填表；`<地址>#<配对码>` 短码自动拆进
-  /// 地址与配对码两格并立即配对（桥 `/tunnel` 的回复形状）。
+  /// 导入配置文本：`DSH1:…` 长码直接连（有 token）或填表；`<地址>#<配对码>`
+  /// 短码自动拆进地址与配对码两格并立即配对（桥 `/tunnel` 的回复形状）。
   Future<void> _importConfig() async {
     if (_busy) return;
-    final raw = _config.text;
-    final rendezvous = RendezvousConfig.tryParse(raw);
-    if (rendezvous != null) {
-      await _importRendezvous(rendezvous);
-      return;
-    }
-    final text = raw;
+    final text = _config.text;
     final link = parsePairingLink(text);
     if (link != null) {
       _host.text = link.baseUrl;
@@ -300,7 +310,7 @@ class _ConnectPageState extends State<ConnectPage> {
     }
     final host = decodeDsh1(text);
     if (host == null) {
-      setState(() => _error = '配置格式无法识别（应为会合码 / DSH1: 开头 / 「地址#配对码」一行）');
+      setState(() => _error = '配置格式无法识别（应为 DSH1: 开头，或「地址#配对码」一行）');
       return;
     }
     setState(() => _error = null);
@@ -366,21 +376,33 @@ class _ConnectPageState extends State<ConnectPage> {
 
   /// 用同一个 Gitee 账号自动拉地址：登录 → 读私有仓库 `state.json`。
   /// 首次仍要配对一次（桥面板的配对码），之后地址变了自动跟上。
-  Future<void> _giteeDiscover() async {
+  Future<void> _giteeDiscover() => _discoverConnect(useToken: false);
+
+  Future<void> _giteeTokenConnect() => _discoverConnect(useToken: true);
+
+  /// 会合服务的两条路二选一：[useToken] 为真用粘贴的 Gitee 令牌直接读
+  /// 私有会合仓库；否则走 Gitee 账号 OAuth 授权。
+  Future<void> _discoverConnect({required bool useToken}) async {
     if (_busy) return;
     setState(() {
       _busy = true;
       _error = null;
-      _probeNote = '正在登录 Gitee…';
+      _probeNote = useToken ? '正在用令牌读会合仓库…' : '正在登录 Gitee…';
     });
     try {
-      final saved = await GiteeAccountStore.load();
-      if (saved == null) {
-        await giteeLogin();
+      late final GiteeDiscovery found;
+      if (useToken) {
+        found = await loginWithGiteeToken(_giteeToken.text);
+        await RendezvousStore.saveToken(_giteeToken.text.trim());
+      } else {
+        final saved = await GiteeAccountStore.load();
+        if (saved == null) {
+          await giteeLogin();
+        }
+        if (!mounted) return;
+        setState(() => _probeNote = '正在拉取会合地址…');
+        found = await discoverRendezvous();
       }
-      if (!mounted) return;
-      setState(() => _probeNote = '正在拉取会合地址…');
-      final found = await discoverRendezvous();
       if (!mounted) return;
       _host.text = found.addresses.first;
       final connected = _hosts
@@ -452,68 +474,12 @@ class _ConnectPageState extends State<ConnectPage> {
       if (!mounted) return;
       setState(() {
         _busy = false;
+        _probeNote = null;
         _error = e.message;
       });
     }
   }
 
-  /// 会合码：先记住仓库坐标，再拉一次地址。已有主机记录（token）就直接连，
-  /// 没有则把拉到的地址填进手动表单，等用户补配对码——首次仍要配对一次。
-  Future<void> _importRendezvous(RendezvousConfig rendezvous) async {
-    setState(() {
-      _busy = true;
-      _error = null;
-      _probeNote = '正在拉取会合地址…';
-    });
-    try {
-      if (rendezvous.isExpired) {
-        throw RendezvousException('配置码已过期，请在桥面板重新生成');
-      }
-      final token = _giteeToken.text.trim();
-      final effectiveToken = token.isEmpty ? RendezvousStore.giteeToken : token;
-      await verifyRendezvousAccount(rendezvous, token: effectiveToken);
-      await RendezvousStore.saveConfig(rendezvous);
-      if (token.isNotEmpty) await RendezvousStore.saveToken(token);
-      final snapshot = await fetchSnapshot(
-        rendezvous,
-        token: token.isEmpty ? RendezvousStore.giteeToken : token,
-      );
-      final addresses = snapshot.addresses;
-      if (!mounted) return;
-      _host.text = addresses.first;
-      setState(() {
-        _open = _ConnectSection.manual;
-        _probeNote = '已记住会合仓库（seq ${snapshot.seq}），地址变了会自动跟上';
-      });
-      final saved = _hosts.where((h) => (h.token ?? '').isNotEmpty).toList();
-      if (saved.isNotEmpty) {
-        final merged = DshHost(
-          id: saved.first.id,
-          displayName: saved.first.displayName,
-          baseUrl: addresses.first,
-          token: saved.first.token,
-          lastUsedAt: saved.first.lastUsedAt,
-          endpoints: [
-            ...addresses,
-            ...saved.first.candidates.where((c) => !addresses.contains(c)),
-          ],
-          preferredEndpoint: addresses.first,
-          rendezvousPath: rendezvous.path,
-        );
-        await _connectHost(merged);
-      } else {
-        setState(() => _busy = false);
-      }
-    } on RendezvousException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _busy = false;
-        _error = '会合码已保存，但拉取地址失败：$e（可继续手动填地址）';
-      });
-    }
-  }
-
-  @override
   @override
   Widget build(BuildContext context) {
     final savedHosts = _hosts.where((h) => (h.token ?? '').isNotEmpty).toList();
@@ -573,34 +539,38 @@ class _ConnectPageState extends State<ConnectPage> {
                     label: const Text('用 Gitee 账号自动获取地址'),
                     style: _buttonStyle(),
                   ),
+                  const SizedBox(height: 6),
+                  _hintLine('浏览器里授权一次，之后地址变了会自动跟上。'),
+                  const SizedBox(height: 16),
+                  _orDivider(),
+                  const SizedBox(height: 14),
+                  _field(
+                    controller: _giteeToken,
+                    hint: 'Gitee 令牌',
+                    obscure: true,
+                    focusNode: _tokenFocus,
+                  ),
+                  const SizedBox(height: 10),
+                  _actionButton('用令牌连接', _giteeTokenConnect),
+                  const SizedBox(height: 6),
+                  _hintLine(
+                    '两种方式二选一：账号授权会自动刷新登录；令牌方式不跳浏览器，'
+                    '直接读私有会合仓库。令牌保存在本机，之后只显示成 *，输入新令牌即覆盖。',
+                  ),
                 ]),
               _sectionHeader(
                 _ConnectSection.configCode,
                 Icons.qr_code_2,
                 '配置码导入',
-                '会合码 / DSH1: / 「地址#配对码」',
+                'DSH1: / 「地址#配对码」',
               ),
               if (_open == _ConnectSection.configCode)
                 _sectionBody([
                   _field(
                     controller: _config,
-                    hint: '粘贴会合码、会合二维码内容、DSH1: 配置文本，或「地址#配对码」一行',
+                    hint: '粘贴 DSH1: 配置文本，或「地址#配对码」一行',
                     maxLines: 3,
                     monospace: true,
-                  ),
-                  const SizedBox(height: 10),
-                  _field(
-                    controller: _giteeToken,
-                    hint: 'Gitee 令牌',
-                    obscure: true,
-                  ),
-                  const SizedBox(height: 6),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: Text(
-                      '会合码仓库默认私有：本机没登录过 Gitee 时必须填令牌（或用上面「用 Gitee 账号自动获取地址」）。',
-                      style: TextStyle(color: c.labelTertiary, fontSize: 12, height: 1.45),
-                    ),
                   ),
                   const SizedBox(height: 10),
                   _actionButton('导入并连接', _importConfig),
@@ -684,6 +654,37 @@ class _ConnectPageState extends State<ConnectPage> {
     );
   }
 
+  /// 一行灰色小字说明（字号/颜色走 token）。
+  Widget _hintLine(String text) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Text(
+        text,
+        style: DsTypography.caption.copyWith(
+          color: c.labelTertiary,
+          height: 1.45,
+        ),
+      ),
+    );
+  }
+
+  /// 两条路之间的「或」分隔线。
+  Widget _orDivider() {
+    return Row(
+      children: [
+        Expanded(child: Divider(color: c.borderL2, height: 1)),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: Text(
+            '或',
+            style: DsTypography.caption.copyWith(color: c.labelTertiary),
+          ),
+        ),
+        Expanded(child: Divider(color: c.borderL2, height: 1)),
+      ],
+    );
+  }
+
   Widget _sectionBody(List<Widget> children) {
     return Padding(
       padding: const EdgeInsets.only(top: 12, bottom: 8, left: 4, right: 4),
@@ -701,6 +702,7 @@ class _ConnectPageState extends State<ConnectPage> {
     bool obscure = false,
     int maxLines = 1,
     bool monospace = false,
+    FocusNode? focusNode,
   }) {
     final border = OutlineInputBorder(
       borderRadius: BorderRadius.circular(12),
@@ -708,8 +710,12 @@ class _ConnectPageState extends State<ConnectPage> {
     );
     return TextField(
       controller: controller,
+      focusNode: focusNode,
       obscureText: obscure,
       maxLines: obscure ? 1 : maxLines,
+      // 软键盘弹出时把聚焦框滚到键盘上方，并留出下方按钮的位置
+      // （默认 scrollPadding 只有 20，按钮会被键盘盖住）。
+      scrollPadding: const EdgeInsets.only(top: 24, bottom: 140),
       style: (monospace ? DsTypography.inlineCode : DsTypography.base).copyWith(
         color: c.labelPrimary,
       ),

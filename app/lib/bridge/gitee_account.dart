@@ -178,6 +178,32 @@ Future<List<String>?> refreshAddressesIfLoggedIn() async {
   }
 }
 
+/// 令牌模式：用户直接粘 Gitee 令牌（不跳 OAuth），读同一个私有会合仓库。
+///
+/// 与「用 Gitee 账号自动获取地址」二选一；粘贴的令牌多为长期令牌，所以不存
+/// refresh_token、把过期时间放远，避免 `_ensureFresh` 误触发续期失败。
+Future<GiteeDiscovery> loginWithGiteeToken(String token) async {
+  final access = token.trim();
+  if (access.isEmpty) throw GiteeAccountException('请填写 Gitee 令牌');
+  final login = await _fetchLogin(access);
+  final tokens = GiteeTokens(
+    accessToken: access,
+    refreshToken: '',
+    expiresAt:
+        DateTime.now().add(const Duration(days: 3650)).millisecondsSinceEpoch,
+    login: login,
+  );
+  final state = await _fetchState(tokens);
+  await GiteeAccountStore.save(tokens);
+  return GiteeDiscovery(
+    tokens: tokens,
+    addresses: state.addresses,
+    deviceName: state.deviceName,
+    updatedAt: state.updatedAt,
+    autoPairKey: state.autoPairKey,
+  );
+}
+
 /// 已登录则直接拉地址；令牌过期先 refresh。
 Future<GiteeDiscovery> discoverRendezvous() async {
   var tokens = await GiteeAccountStore.load();
@@ -408,7 +434,7 @@ Future<Map<String, dynamic>> _giteeGet(String path, String access) async {
     final body = await response.transform(utf8.decoder).join();
     if (response.statusCode != 200) {
       final message = response.statusCode == 401
-          ? 'Gitee 令牌无效，请重新登录'
+          ? 'Gitee 令牌无效或没有私有仓库读权限（令牌需勾选 projects）'
           : response.statusCode == 404
               ? 'Gitee 返回 404'
               : 'Gitee 接口返回 ${response.statusCode}';
