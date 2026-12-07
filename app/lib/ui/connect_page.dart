@@ -591,8 +591,16 @@ class _ConnectPageState extends State<ConnectPage> {
                   const SizedBox(height: 10),
                   _field(
                     controller: _giteeToken,
-                    hint: 'Gitee 令牌（仅会合码读私有仓库时需要，其余留空）',
+                    hint: 'Gitee 令牌',
                     obscure: true,
+                  ),
+                  const SizedBox(height: 6),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: Text(
+                      '会合码仓库默认私有：本机没登录过 Gitee 时必须填令牌（或用上面「用 Gitee 账号自动获取地址」）。',
+                      style: TextStyle(color: c.labelTertiary, fontSize: 12, height: 1.45),
+                    ),
                   ),
                   const SizedBox(height: 10),
                   _actionButton('导入并连接', _importConfig),

@@ -384,9 +384,13 @@ Future<RendezvousSnapshot> fetchSnapshot(
           },
         )
         .timeout(timeout);
-    if (response.statusCode == 401 || response.statusCode == 403) {
+    // 桥建会合仓库时固定用私有仓库（bridge `service.ts` completeLogin），
+    // 无令牌走 raw 地址会 404/403，直接把原因说清楚。
+    if (response.statusCode == 401 ||
+        response.statusCode == 403 ||
+        (auth.isEmpty && response.statusCode == 404)) {
       throw RendezvousException(
-        auth.isEmpty ? '会合点拒绝访问（私有仓库需要填 Gitee 令牌）' : 'Gitee 令牌无效或没有仓库读权限',
+        auth.isEmpty ? '会合码仓库是私有的，需要 Gitee 令牌（或改用「用 Gitee 账号自动获取地址」）' : 'Gitee 令牌无效或没有仓库读权限',
       );
     }
     if (response.statusCode != 200) {
