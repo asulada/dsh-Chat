@@ -37,8 +37,7 @@ class _ConnectPageState extends State<ConnectPage> {
   final _host = TextEditingController(text: 'http://192.168.1.126:3090');
   final _code = TextEditingController();
   final _giteeToken = TextEditingController();
-  final _config = TextEditingController(); // DSH1: / 「地址#配对码」
-  final _rendezvousCode = TextEditingController(); // 会合码 / 会合二维码内容
+  final _config = TextEditingController(); // 会合码 / DSH1: / 「地址#配对码」
   final _deviceId =
       'dsh-chat-${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}';
   bool _busy = false;
@@ -74,7 +73,6 @@ class _ConnectPageState extends State<ConnectPage> {
     _host.dispose();
     _code.dispose();
     _config.dispose();
-    _rendezvousCode.dispose();
     _giteeToken.dispose();
     super.dispose();
   }
@@ -277,26 +275,9 @@ class _ConnectPageState extends State<ConnectPage> {
     });
   }
 
-  /// 会合服务：粘贴会合码 / 会合二维码内容 → 记住仓库坐标并拉地址。
-  /// 首次仍要配对一次；已有 token 的主机会自动跟上新地址。
-  Future<void> _importRendezvousCode() async {
-    if (_busy) return;
-    final raw = _rendezvousCode.text.trim();
-    if (raw.isEmpty) {
-      setState(() => _error = '请先粘贴会合码或会合二维码内容');
-      return;
-    }
-    final rendezvous = RendezvousConfig.tryParse(raw);
-    if (rendezvous == null) {
-      setState(() => _error = '会合码格式无法识别，请重新复制（桥面板生成的会合码）');
-      return;
-    }
-    await _importRendezvous(rendezvous);
-  }
-
-  /// 导入配置文本：`DSH1:…` 长码直接连（有 token）或填表；`<地址>#<配对码>` 短码
-  /// 自动拆进地址与配对码两格并立即配对（桥 `/tunnel` 的回复形状）。
-  /// 误把会合码粘到这里也认：转给会合服务。
+  /// 导入配置文本：会合码（会合服务二维码内容）→ 拉地址；
+  /// `DSH1:…` 长码直接连（有 token）或填表；`<地址>#<配对码>` 短码自动拆进
+  /// 地址与配对码两格并立即配对（桥 `/tunnel` 的回复形状）。
   Future<void> _importConfig() async {
     if (_busy) return;
     final raw = _config.text;
@@ -319,7 +300,7 @@ class _ConnectPageState extends State<ConnectPage> {
     }
     final host = decodeDsh1(text);
     if (host == null) {
-      setState(() => _error = '配置格式无法识别（应为 DSH1: 开头，或「地址#配对码」一行）');
+      setState(() => _error = '配置格式无法识别（应为会合码 / DSH1: 开头 / 「地址#配对码」一行）');
       return;
     }
     setState(() => _error = null);
@@ -582,7 +563,7 @@ class _ConnectPageState extends State<ConnectPage> {
                 _ConnectSection.rendezvous,
                 Icons.cloud_sync_outlined,
                 '会合服务',
-                'Gitee 账号自动拉地址 / 粘贴会合码',
+                '用同一个 Gitee 账号自动拉地址并配对',
               ),
               if (_open == _ConnectSection.rendezvous)
                 _sectionBody([
@@ -592,35 +573,26 @@ class _ConnectPageState extends State<ConnectPage> {
                     label: const Text('用 Gitee 账号自动获取地址'),
                     style: _buttonStyle(),
                   ),
-                  const SizedBox(height: 10),
-                  _field(
-                    controller: _rendezvousCode,
-                    hint: '粘贴会合码或会合二维码内容',
-                    maxLines: 2,
-                    monospace: true,
-                  ),
-                  const SizedBox(height: 10),
-                  _field(
-                    controller: _giteeToken,
-                    hint: 'Gitee 令牌（公开仓库留空；私有仓库必填）',
-                    obscure: true,
-                  ),
-                  const SizedBox(height: 10),
-                  _actionButton('拉取并连接', _importRendezvousCode),
                 ]),
               _sectionHeader(
                 _ConnectSection.configCode,
                 Icons.qr_code_2,
                 '配置码导入',
-                'DSH1: 配置文本 / 「地址#配对码」',
+                '会合码 / DSH1: / 「地址#配对码」',
               ),
               if (_open == _ConnectSection.configCode)
                 _sectionBody([
                   _field(
                     controller: _config,
-                    hint: '粘贴 DSH1: 配置文本，或「地址#配对码」一行',
+                    hint: '粘贴会合码、会合二维码内容、DSH1: 配置文本，或「地址#配对码」一行',
                     maxLines: 3,
                     monospace: true,
+                  ),
+                  const SizedBox(height: 10),
+                  _field(
+                    controller: _giteeToken,
+                    hint: 'Gitee 令牌（仅会合码读私有仓库时需要，其余留空）',
+                    obscure: true,
                   ),
                   const SizedBox(height: 10),
                   _actionButton('导入并连接', _importConfig),
