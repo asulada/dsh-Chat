@@ -19,6 +19,7 @@ import 'package:material_ui/material_ui.dart';
 import '../bridge/dlog.dart';
 import '../bridge/gateway_events.dart';
 import '../design/tokens.dart';
+import 'image_load_limiter.dart';
 import 'image_viewer.dart';
 
 /// 当作图片打开的扩展名。**必须**是图片：正文里 `.dart`、`.md` 这类路径
@@ -156,11 +157,27 @@ class DsMarkdownImage extends StatefulWidget {
 
   @override
   State<DsMarkdownImage> createState() => _DsMarkdownImageState();
+
+  /// 测试用：清掉静态字节缓存与限流冷却（它们跨用例会串）。
+  static void debugResetCaches() => _DsMarkdownImageState._resetCaches();
 }
 
 class _DsMarkdownImageState extends State<DsMarkdownImage> {
-  /// 进程内缓存（工作区文件在一次会话里基本不变；按绝对路径存）。
-  static final Map<String, Uint8List> _cache = {};
+  /// 进程内字节缓存（工作区文件在一次会话里基本不变；按绝对路径存）。
+  ///
+  /// 2026-12-07 换成带上限的 LRU：原先只增不减，长会话几十张原图会把内存吃满。
+  static final LruByteCache _cache = LruByteCache();
+
+  /// 并发闸 + 限流冷却（一次进屏几十张图会撞上桥的 120 次/分钟配额，
+  /// 见 `ui/image_load_limiter.dart` 头注释）。
+  static final ImageLoadLimiter _limiter = ImageLoadLimiter();
+  static final FailureCooldown _cooldown = FailureCooldown();
+
+  /// 测试用：清掉静态缓存与冷却（它们跨用例会串）。
+  static void _resetCaches() {
+    _cache.clear();
+    _cooldown.clearAll();
+  }
 
   String? _path;
   Uint8List? _bytes;
@@ -185,7 +202,7 @@ class _DsMarkdownImageState extends State<DsMarkdownImage> {
     if (_isData) {
       _bytes = _decodeDataUrl(widget.url);
     } else if (!_isNetwork && _path != null) {
-      final cached = _cache[_path!];
+      final cached = _cache.get(_path!);
       if (cached != null) {
         _bytes = cached;
       } else {
@@ -230,7 +247,7 @@ class _DsMarkdownImageState extends State<DsMarkdownImage> {
       // 让在途的旧请求作废（代号一变，它的结果回来也不会再上屏）。
       _gen++;
       _path = workspaceImagePathOf(widget.url, cwd: _cwd);
-      final cached = _path == null ? null : _cache[_path!];
+      final cached = _path == null ? null : _cache.get(_path!);
       if (cached != null) {
         _bytes = cached;
       } else if (!_isNetwork && !_isData && _path != null) {
@@ -257,15 +274,26 @@ class _DsMarkdownImageState extends State<DsMarkdownImage> {
     final loader = widget.loadBytes;
     if (path == null || loader == null) return;
     if (_loading && !force) return;
+    // 冷却：这张图刚被桥限流过（429），10s 内别再打 —— 划走再划回来就是一整屏
+    // 重发，只会把自己续在 429 里。点卡片仍然强制重取。
+    if (!force && _cooldown.blocked(path)) {
+      setState(() {
+        _loading = false;
+        _error = '请求太频繁，稍后再试';
+      });
+      return;
+    }
     final gen = ++_gen;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final bytes = await loader(path).timeout(_loadTimeout);
+      // 并发闸：排队取名额（先进先出），别让几十张图同时压桥。
+      final bytes =
+          await _limiter.run(() => loader(path)).timeout(_loadTimeout);
       if (!mounted || gen != _gen) return;
-      _cache[path] = bytes;
+      _cache.put(path, bytes);
       setState(() {
         _bytes = bytes;
         _loading = false;
@@ -276,6 +304,8 @@ class _DsMarkdownImageState extends State<DsMarkdownImage> {
       // 抛 `OutOfMemoryError` 也一样 —— 漏掉它们时 `_loading` 永远停在 true，
       // 卡片就是「一直取图中…」，日志里还一片空白（2026-12-06 真机报障）。
       if (gen != _gen) return;
+      // 429 才记冷却：路径错/404 记了没意义，反而会挡住用户修好文件后的重试。
+      if (e is RequestException && e.rateLimited) _cooldown.record(path);
       // 卡片上只给一句「取图失败」查不出原因（2026-12-04 真机卡在这儿）：
       // 路径、桥的 code、异常类型与最上面三帧全写进诊断日志。
       DshLog.w('md image failed: $path (${_describe(e)})\n${_firstFrames(st)}');
@@ -438,6 +468,7 @@ String _describe(Object e) =>
 String _messageFor(Object e) {
   if (e is TimeoutException) return '取图超时';
   if (e is RequestException) {
+    if (e.rateLimited) return '请求太频繁，稍后再试';
     return e.code == 'FILE_404' ? '不在授权目录内' : '取图失败（${e.code}）';
   }
   if (e is Error) return '取图失败（${e.runtimeType}）';

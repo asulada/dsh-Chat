@@ -16,6 +16,7 @@ import 'package:http/http.dart' as http;
 import 'content.dart';
 import 'device.dart';
 import 'gateway.dart';
+import 'gateway_retry.dart';
 
 /// REST POST /api/v1/chat/workspaces（登记工作区；chat.write scope）。
 /// [path] 是授权根内相对路径；目录必须已存在（createWorkspace lstat 校验），
@@ -171,17 +172,22 @@ Future<ResolvedFile> gatewayResolvePath(
   );
   final client = http.Client();
   try {
-    final resp = await client
-        .get(uri, headers: {'Authorization': 'Bearer $token'})
-        .timeout(const Duration(seconds: 30));
-    if (resp.statusCode != 200) {
-      throw RequestException(
-        resp.statusCode == 404 ? 'FILE_404' : 'HTTP_${resp.statusCode}',
-        resp.statusCode == 404
-            ? '文件不存在或不在授权目录内'
-            : '路径解析失败（HTTP ${resp.statusCode}）',
-      );
-    }
+    // 429 退避重试：正文图片一进屏就是几十次 resolve，撞配额是常态
+    // （归因见 `gateway_retry.dart` 头注释）。
+    final resp = await withRateLimitRetry(() async {
+      final r = await client
+          .get(uri, headers: {'Authorization': 'Bearer $token'})
+          .timeout(const Duration(seconds: 30));
+      if (r.statusCode == 200) return r;
+      if (r.statusCode == 404) {
+        throw RequestException(
+          'FILE_404',
+          '文件不存在或不在授权目录内',
+          statusCode: 404,
+        );
+      }
+      throw httpFailure(r, message: '路径解析失败（HTTP ${r.statusCode}）');
+    });
     final j = jsonDecode(resp.body) as Map<String, dynamic>;
     final kind = j['kind'];
     if (kind != 'file') {

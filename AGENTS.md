@@ -353,6 +353,19 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
   别在两个函数里各写一份正则。回归 `app/test/md_image_test.dart` 与
   `app/test/workspace_link_test.dart` 各「盘符前多一个斜杠」一例（同时断言真 POSIX
   `/srv/…` 与无冒号的 `/d/…` 不被误伤）。
+- `路径解析失败（HTTP 429）` —— 正文工作区图片一进屏几十张、每张 `roots/resolve` + `roots/{id}/content`
+  两趟请求，而桥按**每个对端地址 120 次/60 秒**限流、每条鉴权请求都扣配额
+  （bridge `src/host/auth.ts:265,316`、`src/host/rate-limit.ts:23`）——**429 是常态不是故障**。
+  旧口径把 429 原样抛给卡片、每张图还各自立刻重试一遍，界面读作「路径解析失败（HTTP_429）」，
+  看着又像路径问题（2026-12-07 真机）。口径：`withRateLimitRetry()`
+  （`app/lib/bridge/gateway_retry.dart`）**只对 429 退避**（优先服务端 `Retry-After` /
+  `details.retryAfterMs`，否则 1s→2s→4s、单次封顶 8s、最多 3 次），`gatewayResolvePath` 与
+  `gatewayHttpBytes` 都包它，404 仍是 `FILE_404` 不改语义；渲染侧三道护栏
+  `app/lib/ui/image_load_limiter.dart`：`ImageLoadLimiter`（4 并发 FIFO，靠上的先出图）、
+  `FailureCooldown`（429 的路径 10s 内不再打桥，点卡片 `force` 绕过并在卡上写「请求太频繁，稍后再试」）、
+  `LruByteCache`（48 MiB，替掉原先无上限的 Map）。回归 `app/test/gateway_retry_test.dart`、
+  `app/test/image_load_limiter_test.dart`、`app/test/md_image_test.dart`「429 之后进冷却」。
+  教训：**限流要客户端错峰，不是让每张图各自重试**。
 - `analyze 报一堆未定义名字` —— 合并冲突「两边都留」很容易漏掉某个方法的闭合 `}`，之后整个文件的成员被解析进上一个方法体，下游表现却是**别处**报几十上百条 `Undefined name 'xxx'` + `Missing concrete implementation of 'State.build'`（实测 `app/lib/design/app_settings.dart` 少一个 `}` → `app/lib/ui/chat_list.dart` 一次报 123 条）。看到这种「成片未定义」，先 `flutter analyze <单个文件>` 拿到最上游那条 `Expected to find '}'`，别顺着下游名字去找定义。
 - `iOS CI 编不过 video_player_avfoundation` —— release.yml 的 ios job 报
   `Extra argument 'isolation' in call`（AVFactory.swift:120）+

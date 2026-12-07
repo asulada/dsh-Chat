@@ -8,9 +8,13 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'gateway.dart';
+import 'gateway_retry.dart';
 
 /// GET {gateway.baseUrl}{path}，Bearer token 鉴权，30s 超时，返回原始字节。
 /// attachmentId 里的冒号已由调用方 percent-encode（sha256:`<hex>`）。
+///
+/// 429 走限流退避（[withRateLimitRetry]）：正文图片一次进屏几十张，很容易撞上
+/// 桥的每对端 120 次/分钟配额，直接抛 429 就成了「取图失败（HTTP_429）」。
 Future<List<int>> gatewayHttpBytes(GatewayClient gateway, String path) async {
   final token = gateway.token;
   if (token == null || token.isEmpty) {
@@ -20,14 +24,13 @@ Future<List<int>> gatewayHttpBytes(GatewayClient gateway, String path) async {
   final uri = Uri.parse('$base$path');
   final client = http.Client();
   try {
-    final resp = await client
-        .get(uri, headers: {'Authorization': 'Bearer $token'})
-        .timeout(const Duration(seconds: 30));
-    if (resp.statusCode == 200) return resp.bodyBytes;
-    throw RequestException(
-      'HTTP_${resp.statusCode}',
-      '附件下载失败（HTTP ${resp.statusCode}）',
-    );
+    return await withRateLimitRetry(() async {
+      final resp = await client
+          .get(uri, headers: {'Authorization': 'Bearer $token'})
+          .timeout(const Duration(seconds: 30));
+      if (resp.statusCode == 200) return resp.bodyBytes;
+      throw httpFailure(resp, message: '附件下载失败（HTTP ${resp.statusCode}）');
+    });
   } on TimeoutException {
     throw RequestException('TIMEOUT', '附件下载超时');
   } finally {

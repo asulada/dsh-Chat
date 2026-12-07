@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:dshchat/bridge/gateway_events.dart';
 import 'package:dshchat/design/tokens.dart';
 import 'package:dshchat/ui/md_image.dart';
 
@@ -290,6 +291,45 @@ void main() {
       await tester.pump();
       // 字节解出来就交给 Image.memory（内容是否为合法 PNG 由 Flutter 决定）。
       expect(find.byType(Image), findsOneWidget);
+    });
+
+    // 2026-12-07 真机「路径解析失败（HTTP 429）」：一次进屏几十张图，桥的
+    // 每对端 120 次/分钟配额一撞就是 429，卡片还各自立刻重来一遍。
+    testWidgets('429 之后进冷却：划走再划回来不再打桥，点一下仍强制重取', (tester) async {
+      DsMarkdownImage.debugResetCaches();
+      addTearDown(DsMarkdownImage.debugResetCaches);
+      var calls = 0;
+      Widget build() => wrap(
+        DsMarkdownImage(
+          url: 'shots/rl.png',
+          colors: const DsColors(false),
+          cwd: '/w/root',
+          loadBytes: (_) async {
+            calls++;
+            throw RequestException(
+              'HTTP_429',
+              '路径解析失败（HTTP 429）',
+              statusCode: 429,
+            );
+          },
+        ),
+      );
+      await tester.pumpWidget(build());
+      await tester.pumpAndSettle();
+      expect(calls, 1);
+      expect(find.text('请求太频繁，稍后再试'), findsOneWidget);
+
+      // 重新挂载（模拟划出屏幕再划回来）：冷却期内一次请求都不发。
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(build());
+      await tester.pumpAndSettle();
+      expect(calls, 1);
+      expect(find.text('请求太频繁，稍后再试'), findsOneWidget);
+
+      // 点一下是「我要现在就要」，绕过冷却。
+      await tester.tap(find.text('rl.png'));
+      await tester.pumpAndSettle();
+      expect(calls, 2);
     });
   });
 }
