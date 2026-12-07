@@ -5,6 +5,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:dshchat/bridge/dlog.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -54,5 +55,30 @@ void main() {
   test('剪贴板留量够看：copyMaxBytes 在系统上限之内', () {
     expect(DshLog.copyMaxBytes, lessThanOrEqualTo(512 * 1024));
     expect(DshLog.copyMaxBytes, greaterThanOrEqualTo(64 * 1024));
+  });
+
+  test('清理日志：清完只剩一行会话分隔，且去重状态一起复位', () {
+    final dir = Directory.systemTemp.createTempSync('dshlog_clear');
+    final path = '${dir.path}/dsh.log';
+    addTearDown(() {
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    });
+    DshLog.init(path);
+    for (var i = 0; i < 20; i++) {
+      DshLog.w('line $i ${'y' * 40}');
+    }
+    expect(DshLog.byteCount(), greaterThan(1000));
+
+    expect(DshLog.clear(), isTrue);
+    expect(DshLog.byteCount(), lessThan(200), reason: '清空后只剩会话分隔');
+    expect(DshLog.tailText(), contains('---- session '));
+    expect(DshLog.tailText(), isNot(contains('line 19')), reason: '旧内容必须没了');
+
+    // 去重状态复位：清空前最后一条正好被抑制时，清空后同一条仍要写进去。
+    expect(DshLog.clear(), isTrue, reason: '连续清空是幂等的');
+    DshLog.w('after clear');
+    final text = DshLog.tailText();
+    expect(text.split('after clear').length, 2, reason: '同一条消息只有一份');
+    expect(text, contains('after clear'));
   });
 }

@@ -65,4 +65,80 @@ void main() {
 
     dir.deleteSync(recursive: true);
   });
+
+  testWidgets('清理诊断日志：先确认再清空，提示里给出前后大小', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    appSettings.setDiagLog(true);
+
+    final dir = Directory.systemTemp.createTempSync('dshlog_clear');
+    DshLog.init('${dir.path}/dsh.log');
+    for (var i = 0; i < 30; i++) {
+      DshLog.w('line $i ${'z' * 40}');
+    }
+    expect(DshLog.byteCount(), greaterThan(1000));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SettingsPage(
+          colors: DsColors(false),
+          gateway: null,
+          onDisconnect: () async {},
+        ),
+      ),
+    );
+    final row = find.text('清理诊断日志');
+    await tester.ensureVisible(row);
+    await tester.tap(row);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // 一按就清会把「正要发给开发者看的现场」抹掉，所以必须先问。
+    expect(find.text('清理诊断日志？'), findsOneWidget);
+    expect(DshLog.byteCount(), greaterThan(1000), reason: '确认之前不许动文件');
+
+    await tester.tap(find.text('清空'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(DshLog.byteCount(), lessThan(200), reason: '清空后只剩会话分隔');
+    expect(find.textContaining('诊断日志已清空'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    dir.deleteSync(recursive: true);
+  });
+
+  testWidgets('清理诊断日志：点取消什么都不做', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    appSettings.setDiagLog(true);
+
+    final dir = Directory.systemTemp.createTempSync('dshlog_cancel');
+    DshLog.init('${dir.path}/dsh.log');
+    DshLog.w('keep me please');
+    final before = DshLog.byteCount();
+    expect(before, greaterThan(0));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SettingsPage(
+          colors: DsColors(false),
+          gateway: null,
+          onDisconnect: () async {},
+        ),
+      ),
+    );
+    final row = find.text('清理诊断日志');
+    await tester.ensureVisible(row);
+    await tester.tap(row);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('取消'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(DshLog.byteCount(), before);
+    expect(DshLog.tailText(), contains('keep me please'));
+    expect(tester.takeException(), isNull);
+
+    dir.deleteSync(recursive: true);
+  });
 }

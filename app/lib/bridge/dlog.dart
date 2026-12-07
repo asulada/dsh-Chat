@@ -117,6 +117,28 @@ class DshLog {
     }
   }
 
+  /// 清空日志（设置页「清理诊断日志」，2026-12-07 用户要求）。
+  ///
+  /// 与 [init] 一样只写一行会话分隔：清完 `byteCount()` 是三五十字节而不是 0，
+  /// 用户从「已清空」看得出分界，`run-as cat` 也不会读到一个空文件而以为写坏了。
+  /// **同时重置去重状态**：否则清空前那条刚被抑制的消息，清空后还会接着被吞。
+  /// 失败静默返回 false（宪法：日志绝不影响业务）。
+  static bool clear() {
+    _lastMsg = null;
+    _lastAt = null;
+    _suppressed = 0;
+    try {
+      final file = _file;
+      if (file == null) return false;
+      file.writeAsStringSync(
+        '---- session ${DateTime.now().toIso8601String()} ----\n',
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// 剪贴板能装下的量：Android 的 `ClipData` 走 binder，整段文本超过 ~1 MB
   /// 会被系统截断或直接失败（真机 2026-12-04 反馈「读取诊断日志不全」就是这个）。
   /// 留 200 KB 给「够看的最近一段」，全文改走系统分享（[DshPlatform.shareFile]）。

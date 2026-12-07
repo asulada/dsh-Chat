@@ -339,7 +339,53 @@ class _DiagnosticsSection extends StatelessWidget {
           subtitle: '整份 ${DshLog.sizeLabel()}，走系统分享（剪贴板装不下整份）',
           onTap: () => _shareLog(context),
         ),
+        _ActionRow(
+          colors: c,
+          icon: Icons.delete_sweep_outlined,
+          title: '清理诊断日志',
+          subtitle: '清空 dsh.log（当前 ${DshLog.sizeLabel()}），清空后不可恢复',
+          onTap: () => _clearLog(context),
+        ),
       ],
+    );
+  }
+
+  /// 清空日志：先问一句再动手 —— 清掉的是正要发给开发者看的现场，
+  /// 误触的代价（复现一遍）比多一次确认高（2026-12-07 用户要求加这个功能）。
+  Future<void> _clearLog(BuildContext context) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final before = DshLog.sizeLabel();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('清理诊断日志？'),
+        content: Text(
+          '当前 $before，清空后无法恢复。建议先用「分享日志文件」留一份。',
+          style: DsTypography.small,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('清空'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final done = DshLog.clear();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          done
+              ? '诊断日志已清空（$before → ${DshLog.sizeLabel()}）'
+              : '清空失败：日志文件不可写',
+          style: DsTypography.small,
+        ),
+      ),
     );
   }
 
