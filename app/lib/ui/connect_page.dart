@@ -4,6 +4,8 @@
 /// 配对/导入成功后凭证写入 DshCredentials 并 upsert 进 DshHosts。
 library;
 
+import 'dart:io' show HttpClient;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../bridge/credentials.dart';
@@ -303,25 +305,46 @@ class _ConnectPageState extends State<ConnectPage> {
     }
   }
 
-  /// 隧道 > https > 局域网 > 其它；同组保持原顺序（桥发布的顺序本身有优先级）。
-  static List<String> _rankAddresses(List<String> addresses) {
-    int rank(String address) {
-      final lower = address.toLowerCase();
-      if (lower.contains('.trycloudflare.com')) return 0;
-      if (lower.startsWith('https://')) return 1;
-      if (RegExp(r'https?://\d+\.\d+\.\d+\.\d+').hasMatch(lower)) return 2;
-      return 3;
+  /// 先探活再排序：谁快用谁。IPv6 可直连时给一点偏好（同城/同网通常快于绕隧道的
+  /// 公网往返）：只要 IPv6 的 RTT 不比最快的慢超过 60ms，就排到前面。
+  /// 全部不可达时保持原顺序返回，让后续逐条尝试并报每条的原因。
+  Future<List<String>> _orderAddresses(List<String> addresses) async {
+    final probed = await Future.wait(addresses.map((address) async {
+      final watch = Stopwatch()..start();
+      var ok = false;
+      final client = HttpClient()
+        ..connectionTimeout = const Duration(milliseconds: 1200);
+      try {
+        final base = address.replaceFirst(RegExp(r'/+$'), '');
+        final request = await client
+            .getUrl(Uri.parse('$base/healthz'))
+            .timeout(const Duration(milliseconds: 1500));
+        final response =
+            await request.close().timeout(const Duration(milliseconds: 1500));
+        ok = response.statusCode == 200;
+        await response.drain<void>();
+      } on Object {
+        ok = false;
+      } finally {
+        client.close(force: true);
+      }
+      return (address: address, ok: ok, ms: watch.elapsedMilliseconds);
+    }));
+    final usable = [for (final p in probed) if (p.ok) p]
+      ..sort((a, b) => a.ms.compareTo(b.ms));
+    final dead = [for (final p in probed) if (!p.ok) p.address];
+    final isV6 = RegExp(r'://\[', caseSensitive: false);
+    if (usable.length > 1) {
+      final best = usable.first;
+      final v6 = usable.where((p) => isV6.hasMatch(p.address)).toList();
+      if (v6.isNotEmpty && v6.first.ms <= best.ms + 60) {
+        final fastV6 = v6.firstWhere((p) => p.ms <= best.ms + 60);
+        usable
+          ..remove(fastV6)
+          ..insert(0, fastV6);
+      }
     }
-
-    final indexed = <MapEntry<int, String>>[];
-    for (var i = 0; i < addresses.length; i++) {
-      indexed.add(MapEntry(i, addresses[i]));
-    }
-    indexed.sort((a, b) {
-      final byRank = rank(a.value).compareTo(rank(b.value));
-      return byRank != 0 ? byRank : a.key.compareTo(b.key);
-    });
-    return [for (final entry in indexed) entry.value];
+    return [...usable.map((p) => p.address), ...dead];
   }
 
   /// 用同一个 Gitee 账号自动拉地址：登录 → 读私有仓库 `state.json`。
@@ -367,7 +390,7 @@ class _ConnectPageState extends State<ConnectPage> {
         final failures = <String>[];
         // 隧道地址优先：局域网/IPv6 可能只是「桥能算出来、手机未必到得了」，
         // 逐条试，第一条成功的就停，失败的记下来给用户看。
-        for (final address in _rankAddresses(found.addresses)) {
+        for (final address in await _orderAddresses(found.addresses)) {
           try {
             token = await autoPairWithBridge(
               address,
