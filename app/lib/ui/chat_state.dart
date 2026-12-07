@@ -776,6 +776,11 @@ class ChatState extends ChangeNotifier
         ? (hasFiles ? kAttachmentOnlyPlaceholder : kImageOnlyPlaceholder)
         : trimmed;
     messages = [...messages, ChatMessage(role: 'user', text: userText)];
+    // 抽屉顺序只认 updatedAt，而桥的会话清单有 3 秒缓存、发消息又不触发失效
+    // （bridge `src/host/chat/session-cache.ts:34`）——发出去就本地把这一行顶到
+    // 最上面，不等下一趟 `sessions` 帧。服务端真值由 `_scheduleSessionsRefresh`
+    // 过了缓存窗口再对齐（2026-12-07 真机：选历史会话发一条，列表要过一会才变）。
+    _touchSessionRow(sessionId);
     // 收起时机 = 下次有新消息时：发送即收起（verbose 档永不自动收起）。
     collapseOnNewInput();
     // 繁忙发送模式（对照 companion ComposerSendPolicy）：运行中再发消息时，
@@ -898,6 +903,9 @@ class ChatState extends ChangeNotifier
       _pendingSessionId = null;
       _gateway.subscribe(sessionId);
       DshLog.w('ui subscribed sid=$sessionId');
+      // 新会话这时才拿到 id（发送前那次 touch 是空操作）；然后排一次真值对齐。
+      _touchSessionRow(sessionId);
+      _scheduleSessionsRefresh();
     } on RequestException catch (e) {
       // 用户已切走：失败不能把错误条/流式态写到新会话上。
       if (sessionId != viewSessionId) {
@@ -1275,6 +1283,41 @@ class ChatState extends ChangeNotifier
 
   Timer? _toolRefreshTimer;
 
+  Timer? _sessionsRefreshTimer;
+
+  /// 把某一行会话的时间戳顶到「现在」——抽屉顺序只认它（`_compareRows`）。
+  ///
+  /// 只改本机这份清单，不发请求：发消息那一刻要的是「立刻挪到最上面」，
+  /// 不是「立刻问服务端」（问了也是缓存里的旧快照，见 [DshSession.withUpdatedAt]）。
+  void _touchSessionRow(String? sid) {
+    if (sid == null || sid.isEmpty) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (sessions.any((s) => s.id == sid)) {
+      sessions = [
+        for (final s in sessions) s.id == sid ? s.withUpdatedAt(now) : s,
+      ];
+    }
+    if (archivedSessions.any((s) => s.id == sid)) {
+      archivedSessions = [
+        for (final s in archivedSessions) s.id == sid ? s.withUpdatedAt(now) : s,
+      ];
+    }
+  }
+
+  /// 发完消息后对齐一次服务端真值。
+  ///
+  /// 为什么要等：桥的 `sessions` 命中 3 秒缓存（bridge
+  /// `src/host/chat/session-cache.ts:34` 的 `SESSIONS_TTL_MS`），且发消息不在
+  /// `invalidateSessions` 的那批动作里；早拉只会把乐观值改回旧值，顺序又跳回去。
+  /// 连发时取消重排，只在最后一次之后拉一趟。
+  void _scheduleSessionsRefresh() {
+    _sessionsRefreshTimer?.cancel();
+    _sessionsRefreshTimer = Timer(const Duration(milliseconds: 3500), () {
+      _sessionsRefreshTimer = null;
+      loadSessions();
+    });
+  }
+
   void _scheduleToolRefresh() {
     if (_toolRefreshTimer?.isActive ?? false) return;
     _toolRefreshTimer = Timer(const Duration(milliseconds: 800), () {
@@ -1314,6 +1357,7 @@ class ChatState extends ChangeNotifier
   @override
   void dispose() {
     _toolRefreshTimer?.cancel();
+    _sessionsRefreshTimer?.cancel();
     _streamWatchdog?.cancel();
     _sub?.cancel();
     _stateSub?.cancel();

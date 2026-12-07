@@ -66,6 +66,27 @@ class DshSession {
     agentPreset: j['agentPreset'] as String?,
   );
 
+  /// 复制一份、只换时间戳。
+  ///
+  /// 抽屉的顺序只认 `updatedAt`（`ui/session_groups.dart` 的 `_compareRows`），
+  /// 而桥的会话清单是 3 秒缓存、发消息又不触发失效
+  /// （bridge `src/host/chat/session-cache.ts:34` 的 `SESSIONS_TTL_MS`），
+  /// 于是「选历史会话发一条」之后这条要等几秒才挪到最上面（2026-12-07 真机）。
+  /// 发消息时先用本机时间乐观顶上去，等服务端真值回来再对齐。
+  DshSession withUpdatedAt(int at) => DshSession(
+    id: id,
+    rootId: rootId,
+    updatedAt: at,
+    running: running,
+    blank: blank,
+    title: title,
+    workspaceId: workspaceId,
+    workspaceTitle: workspaceTitle,
+    cwd: cwd,
+    cwdAbsolute: cwdAbsolute,
+    agentPreset: agentPreset,
+  );
+
   String get displayTitle {
     final t = title;
     if (t != null && t.isNotEmpty) return t;

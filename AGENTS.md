@@ -366,6 +366,17 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
   `LruByteCache`（48 MiB，替掉原先无上限的 Map）。回归 `app/test/gateway_retry_test.dart`、
   `app/test/image_load_limiter_test.dart`、`app/test/md_image_test.dart`「429 之后进冷却」。
   教训：**限流要客户端错峰，不是让每张图各自重试**。
+- `发完消息会话不挪到最上面` —— 抽屉顺序只认 `DshSession.updatedAt`
+  （`app/lib/ui/session_groups.dart` 的 `_compareRows`），而桥的会话清单是 **3 秒缓存**
+  （`dsh-remote-bridge/src/host/chat/session-cache.ts:34` 的 `SESSIONS_TTL_MS`），
+  发消息又**不在** `invalidateSessions` 的那批动作里（只有建会话/改名/归档/置顶等失效），
+  客户端原先也只在「打开抽屉、建会话、重连」时重拉（`chat_page.dart` 的 `_openDrawer`、
+  `chat_state.dart` 的 `_onGatewayState`）——于是「选一条历史会话发条消息」之后，
+  这一行要等一会儿才跳到最上面（2026-12-07 真机反馈）。口径：`ChatState.send()` 发出即
+  `_touchSessionRow()` 把本机这一行的 `updatedAt` 顶到 now（`DshSession.withUpdatedAt`，
+  只改本地、不发请求），再 `_scheduleSessionsRefresh()` **等过 3.5s 缓存窗口**拉一趟真值对齐。
+  **别**在发送当下就 `loadSessions()`：桥那份还是缓存里的旧快照，拉回来会把乐观值改回旧值、
+  行又跳回去。回归 `app/test/session_order_test.dart` 两例。
 - `analyze 报一堆未定义名字` —— 合并冲突「两边都留」很容易漏掉某个方法的闭合 `}`，之后整个文件的成员被解析进上一个方法体，下游表现却是**别处**报几十上百条 `Undefined name 'xxx'` + `Missing concrete implementation of 'State.build'`（实测 `app/lib/design/app_settings.dart` 少一个 `}` → `app/lib/ui/chat_list.dart` 一次报 123 条）。看到这种「成片未定义」，先 `flutter analyze <单个文件>` 拿到最上游那条 `Expected to find '}'`，别顺着下游名字去找定义。
 - `iOS CI 编不过 video_player_avfoundation` —— release.yml 的 ios job 报
   `Extra argument 'isolation' in call`（AVFactory.swift:120）+
