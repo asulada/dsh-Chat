@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../bridge/credentials.dart';
 import '../bridge/device.dart';
+import '../bridge/gitee_account.dart';
 import '../bridge/gateway.dart';
 import '../bridge/host_connect.dart';
 import '../bridge/hosts.dart';
@@ -302,6 +303,59 @@ class _ConnectPageState extends State<ConnectPage> {
     }
   }
 
+  /// 用同一个 Gitee 账号自动拉地址：登录 → 读私有仓库 `state.json`。
+  /// 首次仍要配对一次（桥面板的配对码），之后地址变了自动跟上。
+  Future<void> _giteeDiscover() async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+      _probeNote = '正在登录 Gitee…';
+    });
+    try {
+      final saved = await GiteeAccountStore.load();
+      if (saved == null) {
+        await giteeLogin();
+      }
+      if (!mounted) return;
+      setState(() => _probeNote = '正在拉取会合地址…');
+      final found = await discoverRendezvous();
+      if (!mounted) return;
+      _host.text = found.addresses.first;
+      final connected = _hosts.where((h) => (h.token ?? '').isNotEmpty).toList();
+      if (connected.isNotEmpty) {
+        final merged = DshHost(
+          id: connected.first.id,
+          displayName: connected.first.displayName,
+          baseUrl: found.addresses.first,
+          token: connected.first.token,
+          lastUsedAt: connected.first.lastUsedAt,
+          endpoints: [
+            ...found.addresses,
+            ...connected.first.candidates
+                .where((c) => !found.addresses.contains(c)),
+          ],
+          preferredEndpoint: found.addresses.first,
+          rendezvousPath: connected.first.rendezvousPath,
+        );
+        await _connectHost(merged);
+      } else {
+        setState(() {
+          _busy = false;
+          _showImport = false;
+          _probeNote = '已获取地址${found.deviceName.isEmpty ? '' : '（${found.deviceName}）'}，'
+              '请填配对码完成首次配对';
+        });
+      }
+    } on GiteeAccountException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = e.message;
+      });
+    }
+  }
+
   /// 会合码：先记住仓库坐标，再拉一次地址。已有主机记录（token）就直接连，
   /// 没有则把拉到的地址填进手动表单，等用户补配对码——首次仍要配对一次。
   Future<void> _importRendezvous(RendezvousConfig rendezvous) async {
@@ -432,6 +486,20 @@ class _ConnectPageState extends State<ConnectPage> {
                 ),
               ),
               if (_showImport) ...[
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: _busy ? null : _giteeDiscover,
+                    icon: const Icon(Icons.account_circle_outlined, size: 20),
+                    label: const Text('用 Gitee 账号自动获取地址'),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: c.brand,
+                      foregroundColor: c.onBrand,
+                      minimumSize: const Size.fromHeight(46),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
                 TextField(
                   controller: _config,
                   maxLines: 3,

@@ -157,6 +157,17 @@ class MainActivity : FlutterActivity() {
                             result.success(hasTarget)
                         }
                     }
+                    "openUrl" -> {
+                        val url = call.arguments as? String
+                        if (url.isNullOrBlank()) {
+                            result.success(false)
+                        } else {
+                            val view = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                            val hasTarget = view.resolveActivity(packageManager) != null
+                            if (hasTarget) startActivity(view)
+                            result.success(hasTarget)
+                        }
+                    }
                     "pickImage" -> {
                         // 系统图片选择器（image/*）；异步回 onActivityResult。
                         // 同时只允许一个在途请求。

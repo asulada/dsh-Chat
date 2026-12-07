@@ -91,6 +91,17 @@ enum DshPlatformChannels {
         }
         share(text: text, result: result)
 
+      case "openUrl":
+        guard let raw = call.arguments as? String,
+              let url = URL(string: raw),
+              !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+          result(false)
+          return
+        }
+        UIApplication.shared.open(url, options: [:]) { opened in
+          result(opened)
+        }
+
       case "pickImage":
         pickImage(result: result)
 

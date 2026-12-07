@@ -155,6 +155,18 @@ class DshPlatform {
     }
   }
 
+  /// 用系统浏览器打开链接（Gitee OAuth 授权页）。返回是否成功调起。
+  static Future<bool> openUrl(String url) async {
+    if (url.trim().isEmpty) return false;
+    try {
+      return await _channel.invokeMethod<bool>('openUrl', url) ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
   /// 交给系统 DownloadManager 下载 APK（真机反馈 2026-11-04 第 9 项）。
   /// 返回任务 id（>0 有效，-1 = 失败）；用 [downloadStatus] 轮询进度，
   /// 完成后用 [installApk] 拉起安装（第二轮反馈 C）。

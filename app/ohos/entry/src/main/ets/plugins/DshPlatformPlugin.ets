@@ -90,6 +90,9 @@ export default class DshPlatformPlugin implements FlutterPlugin, AbilityAware {
       case 'share':
         this.handleShare(call.args as string, result);
         break;
+      case 'openUrl':
+        this.handleOpenUrl(call.args as string, result);
+        break;
       case 'pickImage':
         this.handlePickImage(result);
         break;
@@ -130,6 +133,26 @@ export default class DshPlatformPlugin implements FlutterPlugin, AbilityAware {
       Dlog.warn('appVersion failed: ' + JSON.stringify(e));
       result.success(null);
     }
+  }
+
+  private handleOpenUrl(url: string, result: MethodResult): void {
+    const ctx: common.UIAbilityContext | null = this.uiContext;
+    if (ctx === null || url === null || url.length === 0) {
+      result.success(false);
+      return;
+    }
+    const want: Want = {
+      action: 'ohos.want.action.viewData',
+      uri: url
+    };
+    ctx.startAbility(want)
+      .then(() => {
+        result.success(true);
+      })
+      .catch((e: Object) => {
+        Dlog.warn('openUrl failed: ' + JSON.stringify(e));
+        result.success(false);
+      });
   }
 
   private handleShare(text: string, result: MethodResult): void {
