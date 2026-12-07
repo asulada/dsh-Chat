@@ -255,9 +255,10 @@ class DsSpacing {
   /// 分组标题左距：x64px ≈ 21dp。
   static const drawerGroupPadH = 21.0;
 
-  /// 空态品牌标记尺寸（官方 116x88px / 3.0）。
-  static const brandMarkWidth = 40.0;
-  static const brandMarkHeight = 31.5;
+  /// 空态品牌标记尺寸：自有「对话气泡+闪电」方形标 34dp
+  /// （官方鲸形外接框 116x88px 仅作占位高度参考）。
+  static const brandMarkWidth = 34.0;
+  static const brandMarkHeight = 34.0;
 
   /// 空态标记与问候语的垂直间隔（官方 66px / 3.0）。
   static const brandMarkGap = 22.0;

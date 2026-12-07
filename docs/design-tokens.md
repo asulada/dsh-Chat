@@ -119,7 +119,7 @@ App 实测墨迹高（density 3.0）：H1 71px、H2 61px、H3 57px、正文 45px
 - 底部输入条（终版实测）：白浮层圆角容器（左右外边距 12dp、圆角 26dp、顶部 10dp、底部 0）+ 纯白底 + 柔和投影；占位文字 16sp（墨高 44px vs 官方 43px）、相对 chip 行再内缩 5dp（首墨 x83 vs 官方 82）；chip 高 29dp、chip 行左缘 x100px vs 官方 101px；选中 chip 淡蓝底 #edf3fe + 前景 #426efe；右侧加号/语音圆按钮 24dp、间距 17dp；容器下方「回答由 AI 生成，仅供参考」caption + c400。
 - 底部提示「回答由 AI 生成，仅供参考」11-12sp tertiary 居中。
 - HITL 挂起卡面板（提问/审批，无官方基准，App 自定）：整面板最大高度 = 屏高 × **0.5**（`hitlPanelMaxFraction`），超高部分面板内上下滚动（2026-11-15 用户反馈：题目/选项过多时提交按钮被推出屏幕不可见）。
-- 空态（`ref/official-chat-home.png` vs `ref/app-empty-final.png`）：品牌标记墨 116x88px（我们 115x87）、居中 cx538.5（我们 530.5，差 2.7dp）、纯色 #426efe；标记底到问候语顶 **22dp**（`brandMarkGap`；鸿蒙已落 `DsSpacing.brandMarkWidth=40 / brandMarkHeight=30 / brandMarkGap=22`，用自绘 SVG 鲸形）；问候语 **18sp** 墨宽 524px（我们 522px）。
+- 空态（官方 `ref/official-chat-home.png` 基准）：官方用其鲸形标记（116x88px，#426efe），本工程 2026-12-07 起换成自有「对话气泡+闪电」标记 34×34dp、青绿 `#12B8A6`（用户要求不得再用鲸形，故此项偏离官方）；标记底到问候语顶仍为 **22dp**（`brandMarkGap`）。问候语 **18sp** 墨宽 524px（我们 522px）。
 - 消息底部操作条：复制/喜欢/不喜欢/朗读/分享/重新生成 图标 40dp 间隔 20dp，颜色 tertiary。
 
 ## 4.1 深色模式 App 实测（ref/official-dark-1.png，PIL 取色）
@@ -820,6 +820,32 @@ dsh-Go 的「拍照」（本仓原生通道无相机 Intent）、「生成」「
 - **用户协议第四条**写明「每条 AI 回复正文的末尾、最后一个字的后面显示 AI 角标」，
   改样式/改位置必须同步改 `ui/legal_docs.dart`（隐私政策第四节同源）。
 
+
+
+## 4.24 品牌标记 · 启动闪屏 · 应用图标（2026-12-07）
+
+品牌标记由「官方空态鲸形复刻」改为**自绘「对话气泡 + 闪电」**（用户 2026-12-07 反馈：
+不能再用鲸形，换个方向/颜色自己画）。几何唯一来源是 `scripts/brand-icons.py`
+的 `mark_mask()`（归一化坐标），Flutter 侧 `lib/ui/brand_mark.dart` 用同一套坐标重绘；
+改比例时两边一起改，再跑 `python3 scripts/brand-icons.py` 出全部位图。
+
+- 标记：圆角对话气泡（`0.07..0.93 / 0.05..0.75`，圆角 `0.24`）+ 左下尾巴（到 `0.94`），
+  中间镂空闪电负形。颜色 `markLight=#12B8A6` / `markDark=#2DD4BF`（`DsPalette.markLight /
+  markDark`，`DsColors.brandMark`）。空态尺寸 34×34dp（`DsSpacing.brandMarkWidth/Height`）。
+  抽屉品牌区 0.4×工具栏高（22dp），同一绘制。
+- 启动闪屏：底色 `#0B1220`（品牌墨色，浅/深色一致，`res/values/colors.xml`
+  `splash_background`），居中 160×122dp 标记（青绿，`res/drawable-*/splash_logo.png`），
+  由 `res/drawable/launch_background.xml` 的 layer-list 画；`LaunchTheme` 设
+  `windowTranslucentStatus`，状态栏呈深色叠加。
+  **Android 12+ 的 `windowSplashScreenBackground/AnimatedIcon` 在华为/HarmonyOS 上
+  只认底色不画图标**，所以必须不用这些属性、走 activity 的 `windowBackground`。
+- 应用图标：青绿底 + 白色标记。Android 遗留图标 `mipmap-*/ic_launcher.png`
+  （48..192，圆角 22%），自适应图标 `mipmap-anydpi-v26/ic_launcher{,_round}.xml`
+  + `mipmap-*/ic_launcher_foreground.png`（108dp 画布，标记占 62%），
+  底色 `@color/ic_launcher_background=#12B8A6`；iOS `AppIcon.appiconset` 全尺寸
+  （RGB，无 alpha）；鸿蒙 `app/ohos/.../media/icon.png` 1024。
+- iOS 启动屏：`LaunchScreen.storyboard` 底色 `#0B1220`，`LaunchImage*.png` 为
+  透明青绿标记（120/240/360，contentMode=center）。
 
 ## 5. 截图资产（ref/）
 - official-login-page.png 登录页（+86 152 1388 0002 / 验证码输入 / 发送验证码按钮）
