@@ -303,6 +303,27 @@ class _ConnectPageState extends State<ConnectPage> {
     }
   }
 
+  /// 隧道 > https > 局域网 > 其它；同组保持原顺序（桥发布的顺序本身有优先级）。
+  static List<String> _rankAddresses(List<String> addresses) {
+    int rank(String address) {
+      final lower = address.toLowerCase();
+      if (lower.contains('.trycloudflare.com')) return 0;
+      if (lower.startsWith('https://')) return 1;
+      if (RegExp(r'https?://\d+\.\d+\.\d+\.\d+').hasMatch(lower)) return 2;
+      return 3;
+    }
+
+    final indexed = <MapEntry<int, String>>[];
+    for (var i = 0; i < addresses.length; i++) {
+      indexed.add(MapEntry(i, addresses[i]));
+    }
+    indexed.sort((a, b) {
+      final byRank = rank(a.value).compareTo(rank(b.value));
+      return byRank != 0 ? byRank : a.key.compareTo(b.key);
+    });
+    return [for (final entry in indexed) entry.value];
+  }
+
   /// 用同一个 Gitee 账号自动拉地址：登录 → 读私有仓库 `state.json`。
   /// 首次仍要配对一次（桥面板的配对码），之后地址变了自动跟上。
   Future<void> _giteeDiscover() async {
@@ -343,8 +364,10 @@ class _ConnectPageState extends State<ConnectPage> {
         setState(() => _probeNote = '正在自动配对…');
         String? token;
         String? base;
-        Object? lastError;
-        for (final address in found.addresses) {
+        final failures = <String>[];
+        // 隧道地址优先：局域网/IPv6 可能只是「桥能算出来、手机未必到得了」，
+        // 逐条试，第一条成功的就停，失败的记下来给用户看。
+        for (final address in _rankAddresses(found.addresses)) {
           try {
             token = await autoPairWithBridge(
               address,
@@ -353,15 +376,19 @@ class _ConnectPageState extends State<ConnectPage> {
             );
             base = address;
             break;
-          } on Object catch (e) {
-            lastError = e;
+          } on GiteeAccountException catch (e) {
+            failures.add('$address：${e.message}');
+          } on Object {
+            failures.add('$address：连不上');
           }
         }
         if (!mounted) return;
         if (token == null || base == null) {
           setState(() {
             _busy = false;
-            _error = '地址拿到了，但自动配对失败：${lastError ?? '没有可用地址'}';
+            _error = failures.isEmpty
+                ? '地址拿到了，但会合文件里没有可用地址'
+                : '地址拿到了，但自动配对失败（已试 ${failures.length} 条）：\n${failures.join('\n')}';
           });
           return;
         }
