@@ -6,6 +6,7 @@ library;
 
 import 'endpoint_select.dart';
 import 'gateway.dart';
+import 'gitee_account.dart';
 import 'hosts.dart';
 import 'rendezvous.dart';
 
@@ -27,6 +28,24 @@ class HostConnectResult {
 
   /// 一句诊断：给连接页/日志看「试了哪几条、哪条成了」。
   String get note => selection?.note ?? '单地址直连 ${gateway.baseUrl}';
+}
+
+/// 登录过 Gitee 就顺带拿一次账号里的会合地址（同账号自动发现）。
+/// 失败静默忽略：Gitee 慢/断网不该拖住正常连接。
+Future<DshHost> _withGiteeAccount(DshHost host) async {
+  final addresses = await refreshAddressesIfLoggedIn();
+  if (addresses == null || addresses.isEmpty) return host;
+  final merged = <String>[];
+  for (final url in [...addresses, ...host.candidates]) {
+    final v = url.trim();
+    if (v.isEmpty || merged.contains(v)) continue;
+    merged.add(v);
+  }
+  final base = host.baseUrl.trim();
+  return host.copyWith(
+    baseUrl: merged.contains(base) ? base : merged.first,
+    endpoints: merged,
+  );
 }
 
 /// 连接失败：把探活诊断一起带出来（否则用户只知道「连不上」）。
@@ -86,7 +105,7 @@ Future<HostConnectResult> connectHost(
     throw HostConnectException('这条记录没有配对 token，请重新配对');
   }
   // 会合服务：连接前把桥此刻上报的地址并进候选表；拉不到就用缓存/老地址，绝不阻塞连接。
-  final refreshed = await applyRendezvous(host);
+  final refreshed = await _withGiteeAccount(await applyRendezvous(host));
   final candidates = refreshed.candidates;
   EndpointSelection? selection;
   var target = refreshed.baseUrl;

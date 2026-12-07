@@ -162,6 +162,20 @@ Future<GiteeTokens> giteeLogin() async {
   return _exchangeCode(code);
 }
 
+/// 连接前的静默刷新：登录过 Gitee 就拉一次最新地址，失败返回 null 不打扰连接。
+Future<List<String>?> refreshAddressesIfLoggedIn() async {
+  final tokens = await GiteeAccountStore.load();
+  if (tokens == null) return null;
+  try {
+    final found = await discoverRendezvous();
+    return found.addresses;
+  } on GiteeAccountException {
+    return null;
+  } on Exception {
+    return null;
+  }
+}
+
 /// 已登录则直接拉地址；令牌过期先 refresh。
 Future<GiteeDiscovery> discoverRendezvous() async {
   var tokens = await GiteeAccountStore.load();
