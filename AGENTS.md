@@ -346,6 +346,14 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
   registeredIdNumber}` 实名 + `openTestInfo.{startTime,endTime,testTaskInfo.publicTestInstallLimit}`）
   → `test version-submit`。少给实名或配额会被 `204144692` 挡下（错误文案见
   `docs/project/RELEASE.md` §5 的对照表）。
+- `AGC 资质与素材的四个坑`（2026-12-08 实跑，详见 `docs/project/RELEASE.md` §5.1）：
+  ① 资质文件**不收 PDF**（`204144788`），《安全评估报告》要逐页渲染成 JPG 再传；
+  ② `qual-update` 只在任务 `state=0` 可用，`state=1` 先 `qual-cancel` 退回再改；
+  ③ `app-info-update` 只传部分字段会把 `kindMainTag`/`kindSubTags` 清成 `-1`/`[]`，
+  必须带 `parentType=13` + `harmonyChildType=10000000` + 原分类标签（`15000007`/`[15000005]`），
+  否则提交报 `204144692 ... no main tag`；
+  ④ 商店截图要 **1080×1920**（真机 1080×2400 用 `app/build/agc2026/compose.py` 合成），
+  图标用包内 `app/ohos/entry/.../media/icon.png`，传完回读 sha256 校验。
 - `上游 Flutter 编不过 ohos fork` —— `TargetPlatform.ohos` 只在 Flutter-OH SDK 里有；
   用上游 SDK 编 material_ui 的 ohos fork 会挂在 `case TargetPlatform.ohos:` → **三端必须统一用 `tools/flutter-oh`**。
 - `material_ui 穷尽 switch` —— pub.dev 的 material_ui 1.11.1 / cupertino_ui 1.1.7 有 62/90 处穷尽

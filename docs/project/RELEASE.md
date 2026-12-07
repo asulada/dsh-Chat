@@ -348,6 +348,48 @@ AGC 上架注意：
   （`app/lib/bridge/platform.dart` 的 `supportsInAppUpdate` 只在 Android 为真，
   鸿蒙/iOS 会提示「请到应用市场搜索升级」）。
 
+### 5.1 商店素材与 AI 资质（2026-12-08 实跑，v1.0.50 重新提交）
+
+**商店截图/图标**（`publish file-info-update`，`appIconList` / `screenShotList`）：
+
+- AGC 要求 16:9 的 **1080×1920** 图；真机是 1080×2400，所以用
+  `app/build/agc2026/compose.py`（Pillow 5.x，无 `rounded_rectangle`，手画圆角）
+  把真机截图缩到宽 856、贴到白底 1080×1920 中间并描圆角边框，版式与旧截图一致：
+  `raw-empty.png` / `raw-drawer.png` / `raw-settings.png` → `store-*.png`。
+- 图标必须是**包内图标**：`app/ohos/entry/src/main/resources/base/media/icon.png`（1024×1024，
+  青色对话气泡+闪电）；`AppScope/app_icon.png` 还是模板图，别拿它上架。
+- 传完必须回读校验：`publish app-info` 里 `languages[].deviceMaterials[].appIcon/screenShots`
+  是带签名的临时 URL（5 分钟），下载后与本地文件比 sha256，一致才算真的换上了。
+
+**AI 相关资质**（`qual-dependent` 查得到 100013/100012/100219，AI 应用三个都必选）：
+
+- **资质文件类型**：JPG/PNG 可以，**PDF 会被拒**（`204144788 qualification file type illegal`）。
+  《安全评估报告》要把 PDF 每页 `pdftoppm -jpeg -r 130` 渲染成图片再逐张上传；
+  一次任务里 `qualificationFileInfos` 放多张（≤10）即可。
+- **100013** 用**手签扫描件**（有签字、手印、日期），不是平台导出的空白签字栏版本；
+  平台导出件用于 **100012** 的「审核通过」截图（截到「名称/业务类型/审核状态/审核单位」几行）。
+- **100219** 选「（1）应用未提供文件导出/下载」分支，交**应用内显式标识截图**即可：
+  回复末尾「AI」角标、输入条「回答由 AI 生成，仅供参考」、首启书面告知。
+- `qual-update` **只在任务 `state=0` 时可用**；提交后 `state=1` 会报
+  `204144855 [amis] modify qualification review task`。要改证据先 `qual-cancel --task-id`
+  退回 `state=0`，再 `qual-update`（会生成新的 taskId 并重新进入审核）。
+
+**app-info 整体 PUT 的两个坑**：
+
+- `publish app-info-update` 只传部分字段时，`kindMainTag` / `kindSubTags` 会被**清成 `-1`/`[]`**，
+  随后 `publish submit` 报 `204144692 ... no main tag`，或 `204144696 ... harmony kind
+  main tag need to belong to second harmony kind`。
+  必须把 `parentType: 13`、`harmonyChildType: 10000000`、`kindMainTag`、`kindSubTags` 一起带上
+  （本项目为 `15000007` / `[15000005]`），其余字段（隐私政策、AI 声明等）省略不会被清。
+- CLI 的 `publish submit --remark "…"` 在本机实测直接回 HTTP 400（不带 body 也一样是 CLI 报 400），
+  但直接 `POST /api/publish/v3/app-submit?appId=<id>` 带 `{}` 能拿到 `ret.code=0`。
+  给审核员看的说明写进 `app-info` 的**备注栏**（`appRemark`）更可靠。
+
+**审核用测试账号**：`testUserName` / `testUserPassword` 是同一串
+`DSH1:<base64url>` 的**两段**（`[1/2]DSH1:…` + `[2/2]…`），中间不能丢字符。
+隧道地址会变（quick tunnel 每次重启换域名），提交前必须实测：
+`POST <隧道地址>/api/v1/pairings/exchange` 换出新令牌，再 `GET /api/v1/chat/sessions` 验通。
+
 ## 6. 排障速查
 
 | 现象 | 原因与解法 |
@@ -359,6 +401,10 @@ AGC 上架注意：
 | `00308018 ENOENT ... /harmony/signing/material` | 缺 material 目录；`harmony/signing/material` 要链到 `$DEVECO_HOME/hvigor/hvigor-ohos-plugin/res/material` |
 | `204144743 app state can not be modified!` | 应用已在架，正式通道不能换包；走测试分发（公开测试）通道，见 §5 |
 | `204144692 ... publicTestInstallLimit is necessary for public test` | `version-update` 少字段；见 §5 的「公开测试提交成功的必要条件」表 |
+| `204144692 ... [AppGalleryConnectAppMetaInfoService]no main tag` | `app-info-update` 把 `kindMainTag`/`kindSubTags` 冲掉了；带 `parentType/harmonyChildType/kindMainTag/kindSubTags` 重发，见 §5.1 |
+| `204144696 ... harmony kind main tag need to belong to second harmony kind` | 同上，`kindMainTag` 必须配 `harmonyChildType: 10000000` + `parentType: 13` |
+| `204144788 qualification file type illegal` | 资质文件不接受 PDF；渲染成 JPG/PNG 再传，见 §5.1 |
+| `204144855 ... modify qualification review task` | 任务 `state=1`（审核中）不能改；`qual-cancel` 退回 `state=0` 再 `qual-update` |
 | `204144692 ... registeredIdType and registeredIdNumber can not be null` | 公开测试要实名信息；`appInfo` 里一起给实名与配额 |
 | skill CLI 报 `Missing AGC credentials` | 在工作区根 `/media/wangke/OFFICE/workspace` 下运行（`.env` 与 SA 凭据在那儿） |
 | `Invalid kernel binary format version (expected 130, found 141)` | `gen_snapshot` 与 patched SDK 的 Dart 版本不配；`scripts/ci/setup-flutter-oh.sh` 已把 `ohos-arm64-release/linux-x64.zip` 指向 CPF 的 Dart 3.14.0 工件，干净环境重跑该脚本即可 |
