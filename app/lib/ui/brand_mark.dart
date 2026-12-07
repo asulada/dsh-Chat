@@ -60,7 +60,9 @@ class _MarkPainter extends CustomPainter {
     final body = Paint()..color = color;
 
     // 气泡：0.07..0.93 / 0.05..0.75，圆角 0.24；尾巴在左下。
-    final bubble = Path()
+    // 圆角矩形与尾巴取 union（不能用 addPolygon 叠同一路径：两者绕向相反，
+    // 重叠区会被非零环绕规则挖空，尾巴与气泡之间出现白缝）。
+    final body0 = Path()
       ..addRRect(
         RRect.fromRectAndRadius(
           Rect.fromLTRB(
@@ -71,7 +73,8 @@ class _MarkPainter extends CustomPainter {
           ),
           Radius.circular(0.24 * side),
         ),
-      )
+      );
+    final tail = Path()
       ..addPolygon(
         [
           Offset(dx + 0.25 * side, dy + 0.67 * side),
@@ -80,6 +83,7 @@ class _MarkPainter extends CustomPainter {
         ],
         true,
       );
+    final bubble = Path.combine(PathOperation.union, body0, tail);
 
     // 闪电负形：与气泡取差集。
     final bolt = Path()
