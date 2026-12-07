@@ -371,6 +371,10 @@ Future<Map<String, dynamic>> _giteeGet(String path, String access) async {
       throw GiteeAccountException(message);
     }
     final json = jsonDecode(body);
+    if (json is List) {
+      // Gitee contents API 对「路径不存在」有时回 200 + []，不是对象。
+      throw GiteeAccountException('会合仓库里还没有 state.json：先在桥面板登录并开启上报');
+    }
     if (json is! Map<String, dynamic>) {
       throw GiteeAccountException('Gitee 返回格式不对');
     }
