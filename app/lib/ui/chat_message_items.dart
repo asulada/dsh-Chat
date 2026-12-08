@@ -14,6 +14,7 @@ import '../design/tokens.dart';
 import 'ai_origin_mark.dart';
 import 'chat_expand_state.dart';
 import 'chat_image.dart';
+import 'chat_media.dart';
 import 'chat_state.dart';
 import 'chat_sticky_collapse.dart';
 import 'chat_thinking.dart';
@@ -47,6 +48,10 @@ class MessageItem extends StatelessWidget {
 
   /// 下载器（chat_page build 时注入，见 imageFetcher）。
   static ImageFetcher? imageFetcher;
+
+  /// 媒体块（桥 media-blocks-v1）取字节/取地址（chat_page 注入）。
+  /// 为 null 时媒体块不渲染（测试与旧入口没有 gateway）。
+  static MediaFetcher? mediaFetcher;
 
   /// 助手消息文本里的 image-handoff 占位（纯文本模型发图回路）。
   DsImageRef? get _handoff => handoffRefOf(message.text);
@@ -365,6 +370,18 @@ class MessageItem extends StatelessWidget {
                 onOpenPath: (raw) =>
                     openWorkspacePath(context, state, raw, colors: colors),
               ),
+              // 助手回复里的媒体块（桥 media-blocks-v1，2026-12-08 起消费）：
+              // 图片走磁盘缓存、视频内嵌播放、其余文件行；块没有字节，取不到
+              // 就明确写原因，不倒空。
+              if (message.media.isNotEmpty && mediaFetcher != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: DsMediaList(
+                    blocks: message.media,
+                    fetcher: mediaFetcher!,
+                    colors: colors,
+                  ),
+                ),
               DsMessageActions(
                 colors: colors,
                 text: message.text,

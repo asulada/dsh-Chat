@@ -40,6 +40,8 @@ class DsSpacing {
   static const codeBlockPad = 12.0; // 代码块内边距
   static const codeBlockPadH = 15.0; // 官方代码首墨 x112px≈15.3dp
   static const codeBlockPadV = 10.0; // 代码上下内边距
+  // 媒体块（2026-12-08 视频内嵌）：图/视频/文件卡片之间的竖向间距。
+  static const mediaGap = 8.0;
   static const codeBlockBannerPadV = 8.0; // banner 上下内边距
 
   // 工具调用过程组（折叠一行；官方是 14sp 灰字 + 小图标，行高紧凑）

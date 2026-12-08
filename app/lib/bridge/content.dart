@@ -14,6 +14,8 @@ library;
 
 import 'dart:convert';
 
+import 'media.dart';
+
 /// 历史消息里的图片引用（attachmentId，字节走 REST attachments 接口取）。
 class ContentImageRef {
   const ContentImageRef({required this.attachmentId});
@@ -36,6 +38,7 @@ class ContentParts {
     this.text = '',
     this.reasoning = '',
     this.images = const [],
+    this.media = const [],
   });
   final String text;
   final String reasoning;
@@ -43,10 +46,14 @@ class ContentParts {
   /// content 数组里 type=image 的块（历史形状：attachment 引用，无字节）。
   final List<ContentImageRef> images;
 
+  /// content 数组里 type=media 的块（桥 media-blocks-v1；图片/视频/音频/文件）。
+  final List<ContentMediaRef> media;
+
   factory ContentParts.from(dynamic content) {
     String text = '';
     String reasoning = '';
     final images = <ContentImageRef>[];
+    final media = <ContentMediaRef>[];
     void take(String type, String? t) {
       if (t == null || t.isEmpty) return;
       if (type == 'reasoning') {
@@ -68,12 +75,27 @@ class ContentParts {
             if (ref.isValid) images.add(ref);
             continue;
           }
+          if (type == 'media') {
+            // media-blocks-v1：没有字节、只有服务器绝对路径（取字节在 UI 层）。
+            final ref = ContentMediaRef.from(
+              Map<String, dynamic>.from(block),
+            );
+            if (ref.isValid && media.length < maxMediaPerMessage) {
+              if (!media.any((m) => m.path == ref.path)) media.add(ref);
+            }
+            continue;
+          }
           final t = block['text'];
           if (t is String) take(type, t);
         }
       }
     }
-    return ContentParts(text: text, reasoning: reasoning, images: images);
+    return ContentParts(
+      text: text,
+      reasoning: reasoning,
+      images: images,
+      media: media,
+    );
   }
 }
 

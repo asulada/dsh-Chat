@@ -6,6 +6,7 @@
 library;
 
 import 'content.dart';
+import 'media.dart';
 import 'tool_call.dart';
 
 /// 内核历史事件（原样透传）。
@@ -120,6 +121,7 @@ class ChatMessage {
     required this.text,
     this.reasoning = '',
     this.images = const [],
+    this.media = const [],
     this.files = const [],
     this.seq = -1,
     this.streaming = false,
@@ -139,6 +141,10 @@ class ChatMessage {
   /// content 里的图片引用（历史形状：attachment 引用，无字节；真机反馈
   /// 2026-11-04 第 1 项：手机端要显示历史图片）。
   final List<ContentImageRef> images;
+
+  /// content 里的媒体块（桥 media-blocks-v1：图片/视频/音频/文件，
+  /// 2026-12-08 起消费；图片走磁盘缓存，视频可内嵌播放）。
+  final List<ContentMediaRef> media;
 
   /// role == 'files' 时：本组交付文件（文件卡，第四轮反馈 6）。
   final List<DeliverableFile> files;
@@ -395,12 +401,18 @@ class HistoryPage {
           // 一条 assistant/message 可能同时含正文与工具调用（content 数组混排）。
           final parts = ContentParts.from(content);
           final calls = extractToolCalls(content);
-          if (parts.text.isEmpty && parts.reasoning.isEmpty && parts.images.isEmpty && calls.isEmpty) {
+          if (parts.text.isEmpty &&
+              parts.reasoning.isEmpty &&
+              parts.images.isEmpty &&
+              parts.media.isEmpty &&
+              calls.isEmpty) {
             break;
           }
           // 只有图没有字的助手消息（桥把正文里的图片标记换成图片块之后很常见）
           // 必须走「消息」而不是「过程」，否则图会被当成过程组丢掉。
-          if (parts.text.isEmpty && parts.images.isEmpty) {
+          if (parts.text.isEmpty &&
+              parts.images.isEmpty &&
+              parts.media.isEmpty) {
             // 没有正文：这是「过程」，不进消息流。推理段 + 工具调用都进当前过程组
             // （dsh-go 把「思考 · …」和工具行混排在同一条折叠列表里，2026-11-22）。
             final thought = parts.reasoning.trim();
@@ -445,6 +457,7 @@ class HistoryPage {
               text: parts.text,
               reasoning: parts.reasoning,
               images: parts.images,
+              media: parts.media,
               seq: event.seq,
               startedAt: event.time,
             ),

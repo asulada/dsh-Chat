@@ -57,6 +57,10 @@ dependencies:
   # 会合服务（Gitee 地址上报）解密：AES-256-GCM + HKDF，纯 Dart 实现，
   # 三端（Android/iOS/鸿蒙）共用，不引入平台插件。
   cryptography: ^2.7.0
+  # 助手回复里的视频块（桥 media-blocks-v1）内嵌播放：Android 走 ExoPlayer、
+  # iOS 走 AVFoundation，都是官方实现；鸿蒙没有 video_player_ohos，按平台闸
+  # 降级成文件行（判据只在 lib/ui/media_player.dart 的 inlineVideoSupported）。
+  video_player: ^2.9.2
 
   # Flutter 3.50 拆包：Material/Cupertino 组件库独立发布（dart fix 自动加
   # 的 any 锁不住版本，显式 pin 到迁移时最新）。
@@ -97,6 +101,10 @@ dependency_overrides:
       url: https://gitcode.com/CPF-Flutter/flutter_packages.git
       path: packages/cupertino_ui
       ref: oh-3.47.7-dev
+  # video_player 的 iOS 实现：2.12.6 用了 iOS 26 SDK 才有的
+  # `load(_:isolation:)`，GitHub Actions 的 macos-15（Xcode 16）编不过；
+  # 钉 2.12.5 与 fork 同口径（fork 2026-12-08 实测定稿）。
+  video_player_avfoundation: 2.12.5
   shared_preferences:
     git:
       url: https://gitcode.com/CPF-Flutter/flutter_packages.git

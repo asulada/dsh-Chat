@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import '../bridge/asset_cache.dart';
 import '../bridge/capabilities.dart';
 import '../bridge/capability_gate.dart';
 import '../bridge/goal.dart';
@@ -14,6 +15,7 @@ import '../bridge/projections.dart';
 import '../design/tokens.dart';
 import 'chat_header_status.dart';
 import 'chat_image.dart';
+import 'chat_media.dart';
 import 'chat_list.dart';
 import 'chat_message_items.dart';
 import 'chat_overflow_menu.dart';
@@ -91,6 +93,11 @@ class _ChatPageState extends State<ChatPage>
     if (sid0 != null && sid0.isNotEmpty) {
       MessageItem.imageFetcher = gatewayImageFetcher(st.gateway, sid0);
     }
+    // 媒体块（助手回复里的图片/视频/文件）取字节入口：缓存用全局 AssetCache。
+    MessageItem.mediaFetcher = MediaFetcher(
+      gateway: st.gateway,
+      cache: AssetCache.instance,
+    );
     _drawerCtrl = AnimationController(
       vsync: this,
       duration: DsMotion.drawerShift,
@@ -147,6 +154,10 @@ class _ChatPageState extends State<ChatPage>
     final sid = st.sessionId;
     if (sid != null && sid.isNotEmpty) {
       MessageItem.imageFetcher = gatewayImageFetcher(st.gateway, sid);
+      MessageItem.mediaFetcher ??= MediaFetcher(
+        gateway: st.gateway,
+        cache: AssetCache.instance,
+      );
       // 新建会话（问题 2）：send() 预建/首帧建好会话后 sessions 里还没有它，
       // 这里补拉一次；每个 sid 只补一次，服务端清单缺当前会话也不会死循环。
       if (_listRefreshFor != sid && !st.sessions.any((s) => s.id == sid)) {
