@@ -34,6 +34,7 @@ import '../design/tokens.dart';
 import 'chat_directory.dart';
 import 'chat_directory_scan.dart';
 import 'chat_expand_state.dart';
+import 'chat_list_reveal.dart';
 import 'chat_row_gap.dart';
 import 'window_class.dart';
 import 'chat_row_view.dart';
@@ -777,6 +778,25 @@ class _ChatListState extends State<ChatList> {
     _scrollToBottomDeferred(animated: false);
   }
 
+  /// 列表里的输入框要求「把光标滚进视口」（`ListRevealSink` 截下来的请求）。
+  ///
+  /// 框架那套 `getOffsetToReveal` 在两段滚动的列表上会算错方向，把正文往下推、
+  /// 输入框正好塞到输入条底下（见 `chat_list_reveal.dart` 头注释）。这里统一
+  /// 换成列表自己的口径：贴底——滚到底时 trailing 最后一块停在渐隐带之上。
+  ///
+  /// 只在框架主动要 reveal 的那一下跳一次：拖拽滚动的路径根本不调
+  /// `showOnScreen`，所以不会跟用户往上翻打架。关掉「输入时自动滚到底部」
+  /// 的人连这一下也不要。
+  void _revealInnerEditable() {
+    if (!mounted) return;
+    if (!appSettings.inputJumpToBottom) return;
+    _wantsBottom = true;
+    // 同步跳：这里跟框架自己那一下 `offset.moveTo(...)` 同一时机（都在
+    // `EditableText` 的帧末回调里），改成 post-frame 反而要多等一帧，
+    // 期间若没有新帧排进来，这跳就丢了。
+    _scrollToBottom(animated: false);
+  }
+
   /// ChatState 每次 notifyListeners（流式 delta / 提交 / 会话切换）都到这里。
   void _onStateChanged() {
     final sid = widget.state.sessionId;
@@ -1111,10 +1131,18 @@ class _ChatListState extends State<ChatList> {
                         // 留在页面级 SelectionArea 里会跟选区抢手势/焦点——输入自定义
                         // 回答时键盘反复弹起落下（2026-12-01 反馈）。输入框本身有自己
                         // 的选区菜单，不需要页面级选区再管它。
+                        //
+                        // 再外面套 ListRevealSink：输入框要「把光标滚进视口」时，
+                        // 框架的 getOffsetToReveal 在两段滚动上会算错方向（把正文
+                        // 往下推、输入框塞进输入条底下，2026-12-08 真机反馈），
+                        // 截下来换成「贴底」，见 chat_list_reveal.dart。
                         if (widget.trailing != null)
                           SliverToBoxAdapter(
-                            child: SelectionContainer.disabled(
-                              child: widget.trailing!,
+                            child: ListRevealSink(
+                              onReveal: _revealInnerEditable,
+                              child: SelectionContainer.disabled(
+                                child: widget.trailing!,
+                              ),
                             ),
                           ),
                         SliverToBoxAdapter(child: SizedBox(height: bottomPad)),
