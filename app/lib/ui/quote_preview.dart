@@ -70,6 +70,19 @@ class QuoteTarget {
     );
   }
 
+  /// 正文里对应的行主键（`u<seq>` / `a<seq>`，见 `chat_rows.dart` 的
+  /// `UserRow.key` / `AssistantRow.key`）；正文选段没有锚点，回 null。
+  ///
+  /// 点横幅「跳到被引用的正文」就按它定位：不按下标，流式追加会让下标漂移。
+  String? get rowKey {
+    if (messageSeq < 0) return null;
+    return switch (author) {
+      QuoteAuthor.you => 'u$messageSeq',
+      QuoteAuthor.assistant => 'a$messageSeq',
+      QuoteAuthor.body => null,
+    };
+  }
+
   /// 横幅预览最多保留多少字（按 Unicode 码点算，不会切坏 emoji）。
   static const previewMaxChars = 280;
 
@@ -186,7 +199,9 @@ List<String> _foldLines(String raw) {
 /// 输入条上方的引用横幅。
 ///
 /// 左侧竖线 + 「引用 #seq 你/助手」+ 两行截断原文 + 关闭按钮。
-/// 横幅本身点击默认不做事（[onTap] 留给「滚动到原消息」这类后续需求）；
+/// 两行放不下长引用（用户 2026-12-08「引用的太多，看不到引用的完整内容」），
+/// 所以整条横幅可点：[onTap] 由装配层接到「跳到被引用的那条正文」；
+/// 没有锚点的正文选段用 [showQuoteTextSheet] 看全文。
 /// 关闭按钮只回 [onClear]，不会冒泡到 [onTap]。
 class QuotePreview extends StatelessWidget {
   const QuotePreview({
@@ -258,6 +273,15 @@ class QuotePreview extends StatelessWidget {
                         ],
                       ),
                     ),
+                    if (onTap != null)
+                      Tooltip(
+                        message: '查看被引用的正文',
+                        child: Icon(
+                          Icons.chevron_right,
+                          size: 16,
+                          color: c.labelTertiary,
+                        ),
+                      ),
                     _ClearButton(colors: c, onClear: onClear),
                   ],
                 ),
@@ -299,4 +323,65 @@ class _ClearButton extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 没有锚点的引用（正文里框选的文字）点横幅时：把**全文**弹出来。
+///
+/// 横幅只给两行，选段一长就只能看到开头；这条又不能「跳到某一条正文」
+/// （选段可能横跨多条消息），所以退一步给可滚动的全文。
+/// 高度封顶半屏：长选段在里面滚，不会把整屏顶掉。
+Future<void> showQuoteTextSheet(
+  BuildContext context,
+  QuoteTarget quote,
+  DsColors colors,
+) {
+  return showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: colors.bgLayer1,
+    isScrollControlled: true,
+    builder: (sheet) => SafeArea(
+      top: false,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(sheet).height * 0.6,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                DsSpacing.screenPad,
+                DsSpacing.blockGap,
+                DsSpacing.screenPad,
+                DsSpacing.actionIconGap,
+              ),
+              child: Text(
+                quote.bannerLabel,
+                style: DsTypography.smallStrong.copyWith(
+                  color: colors.labelSecondary,
+                ),
+              ),
+            ),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(
+                  DsSpacing.screenPad,
+                  0,
+                  DsSpacing.screenPad,
+                  DsSpacing.blockGap,
+                ),
+                child: SelectableText(
+                  quote.fullText,
+                  style: DsTypography.base.copyWith(
+                    color: colors.labelPrimary,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }

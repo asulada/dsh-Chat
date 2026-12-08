@@ -141,6 +141,20 @@ class _ChatListState extends State<ChatList> {
   /// （2026-12-04 真机反馈「发送后不会自动拉到正文最底部，还停在原来的地方」）。
   int _seenSendEpoch = 0;
 
+  /// 上次看到的 `ChatState.quoteJumpEpoch`：变了说明用户点了引用横幅。
+  int _seenQuoteJump = 0;
+
+  /// 刚跳到的那一行（亮一下再灭，见 `_flashRow`）；null = 没有。
+  String? _flashKey;
+
+  /// 高亮保持多久：够看清楚是哪一条，又不至于长期糊着正文。
+  ///
+  /// 与 §4 的动效登记无关（这是「停留时长」不是动效曲线），就近写在这里，
+  /// 同本文件既有的 `Duration(milliseconds: 200)`。
+  static const _quoteFlashHold = Duration(milliseconds: 1200);
+
+  Timer? _flashTimer;
+
   Timer? _settleTimer;
   String? _sessionId;
 
@@ -194,6 +208,7 @@ class _ChatListState extends State<ChatList> {
     super.initState();
     _sessionId = widget.state.sessionId;
     _seenSendEpoch = widget.state.sendEpoch;
+    _seenQuoteJump = widget.state.quoteJumpEpoch;
     _scroll.addListener(_onScrollPosition);
     widget.state.addListener(_onStateChanged);
     FocusManager.instance.addListener(_onFocusChanged);
@@ -217,6 +232,7 @@ class _ChatListState extends State<ChatList> {
   @override
   void dispose() {
     _settleTimer?.cancel();
+    _flashTimer?.cancel();
     widget.state.removeListener(_onStateChanged);
     FocusManager.instance.removeListener(_onFocusChanged);
     _dirFeed.dispose();
@@ -231,6 +247,11 @@ class _ChatListState extends State<ChatList> {
     _atBottom = true;
     _scrolling = false;
     _seenSendEpoch = widget.state.sendEpoch;
+    _seenQuoteJump = widget.state.quoteJumpEpoch;
+    // 高亮属于上一个会话的某一行，换会话就一起灭掉。
+    _flashTimer?.cancel();
+    _flashTimer = null;
+    _flashKey = null;
     // 视口快照也归零：新会话第一帧只当基准，别拿上一会话的量去判「贴底被顶掉」。
     _lastMetricsViewport = 0;
     _lastMetricsExtent = 0;
@@ -555,6 +576,57 @@ class _ChatListState extends State<ChatList> {
     await _jumpToRow(key);
   }
 
+  /// 引用横幅被点（2026-12-08）：正文滚到被引用的那条消息再亮一下。
+  ///
+  /// 用户的原话是「引用的太多，看不到引用的完整内容」——横幅只有两行，
+  /// 与其把横幅撑高，不如让他一眼跳回原文。
+  Future<void> _jumpToQuote(QuoteTarget quote) async {
+    final key = quote.rowKey;
+    if (key == null || !_scroll.hasClients) return;
+    // 先把「想贴底」撤掉：_onStateChanged 紧接着还会调一次 _followBottom()，
+    // 而这次跳转在翻页时会让出执行权，不先撤就会被拽回最底部再跳回来。
+    _wantsBottom = false;
+    await _jumpToEntry(key);
+    if (!mounted) return;
+    if (!_index.containsKey(key)) {
+      _quoteJumpMissed();
+      return;
+    }
+    _flashRow(key);
+  }
+
+  /// 让 [key] 这一行闪一下底色：一堆相似气泡里，只说「跳过去了」看不出来是哪条。
+  void _flashRow(String key) {
+    _flashTimer?.cancel();
+    if (!mounted) return;
+    _built.remove(key);
+    setState(() => _flashKey = key);
+    _flashTimer = Timer(_quoteFlashHold, () {
+      if (!mounted) return;
+      _built.remove(key);
+      setState(() => _flashKey = null);
+    });
+  }
+
+  /// 被引用的那条不在当前正文里（中途回复被收起 / 历史被裁剪）：给一句实话。
+  void _quoteJumpMissed() {
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      const SnackBar(content: Text('被引用的消息不在正文里（可能已收起或被裁剪）')),
+    );
+  }
+
+  /// 跳过去之后的底色高亮；[flashing] 为假时原样返回。
+  Widget _flashBand(bool flashing, Widget child) {
+    if (!flashing) return child;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: widget.colors.mdCitationBg,
+        borderRadius: BorderRadius.circular(DsSpacing.codeBlockRadius),
+      ),
+      child: child,
+    );
+  }
+
   /// 把目录快照推给面板。
   ///
   /// 必须帧后再推：build 期间给 ValueNotifier 赋值会同步通知监听者，面板就得
@@ -801,6 +873,13 @@ class _ChatListState extends State<ChatList> {
   void _onStateChanged() {
     final sid = widget.state.sessionId;
     if (sid != _sessionId) _resetForSession();
+    // 点了引用横幅（2026-12-08）：滚到被引用的那条消息再亮一下。
+    // 这条要走「翻页找行」，是异步的，不能挡住后面的贴底判据。
+    if (widget.state.quoteJumpEpoch != _seenQuoteJump) {
+      _seenQuoteJump = widget.state.quoteJumpEpoch;
+      final target = widget.state.quoteJumpTarget;
+      if (target != null) unawaited(_jumpToQuote(target));
+    }
     // 用户自己刚发了消息：把「想贴底」重新点起来，并直接滚过去。
     // 不这样做的话，往上翻历史时发的消息会被「用户在看旧内容」的粘性意图拦住
     // （2026-12-04 真机反馈「发送后不会自动拉到正文最底部，还停在原来的地方」）。
@@ -1274,6 +1353,8 @@ class _ChatListState extends State<ChatList> {
     final gap = chatRowGapBefore(row, previous);
     final fresh = _freshKeys.contains(row.key);
     if (fresh) _freshKeys = {..._freshKeys}..remove(row.key);
+    // 高亮中的行别走缓存：缓存里那份是不带底色的旧 widget。
+    final flashing = _flashKey == row.key;
 
     // 行内容来自行自身的才进缓存；间距变了也要重建（间距在行框上）。
     if (row.cacheable) {
@@ -1282,7 +1363,8 @@ class _ChatListState extends State<ChatList> {
           identical(cached.row, row) &&
           cached.gap == gap &&
           cached.columnMax == columnMax &&
-          !fresh) {
+          !fresh &&
+          !flashing) {
         return cached.widget;
       }
     }
@@ -1306,12 +1388,15 @@ class _ChatListState extends State<ChatList> {
               DsSpacing.screenPad,
               0,
             ),
-            child: fresh ? RowFadeIn(child: body) : body,
+            child: _flashBand(
+              flashing,
+              fresh ? RowFadeIn(child: body) : body,
+            ),
           ),
         ),
       ),
     );
-    if (row.cacheable && !fresh) {
+    if (row.cacheable && !fresh && !flashing) {
       _built[row.key] = (
         row: row,
         gap: gap,

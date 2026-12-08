@@ -240,6 +240,27 @@ class ChatState extends ChangeNotifier
     notifyListeners();
   }
 
+  /// 「跳到被引用的那条正文」请求：epoch 每次 +1，列表用「变没变」判断。
+  ///
+  /// 不用一次性的布尔：列表随时会因为流式 delta 收到 notify，布尔清起来
+  /// 容易漏（同 [sendEpoch] 的思路）。
+  int quoteJumpEpoch = 0;
+
+  /// 最近一次跳转的目标（[quoteJumpEpoch] 变化时列表读它）。
+  QuoteTarget? quoteJumpTarget;
+
+  /// 点引用横幅：请正文滚到被引用的那条消息。
+  ///
+  /// 正文里框选的引用（[QuoteTarget.rowKey] 为 null）没有锚点，回 false，
+  /// 由调用方自己兜底（弹出完整原文）。
+  bool jumpToQuote(QuoteTarget target) {
+    if (target.rowKey == null) return false;
+    quoteJumpTarget = target;
+    quoteJumpEpoch++;
+    notifyListeners();
+    return true;
+  }
+
   /// 顶层动作文件的对外通知入口（notifyListeners 是 protected）。
   void notifyUi() => notifyListeners();
 

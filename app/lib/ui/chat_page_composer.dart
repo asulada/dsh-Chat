@@ -135,6 +135,13 @@ Widget buildChatComposer({
           quote: quote,
           colors: colors,
           onClear: state.clearQuote,
+          // 横幅只有两行，长引用看不全（2026-12-08 用户反馈）：点它跳回原文。
+          // 正文框选出来的引用没有锚点行，退一步把全文弹出来。
+          onTap: () {
+            if (!state.jumpToQuote(quote)) {
+              showQuoteTextSheet(context, quote, colors);
+            }
+          },
         ),
       ),
       composer,
