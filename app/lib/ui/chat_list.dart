@@ -110,6 +110,9 @@ class _ChatListState extends State<ChatList> {
   /// （2026-12-04 真机反馈「发送后不会自动拉到正文最底部，还停在原来的地方」）。
   int _seenSendEpoch = 0;
 
+  /// 上次看到的 `ChatState.revealEpoch`：变了说明用户点了引用横幅。
+  int _seenRevealEpoch = 0;
+
   Timer? _settleTimer;
   String? _sessionId;
 
@@ -348,6 +351,14 @@ class _ChatListState extends State<ChatList> {
       _wantsBottom = true;
       _scrollToBottomDeferred(animated: true);
     }
+    if (widget.state.revealEpoch != _seenRevealEpoch) {
+      _seenRevealEpoch = widget.state.revealEpoch;
+      final target = widget.state.revealTarget;
+      if (target != null) {
+        final key = '${target.fromUser ? 'u' : 'a'}${target.seq}';
+        unawaited(_jumpToEntry(key));
+      }
+    }
     _followBottom();
     // 展开/收起会改块的高度与位置，粘性条的可见性要跟着重算。
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -365,6 +376,9 @@ class _ChatListState extends State<ChatList> {
       widget.state.historyPageJustLoaded = false;
       return;
     }
+    // 设置里关掉「新回复自动贴底」：流式正文不再拽视图；用户自己发消息
+    // 走上面 sendEpoch 那条路（照旧滚到底）。
+    if (!appSettings.autoFollow) return;
     final hasItems = widget.state.messages.isNotEmpty || widget.state.streaming;
     if (!shouldAutoFollow(
       wantsBottom: _wantsBottom,

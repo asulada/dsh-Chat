@@ -10,6 +10,7 @@ import '../bridge/device.dart';
 import '../bridge/dlog.dart';
 import '../bridge/device_tools_binder.dart';
 import '../bridge/gateway.dart';
+import '../bridge/gateway_upload.dart';
 import '../bridge/mobile_frames.dart';
 import '../bridge/models.dart';
 import '../bridge/queue.dart';
@@ -200,6 +201,21 @@ class ChatState extends ChangeNotifier
   void clearQuote() {
     if (quote == null) return;
     quote = null;
+    notifyListeners();
+  }
+
+  /// 「跳到引用原消息」的请求：点引用横幅时 +1，列表据此滚到该行。
+  ///
+  /// 用序号 + 方向而不是消息对象：目标行可能还没加载（往上翻历史），
+  /// 列表按 (seq, fromUser) 推出主键、必要时先翻页。
+  ({int seq, bool fromUser})? revealTarget;
+  int revealEpoch = 0;
+
+  /// 请求把视图滚到 [seq] 那条消息（[fromUser] 区分同序号的两条）。
+  void revealMessage({required int seq, required bool fromUser}) {
+    if (seq < 0) return; // 流式占位没有稳定序号
+    revealTarget = (seq: seq, fromUser: fromUser);
+    revealEpoch += 1;
     notifyListeners();
   }
 
@@ -622,10 +638,16 @@ class ChatState extends ChangeNotifier
   Future<void> sendWithImages(String text, List<PromptPart> images) =>
       send(text, imageParts: images);
 
-  Future<void> send(String text, {List<PromptPart>? imageParts}) async {
+  Future<void> send(
+    String text, {
+    List<PromptPart>? imageParts,
+    List<TextAttachment>? textFiles,
+  }) async {
     final trimmed = text.trim();
-    // 纯图无文字也允许发（图片是完整消息内容）；两者都空才忽略。
-    if (trimmed.isEmpty && (imageParts == null || imageParts.isEmpty)) return;
+    // 纯图/纯附件无文字也允许发（它们是完整消息内容）；都空才忽略。
+    final hasImages = imageParts != null && imageParts.isNotEmpty;
+    final hasFiles = textFiles != null && textFiles.isNotEmpty;
+    if (trimmed.isEmpty && !hasImages && !hasFiles) return;
     // 单题提问挂着且无图片：这段文字就是答案，不再发成新一轮提问。
     final pendingQuestion = imageParts == null || imageParts.isEmpty
         ? singleOpenQuestion
@@ -637,7 +659,11 @@ class ChatState extends ChangeNotifier
     // 不再因 streaming 直接拒绝：运行中再发由「繁忙发送模式」决定语义
     // （对照 companion ComposerSendPolicy：queue 排队 / steer 插话）。
     lastError = null;
-    final userText = trimmed.isEmpty ? '[图片]' : trimmed;
+    final userText = trimmed.isNotEmpty
+        ? trimmed
+        : hasFiles
+        ? (hasImages ? '[图片与附件]' : '[附件]')
+        : '[图片]';
     messages = [...messages, ChatMessage(role: 'user', text: userText)];
     // 收起时机 = 下次有新消息时：发送即收起（verbose 档永不自动收起）。
     collapseOnNewInput();
@@ -695,9 +721,27 @@ class ChatState extends ChangeNotifier
       // 发送期间用户可能已经切到别的会话：请求仍落在发送时那个会话，
       // 但回执不能把当前视图抢回去，也不能把 follow 流重订到旧会话。
       viewSessionId = sessionId;
-      final contentParts = imageParts == null || imageParts.isEmpty
-          ? null
-          : imageParts;
+      // 粘贴附件：先上传换 receiptId（file-upload-* 帧要会话号），再随
+      // message 的 content 一起发。上传失败按发送失败处理，不静默丢附件。
+      final fileParts = <PromptPart>[];
+      if (hasFiles) {
+        final uploadSid = sessionId ?? await ensureSessionOpen();
+        if (uploadSid == null || uploadSid.isEmpty) {
+          throw RequestException('NO_SESSION', '附件需要先有会话，请重试');
+        }
+        for (final file in textFiles) {
+          final receiptId = await uploadAttachmentWs(
+            _gateway,
+            sessionId: uploadSid,
+            name: file.name,
+            bytes: file.bytes,
+          );
+          DshLog.w('ui attachment uploaded ${file.name} -> $receiptId');
+          fileParts.add(PromptPart.file(receiptId));
+        }
+      }
+      final allParts = [...?imageParts, ...fileParts];
+      final contentParts = allParts.isEmpty ? null : allParts;
       final parts = [
         if (trimmed.isNotEmpty) PromptPart.text(trimmed),
         ...?contentParts,
@@ -757,6 +801,11 @@ class ChatState extends ChangeNotifier
       _pendingSessionId = null;
       _gateway.subscribe(sessionId);
       DshLog.w('ui subscribed sid=$sessionId');
+      final touched = sessionId;
+      if (touched != null && touched.isNotEmpty) {
+        _touchSessionRow(touched);
+        _scheduleSessionsRefresh();
+      }
     } on RequestException catch (e) {
       // 用户已切走：失败不能把错误条/流式态写到新会话上。
       if (sessionId != viewSessionId) {
@@ -770,7 +819,15 @@ class ChatState extends ChangeNotifier
       _pendingSessionId = null;
       DshLog.w('ui send FAIL ${e.code} ${e.message}');
       streaming = false;
-      reportError('发送失败', e, retry: () => send(text, imageParts: imageParts));
+      reportError(
+        '发送失败',
+        e,
+        retry: () => send(
+          text,
+          imageParts: imageParts,
+          textFiles: textFiles,
+        ),
+      );
       notifyListeners();
     }
   }
@@ -1130,6 +1187,33 @@ class ChatState extends ChangeNotifier
   Future<void> decideApproval(PendingApproval approval, bool allow) =>
       decideChatApproval(this, approval, allow);
 
+  /// 发送成功后把该会话挪到列表最前（抽屉顺序 = 最近使用）。
+  ///
+  /// 桥只保留「未归档会话」列表且按 updatedAt 排序，但服务端列表更新有
+  /// 3 秒缓存（sessions 端点），刚发完就重拉往往还是旧顺序 —— 所以先本地
+  /// 排前，再延迟对齐服务端。
+  void _touchSessionRow(String sid) {
+    final i = sessions.indexWhere((s) => s.id == sid);
+    if (i < 0) return;
+    final updated = sessions[i].withUpdatedAt(
+      DateTime.now().millisecondsSinceEpoch,
+    );
+    final next = [...sessions]..removeAt(i)..insert(0, updated);
+    sessions = next;
+    notifyListeners();
+  }
+
+  Timer? _sessionsRefreshTimer;
+
+  /// 发送成功后 3.5 秒对齐服务端会话顺序（避开桥 sessions 的 3 秒缓存）。
+  void _scheduleSessionsRefresh() {
+    _sessionsRefreshTimer?.cancel();
+    _sessionsRefreshTimer = Timer(const Duration(milliseconds: 3500), () {
+      _sessionsRefreshTimer = null;
+      loadSessions();
+    });
+  }
+
   Timer? _toolRefreshTimer;
 
   void _scheduleToolRefresh() {
@@ -1170,6 +1254,7 @@ class ChatState extends ChangeNotifier
   @override
   void dispose() {
     _toolRefreshTimer?.cancel();
+    _sessionsRefreshTimer?.cancel();
     _sub?.cancel();
     _stateSub?.cancel();
     appSettings.removeListener(notifyUi);

@@ -61,6 +61,11 @@ Widget buildChatComposer({
       state.clearQuote();
       state.sendWithImages(text, images);
     },
+    // 粘贴长文本转出的附件：和图片一起走同一条发送路径（附件要先上传）。
+    onSendWithAttachments: (text, images, files) {
+      state.clearQuote();
+      state.send(text, imageParts: images, textFiles: files);
+    },
     onCancel: state.cancelTurn,
     onCommand: state.runCommand,
     streaming: state.streaming,
@@ -113,6 +118,11 @@ Widget buildChatComposer({
           quote: quote,
           colors: colors,
           onClear: state.clearQuote,
+          // 点横幅滚到原消息（真机反馈：引用了想回看原文只能手翻）。
+          onTap: () => state.revealMessage(
+            seq: quote.messageSeq,
+            fromUser: quote.author == QuoteAuthor.you,
+          ),
         ),
       ),
       composer,

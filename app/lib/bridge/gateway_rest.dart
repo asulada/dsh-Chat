@@ -187,6 +187,7 @@ Future<ResolvedFile> gatewayResolvePath(
       rootId: (j['rootId'] ?? '') as String,
       path: (j['path'] ?? '') as String,
       size: j['size'] as int?,
+      modifiedAt: (j['modifiedAt'] as num?)?.toInt(),
       contentType: j['contentType'] as String?,
     );
   } on TimeoutException {
@@ -202,6 +203,7 @@ class ResolvedFile {
     required this.rootId,
     required this.path,
     this.size,
+    this.modifiedAt,
     this.contentType,
   });
 
@@ -210,6 +212,10 @@ class ResolvedFile {
   /// 授权根内相对路径（WirePath）——传回 content 端点用。
   final String path;
   final int? size;
+
+  /// 宿主文件 mtime（毫秒）。磁盘缓存做弱 ETag 校验用，桥的
+  /// `etagFromStat` 也是 size + mtime 两部分。
+  final int? modifiedAt;
   final String? contentType;
 }
 

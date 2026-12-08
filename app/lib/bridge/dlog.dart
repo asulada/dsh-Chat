@@ -118,4 +118,51 @@ class DshLog {
       return '';
     }
   }
+
+  /// 日志当前字节数（设置页显示「1.2 MB / 2 MB」用）；无文件返回 0。
+  static int bytes() {
+    try {
+      final f = _file;
+      if (f == null || !f.existsSync()) return 0;
+      return f.lengthSync();
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  /// 「1.2 MB / 2 MB」。
+  static String sizeLabel() => '${_fmtBytes(bytes())} / ${_fmtBytes(maxBytes)}';
+
+  /// 分享/复制只带尾部：整份 2 MiB 走系统分享 Intent 容易被截断
+  /// （Android binder 有 1 MiB 级上限，参考实现里剪贴板 2 MiB 就被截），
+  /// 诊断关心的是「刚发生了什么」。返回按行首对齐的尾部文本。
+  static String tailText([int limit = 200 * 1024]) {
+    final all = read();
+    if (limit <= 0) return '';
+    final offset = trimOffset(all, limit);
+    return offset == 0 ? all : all.substring(offset);
+  }
+
+  /// 清空日志（设置页「清空」）：截断文件、复位去重计数。
+  /// 返回清掉的字节数；失败返回 -1，不抛。
+  static int clear() {
+    try {
+      final f = _file;
+      final before = (f != null && f.existsSync()) ? f.lengthSync() : 0;
+      _lastMsg = null;
+      _lastAt = null;
+      _suppressed = 0;
+      f?.writeAsStringSync('');
+      return before;
+    } catch (_) {
+      return -1;
+    }
+  }
+
+  static String _fmtBytes(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    final kb = bytes / 1024;
+    if (kb < 1024) return '${kb.toStringAsFixed(kb < 10 ? 1 : 0)} KB';
+    return '${(kb / 1024).toStringAsFixed(1)} MB';
+  }
 }

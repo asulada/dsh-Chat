@@ -154,6 +154,8 @@ class AppSettings extends ChangeNotifier {
   bool _fontFollowsSystem = false;
   BusySendMode _busySendMode = BusySendMode.queue;
   bool _diagLog = true;
+  bool _imageCache = true;
+  bool _autoFollow = true;
   WorkStepsDetail _workStepsDetail = WorkStepsDetail.detailed;
   CollapseTiming _collapseTiming = CollapseTiming.completion;
   FoldedReplies _foldedReplies = FoldedReplies.all;
@@ -164,6 +166,13 @@ class AppSettings extends ChangeNotifier {
   bool get fontFollowsSystem => _fontFollowsSystem;
   BusySendMode get busySendMode => _busySendMode;
   bool get diagLog => _diagLog;
+
+  /// 正文图片落盘缓存（10 分钟内重复看不再走桥）。
+  bool get imageCache => _imageCache;
+
+  /// 新回复到达时自动贴底。关掉后只有自己发消息才滚到底，
+  /// 往上翻历史时不会被流式正文拽走。
+  bool get autoFollow => _autoFollow;
   WorkStepsDetail get workStepsDetail => _workStepsDetail;
   CollapseTiming get collapseTiming => _collapseTiming;
   FoldedReplies get foldedReplies => _foldedReplies;
@@ -200,6 +209,8 @@ class AppSettings extends ChangeNotifier {
           ? (BusySendMode.values.asNameMap()[bm] ?? BusySendMode.queue)
           : BusySendMode.queue;
       _diagLog = j['diagLog'] != false;
+      _imageCache = j['imageCache'] != false;
+      _autoFollow = j['autoFollow'] != false;
       final wsd = j['workStepsDetail'];
       _workStepsDetail =
           WorkStepsDetail.fromJsonName(wsd is String ? wsd : null);
@@ -223,6 +234,8 @@ class AppSettings extends ChangeNotifier {
           'fontFollowsSystem': _fontFollowsSystem,
           'busySendMode': _busySendMode.name,
           'diagLog': _diagLog,
+          'imageCache': _imageCache,
+          'autoFollow': _autoFollow,
           'workStepsDetail': _workStepsDetail.jsonName,
           'collapseTiming': _collapseTiming.jsonName,
           'foldedReplies': _foldedReplies.jsonName,
@@ -270,6 +283,20 @@ class AppSettings extends ChangeNotifier {
     _save();
   }
 
+  void setImageCache(bool v) {
+    if (_imageCache == v) return;
+    _imageCache = v;
+    notifyListeners();
+    _save();
+  }
+
+  void setAutoFollow(bool v) {
+    if (_autoFollow == v) return;
+    _autoFollow = v;
+    notifyListeners();
+    _save();
+  }
+
   void setWorkStepsDetail(WorkStepsDetail v) {
     if (_workStepsDetail == v) return;
     _workStepsDetail = v;
@@ -308,6 +335,8 @@ class AppSettings extends ChangeNotifier {
     _fontFollowsSystem = false;
     _busySendMode = BusySendMode.queue;
     _diagLog = true;
+    _imageCache = true;
+    _autoFollow = true;
     _workStepsDetail = WorkStepsDetail.detailed;
     _collapseTiming = CollapseTiming.completion;
     _foldedReplies = FoldedReplies.all;

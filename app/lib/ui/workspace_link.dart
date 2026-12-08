@@ -7,7 +7,7 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../bridge/gateway_rest.dart';
+import '../bridge/asset_cache.dart';
 import '../design/tokens.dart';
 import 'chat_state.dart';
 import 'image_viewer.dart';
@@ -151,13 +151,9 @@ Future<Uint8List> loadWorkspaceImageBytes(
   ChatState state,
   String absolutePath,
 ) async {
-  final resolved = await gatewayResolvePath(state.gateway, absolutePath);
-  final bytes = await gatewayReadFileBytes(
-    state.gateway,
-    resolved.rootId,
-    resolved.path,
-  );
-  return Uint8List.fromList(bytes);
+  // 磁盘缓存 + 内存 LRU + 4 路并发 + 429 冷却都在 asset_cache.dart：
+  // 长会话里同一张图划回去不再重走两次桥。
+  return loadWorkspaceImageBytesCached(state.gateway, absolutePath);
 }
 
 /// 图片取不到时的提示：手机端只弹一条，不打断阅读。

@@ -52,6 +52,21 @@ class DshSession {
   /// 首条消息后桥端锁定）。
   final String? agentPreset;
 
+  /// 只改「最近更新时间」（发送成功时本地把这条会话排到最前用）。
+  DshSession withUpdatedAt(int ms) => DshSession(
+    id: id,
+    rootId: rootId,
+    updatedAt: ms,
+    running: running,
+    blank: blank,
+    title: title,
+    workspaceId: workspaceId,
+    workspaceTitle: workspaceTitle,
+    cwd: cwd,
+    cwdAbsolute: cwdAbsolute,
+    agentPreset: agentPreset,
+  );
+
   factory DshSession.fromJson(Map<String, dynamic> j) => DshSession(
     id: (j['id'] ?? '') as String,
     rootId: (j['rootId'] ?? '') as String,

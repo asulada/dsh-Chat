@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import '../bridge/models.dart';
 import '../design/tokens.dart';
 import 'chat_state.dart';
+import 'stats_labels.dart';
 import 'window_class.dart';
 
 /// 纯函数：由消息列表计算统计（便于单测）。
@@ -56,8 +57,9 @@ const Map<String, String> _serverGroups = <String, String>{
 /// 纯函数：把服务端统计拍平成「分组标题 → 若干 key/value 行」。
 ///
 /// 只取**标量叶子**，Map/List/null 一律跳过：桥把内核字段原样透传，
-/// 键名与语义不在本仓的契约里，所以这里不翻译键名、不猜测单位，
-/// 只做「有数字就显示数字」。空分组直接消失，不留空标题。
+/// 键名与语义不在本仓的契约里。显示层再经 `stats_labels.dart` 翻中文、
+/// 换单位（`llmMs` → 秒、Token 数 → k/m），并补「缓存命中率 / 已用上下文」
+/// 两行派生指标。空分组直接消失，不留空标题。
 Map<String, List<MapEntry<String, String>>> serverStatGroups(
   Map<String, dynamic>? stats,
 ) {
@@ -80,7 +82,7 @@ Map<String, List<MapEntry<String, String>>> serverStatGroups(
       if (text == null) continue;
       rows.add(MapEntry<String, String>('${e.key}', text));
     }
-    if (rows.isNotEmpty) out[group.value] = rows;
+    if (rows.isNotEmpty) out[group.value] = decorateStatRows(rows);
   }
   return out;
 }
@@ -143,7 +145,11 @@ class StatsBody extends StatelessWidget {
                 const SizedBox(height: DsSpacing.blockGap),
                 _GroupTitle(title: group.key, colors: c),
                 for (final row in group.value)
-                  _StatRow(label: row.key, value: row.value, colors: c),
+                  _StatRow(
+                    label: statLabel(row.key),
+                    value: statValue(row.key, row.value),
+                    colors: c,
+                  ),
               ],
               const SizedBox(height: DsSpacing.blockGap),
               _GroupTitle(title: '本地统计', colors: c),

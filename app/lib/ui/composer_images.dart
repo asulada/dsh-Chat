@@ -195,3 +195,79 @@ class _PendingImageTile extends StatelessWidget {
     ),
   );
 }
+
+/// 粘贴附件的横向条（粘贴长文本转出来的 `.txt`）。
+///
+/// 没有缩略图可看，只给「文件名 + 大小 + 删除」：用户能确认自己贴了哪一段，
+/// 也能在发出前拿掉。
+class _PendingAttachmentStrip extends StatelessWidget {
+  const _PendingAttachmentStrip({
+    required this.attachments,
+    required this.colors,
+    required this.onRemove,
+  });
+
+  final List<TextAttachment> attachments;
+  final DsColors colors;
+  final ValueChanged<int> onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = colors;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: DsSpacing.composerKeyGap),
+      child: Wrap(
+        spacing: DsSpacing.tabChipGap,
+        runSpacing: DsSpacing.tabChipGap,
+        children: [
+          for (var i = 0; i < attachments.length; i++)
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: DsSpacing.chipPadH,
+                vertical: DsSpacing.chipIconGap,
+              ),
+              decoration: BoxDecoration(
+                color: c.bgLayer2,
+                borderRadius: BorderRadius.circular(DsSpacing.chipRadius),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.attach_file,
+                    size: DsSpacing.chipIconSize,
+                    color: c.labelSecondary,
+                  ),
+                  const SizedBox(width: DsSpacing.chipIconGap),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 180),
+                    child: Text(
+                      '${attachments[i].name} · '
+                      '${attachmentSizeLabel(attachments[i].bytes.length)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: DsTypography.small.copyWith(color: c.labelSecondary),
+                    ),
+                  ),
+                  const SizedBox(width: DsSpacing.chipIconGap),
+                  InkWell(
+                    key: pendingAttachmentRemoveKey(i),
+                    onTap: () => onRemove(i),
+                    child: Icon(
+                      Icons.close,
+                      size: DsSpacing.chipIconSize,
+                      color: c.labelTertiary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 第 [index] 个粘贴附件删除叉的稳定句柄（测试用）。
+Key pendingAttachmentRemoveKey(int index) =>
+    ValueKey<String>('pending-attachment-remove-$index');

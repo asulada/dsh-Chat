@@ -102,6 +102,12 @@ extension _ComposerBuild on ComposerState {
                 _syncImageDraft();
               }),
             ),
+          if (_pendingAttachments.isNotEmpty)
+            _PendingAttachmentStrip(
+              attachments: List<TextAttachment>.of(_pendingAttachments),
+              colors: c,
+              onRemove: (i) => _refresh(() => _pendingAttachments.removeAt(i)),
+            ),
           _ComposerBar(
             colors: c,
             controller: _controller,

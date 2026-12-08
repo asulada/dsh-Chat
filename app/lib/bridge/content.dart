@@ -105,6 +105,14 @@ class PromptPart {
       text_ = null,
       receiptId = null;
 
+  /// 文件回执（先走 `file-upload-*` 帧拿到 receiptId，再随消息发）。
+  const PromptPart.file(this.receiptId)
+    : type = 'file',
+      text_ = null,
+      mediaType = null,
+      data = null,
+      name = null;
+
   final String type;
   final String? text_; // type=text
   final String? mediaType; // type=image（白名单 png/jpeg/webp/gif）
@@ -125,6 +133,17 @@ class PromptPart {
     'file' => {'type': 'file', 'receiptId': receiptId},
     _ => {'type': 'text', 'text': text_ ?? ''},
   };
+}
+
+/// 粘贴进来的长文本（客户端把它转成附件随消息上传）。
+///
+/// 只在内存里存在到消息发出：草稿仍然只存文字，切会话即丢弃
+/// （避免把 A 会话的长文悄悄带进 B 会话）。
+class TextAttachment {
+  const TextAttachment({required this.name, required this.bytes});
+
+  final String name;
+  final List<int> bytes;
 }
 
 /// WS `message` 帧的 body：`content`/`mode`/`sessionId`/`clientTimeZone`。

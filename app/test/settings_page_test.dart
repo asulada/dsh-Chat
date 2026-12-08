@@ -96,10 +96,14 @@ void main() {
 
   testWidgets('diagnostics switch is wired', (tester) async {
     await pump(tester);
-    // 三个 Switch：字号跟随系统、显示代码工作视图（通用）、记录诊断日志；取后者。
-    final switches = find.byType(Switch);
-    expect(switches, findsNWidgets(3));
-    final diag = tester.widget<Switch>(switches.at(2));
+    // 按行名取「记录诊断日志」那一行的 Switch：通用区新增过开关，
+    // 用序号取太脆（asulada 版也踩过同样的坑）。
+    final diagRow = find
+        .ancestor(of: find.text('记录诊断日志'), matching: find.byType(Row))
+        .first;
+    final diag = tester.widget<Switch>(
+      find.descendant(of: diagRow, matching: find.byType(Switch)),
+    );
     expect(diag.value, isTrue);
     diag.onChanged!(false);
     expect(appSettings.diagLog, isFalse);

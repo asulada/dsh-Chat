@@ -251,6 +251,13 @@ class _GeneralSection extends StatelessWidget {
           value: appSettings.codeWorkView,
           onChanged: appSettings.setCodeWorkView,
         ),
+        _SwitchRow(
+          colors: c,
+          title: '新回复自动贴底',
+          description: '关闭后，新回复不再把视图拽到底部；自己发消息仍会滚到底',
+          value: appSettings.autoFollow,
+          onChanged: appSettings.setAutoFollow,
+        ),
       ],
     );
   }
@@ -298,58 +305,6 @@ class _SendSection extends StatelessWidget {
 }
 
 // ---------- 诊断 ----------
-
-class _DiagnosticsSection extends StatelessWidget {
-  const _DiagnosticsSection({required this.colors});
-
-  final DsColors colors;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = colors;
-    return _Section(
-      colors: c,
-      title: '诊断',
-      children: [
-        _SwitchRow(
-          colors: c,
-          title: '记录诊断日志',
-          description: '写入应用私有目录 dsh.log，关闭后不再追加。',
-          value: appSettings.diagLog,
-          onChanged: appSettings.setDiagLog,
-        ),
-        _ActionRow(
-          colors: c,
-          icon: Icons.description_outlined,
-          title: '读取诊断日志',
-          subtitle: '复制全文到剪贴板',
-          onTap: () => _copyLog(context),
-        ),
-      ],
-    );
-  }
-
-  Future<void> _copyLog(BuildContext context) async {
-    final text = DshLog.read();
-    final messenger = ScaffoldMessenger.of(context);
-    if (text.isEmpty) {
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('暂无诊断日志', style: DsTypography.small),
-        ),
-      );
-      return;
-    }
-    await Clipboard.setData(ClipboardData(text: text));
-    messenger.showSnackBar(
-      SnackBar(
-        content: Text('诊断日志已复制', style: DsTypography.small),
-      ),
-    );
-  }
-}
-
-// ---------- 关于 ----------
 
 class _AboutSection extends StatefulWidget {
   const _AboutSection({required this.colors});

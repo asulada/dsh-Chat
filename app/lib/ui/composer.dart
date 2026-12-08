@@ -26,6 +26,7 @@ import '../design/tokens.dart';
 import 'composer_status.dart';
 import 'image_viewer.dart';
 import 'composer_drafts.dart';
+import 'composer_paste.dart';
 import 'plus_panel.dart';
 import 'window_class.dart';
 
@@ -37,6 +38,7 @@ part 'composer_at_sessions.dart';
 part 'composer_bar.dart';
 part 'composer_images.dart';
 part 'composer_rows.dart';
+part 'composer_attachments.dart';
 part 'composer_editor.dart';
 part 'composer_permission.dart';
 part 'composer_slash.dart';
@@ -56,6 +58,7 @@ class Composer extends StatefulWidget {
     required this.colors,
     required this.onSend,
     required this.onSendWithImages,
+    this.onSendWithAttachments,
     required this.onCancel,
     required this.onCommand,
     this.enabled = true,
@@ -87,6 +90,17 @@ class Composer extends StatefulWidget {
 
   /// 带图发送（2026-11-04 单图 / 2026-11-21 多图）：文本可空、图片 part 必带。
   final void Function(String text, List<PromptPart> images) onSendWithImages;
+
+  /// 带附件发送：图片 part 与「粘贴转附件」的原始字节。
+  ///
+  /// 附件要先上传换 receiptId（`file-upload-*` 帧）才能进 message，所以
+  /// 交给上层（ChatState.send）而不是在这里拼 PromptPart。
+  final void Function(
+    String text,
+    List<PromptPart> images,
+    List<TextAttachment> files,
+  )?
+  onSendWithAttachments;
 
   /// 运行中且输入为空时，发送键变成「停止」并回调这里（session-cancel）。
   final VoidCallback onCancel;
@@ -177,6 +191,12 @@ class ComposerState extends State<Composer> {
   void notifyUiChanged() => _refresh(() {});
 
   final _controller = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_watchPaste);
+  }
   final _focus = FocusNode();
   bool _loadingOptions = false;
 
@@ -236,6 +256,23 @@ class ComposerState extends State<Composer> {
   /// 待发送图片（选图后暂存，随下一条消息一起发）。
   final List<_PendingImage> _pendingImages = [];
 
+  /// 待发送附件（粘贴长文本转来的）。只在内存里活到发出/切会话。
+  final List<TextAttachment> _pendingAttachments = [];
+
+  /// 每次 controller 变化后的上一次全文：用来识别「这次是粘贴插入」。
+  // 写入发生在 part 扩展 `composer_attachments.dart`，分析器看不到写而误报 final。
+  // ignore: prefer_final_fields
+  String _lastText = '';
+  // ignore: prefer_final_fields
+  bool _absorbingPaste = false;
+
+  /// 一次消息最多带几个粘贴附件。
+  static const _maxAttachments = 5;
+
+  /// 每份粘贴附件上限（字节）；超过直接提示，不静默截断。
+  static const _maxAttachmentBytes = 2 * 1024 * 1024;
+
+
   /// 供 part 文件的扩展刷新界面：setState 是 protected，扩展里不能直接调。
   void _refresh(VoidCallback fn) => setState(fn);
 
@@ -253,7 +290,6 @@ class ComposerState extends State<Composer> {
 
   bool get _hasText => _controller.text.trim().isNotEmpty;
   bool get _hasImage => _pendingImages.isNotEmpty;
-
   /// 输入框 onChanged（_ComposerBar 回调）：刷新面板 + 按需拉命令/目录
   ///（m04149：失败不落缓存，下次输入自动重试）。
   void _onChanged(String _) {
@@ -404,60 +440,12 @@ class ComposerState extends State<Composer> {
     );
   }
 
-  /// 发送键三态（对照 companion ComposerSendPolicy.resolve）。
-  ///
-  /// 老桥没有 turn-cancel-v1（或帧表没声明 session-cancel）时「停止」不出现：
-  /// 否则点了也不会应答，界面一直卡在生成中。
-  _SendKeyState get _sendKeyState {
-    if (_hasText || _hasImage) return _SendKeyState.send;
-    if (widget.streaming) {
-      final gw = widget.gateway;
-      if (gw == null ||
-          CapabilityGate.enabled(gw, DsCapabilities.turnCancel)) {
-        return _SendKeyState.stop;
-      }
-      return _SendKeyState.disabled;
-    }
-    return _SendKeyState.disabled;
-  }
-
   @override
   void dispose() {
+    _controller.removeListener(_watchPaste);
     _controller.dispose();
     _focus.dispose();
     super.dispose();
-  }
-
-  void _send() {
-    final text = _controller.text.trim();
-    if (text.isEmpty && _pendingImages.isEmpty) return;
-    // 斜杠命令优先（真机反馈 2026-11-04 第 3 项）：`/xxx args` 不进聊天。
-    if (_trySendCommand()) return;
-    final imgs = List<_PendingImage>.of(_pendingImages);
-    if (imgs.isEmpty) {
-      widget.onSend(text);
-    } else {
-      // 每张图上限 8MiB 原始字节（companion MAX_SOURCE_IMAGE_BYTES 口径）。
-      for (final img in imgs) {
-        final bytes = File(img.path).lengthSync();
-        if (bytes > 8 * 1024 * 1024) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text('${img.name} 超过 8MB，请换一张')));
-          return;
-        }
-      }
-      widget.onSendWithImages(text, [
-        for (final img in imgs)
-          PromptPart.image(img.mediaType, img.base64, name: img.name),
-      ]);
-    }
-    setState(() {
-      _controller.clear();
-      _pendingImages.clear();
-      // 发送成功即清草稿（chat-demo clearSentDraft 口径；命令分支不清编辑器，
-      // 草稿也随之保留，草稿始终与编辑器内容一致）。
-      composerDrafts.clearSentDraft(widget.sessionId);
-    });
   }
 
   /// 调系统选择器选图 → 核对真实 mediaType → base64 暂存。
