@@ -66,6 +66,42 @@ void main() {
     expect(cache.cachedBytes('c'), isNotNull);
   });
 
+  test('loadImmutable：首次取字节并落盘，第二次不再调 fetch', () async {
+    final cache = make();
+    var calls = 0;
+    final key = 'chat:sha256:abc';
+    final first = await cache.loadImmutable(key, () async {
+      calls++;
+      return Uint8List.fromList([9, 8, 7]);
+    });
+    expect(first, [9, 8, 7]);
+    expect(calls, 1);
+    // 用一个新实例读同一目录，模拟进程重启：仍能命中、不再 fetch。
+    final reopened = AssetCache(dir: root, maxBytes: 1024, maxEntryBytes: 512);
+    final second = await reopened.loadImmutable(key, () async {
+      calls++;
+      return Uint8List.fromList([1]);
+    });
+    expect(second, [9, 8, 7]);
+    expect(calls, 1);
+    expect(reopened.entryCount, 1);
+  });
+
+  test('loadImmutable：关闭缓存时不落盘，直接取字节', () async {
+    final cache = make();
+    AssetCache.enabled = false;
+    try {
+      final bytes = await cache.loadImmutable(
+        'chat:x',
+        () async => Uint8List.fromList([5]),
+      );
+      expect(bytes, [5]);
+      expect(cache.entryCount, 0);
+    } finally {
+      AssetCache.enabled = true;
+    }
+  });
+
   test('清缓存后读不到、占用归零', () async {
     final cache = make();
     await cache.store('/w/a.md', Uint8List.fromList([1]));

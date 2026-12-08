@@ -9,6 +9,7 @@ library;
 // 移入 material_ui / cupertino_ui 独立包；flutter/widgets 与 Widgets 本地化
 // 仍在 flutter_localizations（hide 掉与上面两个包重名的 delegate）。
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter_localizations/flutter_localizations.dart'
     hide GlobalMaterialLocalizations, GlobalCupertinoLocalizations;
 import 'package:material_ui/material_ui.dart';
@@ -45,8 +46,13 @@ Future<void> main() async {
   await DshDevice.init();
   DshLog.init(DshLog.resolvePath(filesDir: DshDevice.filesDir));
   // 正文图片磁盘缓存落在同一个私有目录下（asset_cache/）；拿不到 filesDir
-  // 时为 null，取图退化为分层直取。
-  AssetCache.init(filesDir: DshDevice.filesDir);
+  // 时为 null，取图退化为分层直取。Android 原生通道不实现 filesDir，
+  // 用与 DshLog 相同的私有目录兜底（否则缓存永远显示「未启用」）。
+  final assetFilesDir = DshDevice.filesDir ??
+      (defaultTargetPlatform == TargetPlatform.android
+          ? DshLog.androidFilesDir
+          : null);
+  AssetCache.init(filesDir: assetFilesDir);
   // 偏好异步加载（失败保留默认，绝不让聊天页起不来）；load() 末尾 notifyListeners
   // 会触发这里的监听，把持久化的「诊断日志」开关同步给 DshLog.enabled。
   appSettings.addListener(_syncDiagLog);

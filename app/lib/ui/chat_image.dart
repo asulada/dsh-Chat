@@ -11,6 +11,7 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../bridge/asset_cache.dart';
 import '../bridge/content.dart';
 import '../bridge/gateway.dart';
 import '../design/tokens.dart';
@@ -86,7 +87,13 @@ class _DsChatImageState extends State<DsChatImage> {
       _error = null;
     });
     try {
-      final bytes = await widget.fetcher(widget.ref);
+      final cache = AssetCache.instance;
+      final bytes = AssetCache.enabled && cache != null
+          ? await cache.loadImmutable(
+              'chat:${widget.ref.cacheKey}',
+              () => widget.fetcher(widget.ref),
+            )
+          : await widget.fetcher(widget.ref);
       _bytesCache[widget.ref.cacheKey] = bytes;
       if (!mounted) return;
       setState(() {

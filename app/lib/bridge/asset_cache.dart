@@ -106,11 +106,30 @@ class AssetCache {
     return bytes;
   }
 
+  /// 不可变内容（聊天附件 sha256 / image-handoff）取字节：
+  /// 内容寻址、永不改，命中过就一直用，不再校验、不再打桥。
+  Future<Uint8List> loadImmutable(
+    String key,
+    Future<Uint8List> Function() fetch,
+  ) async {
+    if (!enabled) return fetch();
+    _ensureScanned();
+    final entry = _readEntry(key);
+    if (entry != null) {
+      _touch(key);
+      return entry.bytes;
+    }
+    final bytes = await fetch();
+    await store(key, bytes, immutable: true);
+    return bytes;
+  }
+
   /// 落盘（超过单张上限、缓存目录不可写时静默跳过）。
   Future<void> store(
     String key,
     Uint8List bytes, {
     String? etag,
+    bool immutable = false,
   }) async {
     if (bytes.length > maxEntryBytes) return;
     _ensureScanned();
@@ -121,7 +140,10 @@ class AssetCache {
       final header = jsonEncode({
         'p': key,
         'e': etag ?? '',
-        't': _now().add(freshFor).millisecondsSinceEpoch,
+        // 不可变内容给一个「永久新鲜」截止（约 292 年），省一次桥校验。
+        't': immutable
+            ? _now().add(const Duration(days: 106751)).millisecondsSinceEpoch
+            : _now().add(freshFor).millisecondsSinceEpoch,
         's': bytes.length,
       });
       final sink = tmp.openWrite();

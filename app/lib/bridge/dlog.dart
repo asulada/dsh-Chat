@@ -32,10 +32,13 @@ class DshLog {
       return '$filesDir/$fileName';
     }
     if (defaultTargetPlatform == TargetPlatform.android) {
-      return '/data/data/com.dsh.dshchat/files/$fileName';
+      return '$androidFilesDir/$fileName';
     }
     return fileName;
   }
+
+  /// Android 应用私有 files 目录（原生通道不提供 filesDir 时兜底）。
+  static const String androidFilesDir = '/data/data/com.dsh.dshchat/files';
 
   /// main() 里初始化；失败静默（日志绝不能影响业务）。
   static void init(String path) {

@@ -293,6 +293,14 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
 - `gradle wrapper 下载慢` —— distributionUrl 用 `mirrors.cloud.tencent.com/gradle/`。
 - `空快照树` —— Flutter 自绘界面 uiautomator 树可能没文字：`adb_ui` 自动 OCR 兜底，或 `adb_ocr`。
 - `adb install 互相卡死` —— 多个 `adb install` 并存会全部挂住（设备 `mCurrentFocus=null`、应用装不上也起不来）：`ps -ef | grep "adb .*install" | awk '{print $2}' | xargs kill` 后 `adb kill-server && adb start-server`。
+- `v41 adb 抢设备` —— `tools/sdk/platform-tools/adb`（v41）在本机会直接 `[segfault in libadb.so]`，
+  还会把设备从 `/usr/bin/adb`（1.0.39）的服务上抢走，表现为一会儿能连一会儿 `no devices`。
+  **本机真机调试一律用 `/usr/bin/adb`**；被抢后 `for p in $(pgrep -x adb); do kill $p; done` 再
+  `/usr/bin/adb start-server`（别用 `pkill -f`，会误杀自己的 shell）。
+- `Android 缺 filesDir` —— 原生通道只给鸿蒙实现了 `filesDir`（`DshDevicePlugin.ets`），Android
+  的 `DshDevice.filesDir` 恒为 null，`AssetCache.init` 永远拿不到目录、设置页显示「未启用」。
+  口径：`DshLog.androidFilesDir = '/data/data/com.dsh.dshchat/files'`（改名包名时同步），
+  `main.dart` 里 Android 兜底这条；`run-as com.dsh.dshchat ls files/asset_cache` 可验落盘。
 - `RenderRepaintBoundary 导出图` —— 要 `import 'package:flutter/rendering.dart'` 与 `import 'dart:typed_data'`，否则编译报 "isn't a type"。
 - `gpt_markdown 任务列表溢出` —— 1.4.0 把 Material Checkbox 塞进 WidgetSpan，中文行高算出 ~10 万像素宽 → RenderFlex 溢出（debug 红底黄黑斜纹）：必须传 `checkboxBuilder` 自绘。
 - `gpt_markdown 任务列表圆点` —— 源码 `- [x] foo` 会先被 listMarker 吃掉成无序列表项：渲染前用 `normalizeTaskLists()` 去掉列表符号。
