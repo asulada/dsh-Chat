@@ -1,9 +1,10 @@
 /// 助手回复里的媒体块（桥 `media-blocks-v1`，2026-12-08 起消费）。
 ///
-/// ## 形状（来自 fork 桥的 media-blocks 投影；本仓 checkout 的桥文档
-/// `docs/api/asyncapi.yaml`/`docs/project/API.md` 截至 2026-12-08 还没有这个块，
-/// 客户端按「content 数组里的附加块」容错实现——桥侧投影上线即生效，
-/// 不认识的 type 仍按原逻辑忽略）
+/// ## 形状（桥 v2.24.0 起投影；`ADR-0012` / `src/host/chat/assistant-media.ts`）
+///
+/// 桥把 `assistant/message` 文本里**绝对路径 + 媒体扩展名**（视频/音频/svg）摘出来，
+/// 追加块；不读盘，所以「存在吗、多大」只有取字节那一步才知道。老桥没有这个块时，
+/// 客户端按「content 数组里的附加块」容错，不认识的 type 按原逻辑忽略。
 ///
 /// assistant/message 的 content 数组里会多出一种块：
 /// `{type:'media', mediaType:'image/png', path:'D:/x/frame1s.png', name:'frame1s.png'}`。

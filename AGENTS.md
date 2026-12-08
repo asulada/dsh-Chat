@@ -301,11 +301,12 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
   的 `DshDevice.filesDir` 恒为 null，`AssetCache.init` 永远拿不到目录、设置页显示「未启用」。
   口径：`DshLog.androidFilesDir = '/data/data/com.dsh.dshchat/files'`（改名包名时同步），
   `main.dart` 里 Android 兜底这条；`run-as com.dsh.dshchat ls files/asset_cache` 可验落盘。
-- `媒体块桥侧未投影` —— 上游桥只把助手正文里的图片投影成 `type:'image'`（`assistant-images.ts`）；
-  `type:'media'` 块（含视频/音频/文件，能力位 `media-blocks-v1`）是**社区分支**能力
-  （bridge `docs/project/decisions/ADR-0011-assistant-image-blocks.md`）。客户端 `bridge/media.dart`
-  已按附加块容错渲染，未投影前视频块不会出现——看到「助手回复里只有路径、没有播放器」先查桥版本，
-  别在客户端补投影。
+- `媒体块桥侧投影` —— 桥从 v2.24.0 起把助手正文里的**绝对媒体路径**投影成
+  `type:'media'` 块（能力位 `media-blocks-v1`，bridge `ADR-0012` 与
+  `src/host/chat/assistant-media.ts`）：只认助手消息、只认视频/音频/svg、不读盘；
+  客户端 `bridge/media.dart` 按块解析后走 `roots/resolve` + `content`（带 Range）取字节。
+  看到「回复里只有路径、没有播放器」先确认桥进程是不是旧版本（桥是 DSH 进程内插件，
+  **改完要重启进程才生效**），别在客户端补第二套文本解析。
 - `video_player 没有鸿蒙实现` —— `video_player`/`video_player_avfoundation` 只有 Android/iOS；
   鸿蒙上 HAP 照常编过（插件注册跳过），但运行时没有解码器，必须靠
   `lib/ui/media_player.dart` 的 `inlineVideoSupported` 平台闸降级成文件行。加平台先改这一处。
