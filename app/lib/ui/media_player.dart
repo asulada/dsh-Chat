@@ -109,6 +109,9 @@ class _DsVideoTileState extends State<DsVideoTile> {
   String? _error;
   bool _loading = false;
 
+  /// 纹理路径解码失败：内嵌不可用，但全屏（platformView）可能可以。
+  bool _decodeBlocked = false;
+
   @override
   void dispose() {
     _controller?.removeListener(_onTick);
@@ -134,6 +137,14 @@ class _DsVideoTileState extends State<DsVideoTile> {
       final controller = VideoPlayerController.networkUrl(
         source.uri,
         httpHeaders: source.headers,
+        // Android 走 PlatformView（SurfaceView）而不是纹理：本机真机
+        // （HarmonyOS 兼容层的 HiSilicon 解码器）在纹理路径上
+        // `setPortMode DynamicANWBuffer failed` → 解码器初始化即失败；
+        // SurfaceView 直接把解码输出贴给窗口，实测可播。iOS 保持纹理。
+        // 内嵌一律用纹理：SurfaceView（platformView）虽然能绕开部分设备的
+        // 解码器纹理限制，但它不随列表滚动（画面“贴”在窗口上），不能放在
+        // 聊天流里。纹理解不开的设备走下面的「全屏播放」兜底。
+        viewType: VideoViewType.textureView,
       );
       await controller.initialize();
       if (!mounted) {
@@ -164,6 +175,9 @@ class _DsVideoTileState extends State<DsVideoTile> {
       if (!mounted) return;
       setState(() {
         _loading = false;
+        // 纹理路径解不开（多见于 HarmonyOS 兼容层的 HiSilicon 解码器）：
+        // 内嵌放弃，改提示全屏播放（那里用 platformView，真机实测可播）。
+        _decodeBlocked = Platform.isAndroid;
         _error = '视频打不开';
       });
     }
@@ -260,10 +274,28 @@ class _DsVideoTileState extends State<DsVideoTile> {
     );
   }
 
+  Future<void> _openFullscreen() async {
+    final ok = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => FullscreenVideoPage(
+          block: widget.block,
+          resolver: widget.resolver,
+          colors: widget.colors,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (ok == true) {
+      // 返回后内嵌不必再试：标记失败态保持，「点按」仍进全屏。
+      setState(() => _loading = false);
+    }
+  }
+
   Widget _placeholder() {
     final failed = _error != null;
+    final blocked = _decodeBlocked;
     return InkWell(
-      onTap: _start,
+      onTap: blocked ? _openFullscreen : _start,
       borderRadius: BorderRadius.circular(DsSpacing.codeBlockRadius),
       child: Container(
         width: 260,
@@ -288,7 +320,11 @@ class _DsVideoTileState extends State<DsVideoTile> {
               )
             else
               Icon(
-                failed ? Icons.error_outline : Icons.play_circle_outline,
+                blocked
+                    ? Icons.fullscreen
+                    : (failed
+                          ? Icons.error_outline
+                          : Icons.play_circle_outline),
                 size: 20,
                 color: failed ? widget.colors.link : widget.colors.labelTertiary,
               ),
@@ -307,9 +343,11 @@ class _DsVideoTileState extends State<DsVideoTile> {
                     ),
                   ),
                   Text(
-                    _error == null
-                        ? (_loading ? '正在打开视频…' : '视频 · 点按播放')
-                        : '$_error，点按重试',
+                    blocked
+                        ? '当前设备不支持内嵌解码 · 点按全屏播放'
+                        : (_error == null
+                              ? (_loading ? '正在打开视频…' : '视频 · 点按播放')
+                              : '$_error，点按重试'),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: DsTypography.caption.copyWith(
@@ -337,4 +375,190 @@ String _clock(Duration value) {
   final mm = minutes.toString().padLeft(hours > 0 ? 2 : 1, '0');
   final ss = seconds.toString().padLeft(2, '0');
   return hours > 0 ? '$hours:$mm:$ss' : '$mm:$ss';
+}
+
+/// 全屏播放页（内嵌解码失败时的兜底，也适合手机小屏看长视频）。
+///
+/// 这里用 `VideoViewType.platformView`（SurfaceView）：它不随 Flutter 列表
+/// 滚动，但全屏页不滚动，正好把「解码器只能输出到 SurfaceView」的设备救回来。
+/// 返回时 `pop(true)`，调用方据此保留「点按重新全屏」的入口。
+class FullscreenVideoPage extends StatefulWidget {
+  const FullscreenVideoPage({
+    super.key,
+    required this.block,
+    required this.resolver,
+    required this.colors,
+  });
+
+  final ContentMediaRef block;
+  final MediaSourceResolver resolver;
+  final DsColors colors;
+
+  @override
+  State<FullscreenVideoPage> createState() => _FullscreenVideoPageState();
+}
+
+class _FullscreenVideoPageState extends State<FullscreenVideoPage> {
+  VideoPlayerController? _controller;
+  String? _error;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _start();
+  }
+
+  @override
+  void dispose() {
+    _controller?.removeListener(_onTick);
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  void _onTick() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _start() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    Uri? uri;
+    try {
+      final source = await widget.resolver(widget.block);
+      uri = source.uri;
+      final controller = VideoPlayerController.networkUrl(
+        source.uri,
+        httpHeaders: source.headers,
+        viewType: VideoViewType.platformView,
+      );
+      await controller.initialize();
+      if (!mounted) {
+        await controller.dispose();
+        return;
+      }
+      controller.addListener(_onTick);
+      setState(() {
+        _controller = controller;
+        _loading = false;
+      });
+      await controller.play();
+    } catch (e) {
+      DshLog.w(
+        'video fullscreen failed: ${widget.block.name} '
+        '${e is PlatformException ? '${e.code} | ${e.message} | ${e.details}' : e} '
+        'uri=$uri',
+      );
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = e is PlatformException ? '视频解码失败' : '视频打不开';
+      });
+    }
+  }
+
+  Future<void> _toggle() async {
+    final controller = _controller;
+    if (controller == null) return;
+    if (controller.value.isPlaying) {
+      await controller.pause();
+    } else {
+      if (controller.value.position >= controller.value.duration) {
+        await controller.seekTo(Duration.zero);
+      }
+      await controller.play();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = _controller;
+    final ready = controller != null && controller.value.isInitialized;
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        title: Text(
+          widget.block.name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
+      body: SafeArea(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (_loading)
+              const CircularProgressIndicator(color: Colors.white)
+            else if (!ready)
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.error_outline, color: Colors.white, size: 40),
+                  const SizedBox(height: 12),
+                  Text(
+                    _error ?? '视频打不开',
+                    style: const TextStyle(color: Colors.white70),
+                  ),
+                  const SizedBox(height: 16),
+                  TextButton(
+                    onPressed: _start,
+                    child: const Text('重试'),
+                  ),
+                ],
+              )
+            else ...[
+              Expanded(
+                child: GestureDetector(
+                  onTap: _toggle,
+                  child: Center(
+                    child: AspectRatio(
+                      aspectRatio: controller.value.aspectRatio,
+                      child: VideoPlayer(controller),
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                child: Row(
+                  children: [
+                    IconButton(
+                      onPressed: _toggle,
+                      icon: Icon(
+                        controller.value.isPlaying
+                            ? Icons.pause
+                            : Icons.play_arrow,
+                        color: Colors.white,
+                      ),
+                    ),
+                    Expanded(
+                      child: VideoProgressIndicator(
+                        controller,
+                        allowScrubbing: true,
+                        colors: const VideoProgressColors(
+                          playedColor: Colors.white,
+                          bufferedColor: Colors.white24,
+                          backgroundColor: Colors.white12,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Text(
+                      '${_clock(controller.value.position)} / '
+                      '${_clock(controller.value.duration)}',
+                      style: const TextStyle(color: Colors.white70, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
 }

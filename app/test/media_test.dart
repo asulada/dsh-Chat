@@ -130,6 +130,32 @@ void main() {
     });
   });
 
+  group('正文降级识别', () {
+    test('正文里的视频/音频绝对路径被认出，最多 3 条且去重', () {
+      const text = '已生成 /media/a/x.mp4 和 /media/a/x.mp4 还有 /media/a/y.wav，'
+          '以及 /media/a/z.mp3，第四条 /media/a/w.m4a 不显示。';
+      final refs = mediaRefsFromText(text);
+      expect(refs.map((r) => r.path), [
+        '/media/a/x.mp4',
+        '/media/a/y.wav',
+        '/media/a/z.mp3',
+      ]);
+      expect(refs.first.mediaType, 'video/mp4');
+      expect(refs.last.name, 'z.mp3');
+    });
+
+    test('句末标点/反引号不粘进路径；图片与文档路径不收', () {
+      const text = '看图 `/media/a/b.png`，文档 /media/a/c.md，视频 /media/a/d.mp4。';
+      final refs = mediaRefsFromText(text);
+      expect(refs.map((r) => r.path), ['/media/a/d.mp4']);
+    });
+
+    test('相对路径不认；空正文返回空表', () {
+      expect(mediaRefsFromText('out/test.mp4 与 ./test.mp4'), isEmpty);
+      expect(mediaRefsFromText(''), isEmpty);
+    });
+  });
+
   group('inlineVideoSupported', () {
     test('Android 与 iOS 开闸（2026-12-08 起 iOS 用 avfoundation 2.12.5）', () {
       expect(
@@ -153,3 +179,4 @@ void main() {
     });
   });
 }
+

@@ -331,3 +331,82 @@ class _MediaFileTile extends StatelessWidget {
     );
   }
 }
+
+/// 桥未投影媒体块时的正文降级：认出视频/音频绝对路径 → 先 resolve，
+/// 解析得到的才渲染（解析不到静默不显示，正文不动）。
+///
+/// 与 [DsMediaList] 的区别只在「素材从哪来」：这里从正文文本里认路径，
+/// 块本体仍走同一条渲染管线，桥侧投影上线后本组件自然闲置（块优先）。
+class DsInlineMediaFromText extends StatefulWidget {
+  const DsInlineMediaFromText({
+    super.key,
+    required this.text,
+    required this.fetcher,
+    required this.colors,
+  });
+
+  final String text;
+  final MediaFetcher fetcher;
+  final DsColors colors;
+
+  @override
+  State<DsInlineMediaFromText> createState() => _DsInlineMediaFromTextState();
+}
+
+class _DsInlineMediaFromTextState extends State<DsInlineMediaFromText> {
+  List<ContentMediaRef> _resolved = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _probe();
+  }
+
+  @override
+  void didUpdateWidget(DsInlineMediaFromText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 流式内容逐帧变长：同一个文件路径只探一次，路径集合变了才重探。
+    if (widget.text != oldWidget.text &&
+        _pathsOf(widget.text) != _pathsOf(oldWidget.text)) {
+      _probe();
+    }
+  }
+
+  String? _lastProbe;
+  Set<String> _pathsOf(String text) =>
+      mediaRefsFromText(text).map((r) => r.path).toSet();
+
+  Future<void> _probe() async {
+    final refs = mediaRefsFromText(widget.text);
+    if (refs.isEmpty) return;
+    final key = refs.map((r) => r.path).join('\n');
+    if (key == _lastProbe) return;
+    _lastProbe = key;
+    final ok = <ContentMediaRef>[];
+    for (final ref in refs) {
+      try {
+        await gatewayResolvePath(widget.fetcher.gateway, ref.path);
+        ok.add(ref);
+      } on RequestException {
+        // 路径不在授权根 / 文件已删：不当媒体显示，正文照旧。
+      } catch (e) {
+        DshLog.w('inline media probe failed: ${ref.path} $e');
+      }
+    }
+    if (!mounted) return;
+    setState(() => _resolved = ok);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_resolved.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: DsMediaList(
+        blocks: _resolved,
+        fetcher: widget.fetcher,
+        colors: widget.colors,
+      ),
+    );
+  }
+}

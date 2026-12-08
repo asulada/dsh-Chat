@@ -153,3 +153,46 @@ List<ContentMediaRef> mediaRefsOf(dynamic content) {
 
 /// 单条消息最多渲染几条媒体块（与桥 `MEDIA_BLOCK_MAX_PER_MESSAGE` 同值）。
 const int maxMediaPerMessage = 8;
+
+/// 正文「裸媒体路径」降级显示的上限（桥没投影媒体块时，视频/音频只留 3 条）。
+const int maxMediaFromText = 3;
+
+/// 路径 token：从 `/` 起，到空白或常见中英文标点为止。
+/// 前面不能是路径字符（`./x.mp4`、`out/x.mp4` 里的斜杠都不算绝对路径起点）。
+final RegExp _pathToken =
+    RegExp(r'(?<![A-Za-z0-9._~-])/[^\s`"<>()\[\]{}（），。；：！？【】]+');
+
+/// 从助手正文里认出**绝对路径形式的视频/音频文件**。
+///
+/// 桥把媒体投影成 `type:'media'` 块之前，助手回复里的 `../out.mp4` 只是一段
+/// 纯文本；客户端按「以 `/` 开头 + 扩展名是已知视频/音频」做**降级**识别，
+/// 让真机至少能点开播。图片不在其列（图片有自己的 image 块/handoff 通道）。
+///
+/// 误判兜底在 UI 侧：`DsInlineMediaFromText` 会先 `roots/resolve`，解析不到
+/// 的文件直接不显示，正文一个字不改。
+List<ContentMediaRef> mediaRefsFromText(String text) {
+  if (text.isEmpty) return const [];
+  final out = <ContentMediaRef>[];
+  final seen = <String>{};
+  for (final match in _pathToken.allMatches(text)) {
+    var path = match.group(0)!;
+    // 句末标点（英文逗号/句号/分号）不算路径。
+    while (path.isNotEmpty && '.,;:!?'.contains(path[path.length - 1])) {
+      path = path.substring(0, path.length - 1);
+    }
+    if (path.length < 2) continue;
+    final mediaType = mediaTypeForName(baseNameOf(path));
+    if (!mediaType.startsWith('video/') &&
+        !mediaType.startsWith('audio/')) {
+      continue;
+    }
+    if (!seen.add(path)) continue;
+    out.add(ContentMediaRef(
+      mediaType: mediaType,
+      path: path,
+      name: baseNameOf(path),
+    ));
+    if (out.length >= maxMediaFromText) break;
+  }
+  return out;
+}

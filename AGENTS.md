@@ -309,6 +309,15 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
 - `video_player 没有鸿蒙实现` —— `video_player`/`video_player_avfoundation` 只有 Android/iOS；
   鸿蒙上 HAP 照常编过（插件注册跳过），但运行时没有解码器，必须靠
   `lib/ui/media_player.dart` 的 `inlineVideoSupported` 平台闸降级成文件行。加平台先改这一处。
+- `HiSilicon 纹理解码失败` —— HarmonyOS 兼容层的华为机（HJE-AN20 实测）上
+  `video_player` 纹理路径报 `setPortMode DynamicANWBuffer failed` → MediaCodec 初始化即失败，
+  换 `viewType: platformView`（SurfaceView）能播，但 **SurfaceView 不随列表滚动**
+  （画面贴在窗口上，滚动错位）。口径：内嵌用纹理；失败时提示「点按全屏播放」，
+  全屏页 `FullscreenVideoPage` 用 platformView——不要在聊天流里直接用 platformView。
+- `媒体路径正文降级` —— 桥没投影 `type:'media'` 时，`bridge/media.dart` 的
+  `mediaRefsFromText` 从助手正文认「以 / 开头 + 视频/音频扩展名」的路径（≤3 条），
+  `DsInlineMediaFromText` 先 `roots/resolve` 再渲染，解析不到静默跳过。桥投影上线后块优先，
+  这条只作兜底；别把它扩成通用文本解析器。
 - `RenderRepaintBoundary 导出图` —— 要 `import 'package:flutter/rendering.dart'` 与 `import 'dart:typed_data'`，否则编译报 "isn't a type"。
 - `gpt_markdown 任务列表溢出` —— 1.4.0 把 Material Checkbox 塞进 WidgetSpan，中文行高算出 ~10 万像素宽 → RenderFlex 溢出（debug 红底黄黑斜纹）：必须传 `checkboxBuilder` 自绘。
 - `gpt_markdown 任务列表圆点` —— 源码 `- [x] foo` 会先被 listMarker 吃掉成无序列表项：渲染前用 `normalizeTaskLists()` 去掉列表符号。

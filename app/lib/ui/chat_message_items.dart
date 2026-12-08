@@ -382,6 +382,14 @@ class MessageItem extends StatelessWidget {
                     colors: colors,
                   ),
                 ),
+              // 桥还没投影媒体块时，正文里的视频/音频路径做降级渲染
+              // （块优先；解析不到的路径静默跳过）。
+              if (message.media.isEmpty && mediaFetcher != null)
+                DsInlineMediaFromText(
+                  text: message.text,
+                  fetcher: mediaFetcher!,
+                  colors: colors,
+                ),
               DsMessageActions(
                 colors: colors,
                 text: message.text,
