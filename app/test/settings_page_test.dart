@@ -98,9 +98,10 @@ void main() {
 
   testWidgets('diagnostics switch is wired', (tester) async {
     await pump(tester);
-    // 五个 Switch：字号跟随系统、显示代码工作视图（通用）、
-    // 输入时自动滚到底部（通用）、更新走代理（关于）、记录诊断日志。
-    expect(find.byType(Switch), findsNWidgets(5));
+    // 六个 Switch：字号跟随系统、显示代码工作视图（通用）、
+    // 输入时自动滚到底部（通用）、缓存图片到本地（通用）、更新走代理（关于）、
+    // 记录诊断日志。
+    expect(find.byType(Switch), findsNWidgets(6));
     final diagRow = find
         .ancestor(of: find.text('记录诊断日志'), matching: find.byType(Row))
         .first;
@@ -110,6 +111,22 @@ void main() {
     expect(diag.value, isTrue);
     diag.onChanged!(false);
     expect(appSettings.diagLog, isFalse);
+  });
+
+  testWidgets('缓存图片到本地：默认开，关掉后偏好跟着变', (tester) async {
+    await pump(tester);
+    final row = find
+        .ancestor(of: find.text('缓存图片到本地'), matching: find.byType(Row))
+        .first;
+    final sw = tester.widget<Switch>(
+      find.descendant(of: row, matching: find.byType(Switch)),
+    );
+    // 用户 2026-12-08 拍板「做个开关，默认打开」。
+    expect(sw.value, isTrue);
+    sw.onChanged!(false);
+    expect(appSettings.assetDiskCache, isFalse);
+    // 开关旁边就是「清理图片缓存」行（占用 + 一键清空）。
+    expect(find.text('清理图片缓存'), findsOneWidget);
   });
 
   testWidgets('更新走代理：开关与地址分离，关着时不用代理', (tester) async {

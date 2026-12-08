@@ -258,6 +258,14 @@ class _GeneralSection extends StatelessWidget {
           value: appSettings.inputJumpToBottom,
           onChanged: appSettings.setInputJumpToBottom,
         ),
+        _SwitchRow(
+          colors: c,
+          title: '缓存图片到本地',
+          description: '正文里的工作区图片按路径+版本存到应用私有目录，第二次查看不再联网',
+          value: appSettings.assetDiskCache,
+          onChanged: appSettings.setAssetDiskCache,
+        ),
+        _CacheClearRow(colors: c),
       ],
     );
   }
@@ -529,3 +537,91 @@ class _AboutSectionState extends State<_AboutSection> {
 /// 检查新版本（真机反馈 2026-11-04 第 9 项）：拉本仓 GitHub Release，
 /// 与 `_appVersion` 比完整 semver；有新版用系统下载器下载 APK
 /// （通知栏提示，用户点通知进安装流程）。
+
+// ---------- 图片磁盘缓存 ----------
+
+/// 「清理图片缓存」行：显示当前占用（进入设置页时异步扫一遍目录），点按先问一句。
+///
+/// 缓存本身在 `bridge/asset_cache.dart`；开关（默认开）在「通用」区，
+/// 这一行只负责「看用了多少 / 一键清空」（2026-12-08 用户要求加开关时顺带要的口子）。
+class _CacheClearRow extends StatefulWidget {
+  const _CacheClearRow({required this.colors});
+
+  final DsColors colors;
+
+  @override
+  State<_CacheClearRow> createState() => _CacheClearRowState();
+}
+
+class _CacheClearRowState extends State<_CacheClearRow> {
+  String _label = '…';
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_refresh());
+  }
+
+  Future<void> _refresh() async {
+    final cache = AssetCache.instance;
+    final label = cache == null ? '不可用' : await cache.usageLabel();
+    if (!mounted) return;
+    setState(() => _label = label);
+  }
+
+  Future<void> _clear() async {
+    final cache = AssetCache.instance;
+    final messenger = ScaffoldMessenger.of(context);
+    if (cache == null) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('当前设备没有可写的缓存目录', style: DsTypography.small),
+        ),
+      );
+      return;
+    }
+    final before = _label;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('清理图片缓存？'),
+        content: Text(
+          '当前 $before，清空后图片会重新联网取一次（不影响宿主机上的文件）。',
+          style: DsTypography.small,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('清空'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final removed = await cache.clear();
+    await _refresh();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          '已清理 $removed 个缓存文件（$before → $_label）',
+          style: DsTypography.small,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _ActionRow(
+      colors: widget.colors,
+      icon: Icons.cleaning_services_outlined,
+      title: '清理图片缓存',
+      subtitle: '当前占用 $_label，清空后按需重取',
+      onTap: _clear,
+    );
+  }
+}

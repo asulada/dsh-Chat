@@ -20,6 +20,7 @@ import 'package:flutter/services.dart';
 import 'dart:async';
 
 import '../bridge/apk_download.dart';
+import '../bridge/asset_cache.dart';
 import '../bridge/bridge_version.dart';
 import '../bridge/credentials.dart';
 import '../bridge/dlog.dart';

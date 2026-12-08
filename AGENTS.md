@@ -378,6 +378,7 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
   只改本地、不发请求），再 `_scheduleSessionsRefresh()` **等过 3.5s 缓存窗口**拉一趟真值对齐。
   **别**在发送当下就 `loadSessions()`：桥那份还是缓存里的旧快照，拉回来会把乐观值改回旧值、
   行又跳回去。回归 `app/test/session_order_test.dart` 两例。
+- `资源文件磁盘缓存的落点` —— 用户口径（2026-12-08）是「缓存写手机本地盘、桥不动，做个开关，默认打开」。我当时把「切帧 / etag / pread / 不用在桥里算 sha256」读出了「要改桥」的味道，反过去问了一句，被反问「为什么要改桥侧」——教训：请求的两端，桥**本来就是其中一端**，「0 请求 0 字节」只可能发生在客户端；桥那边再怎么缓存，对桥而言仍是一次请求、一批字节。实现见 `app/lib/bridge/asset_cache.dart`：键 = 绝对路径 + **客户端自算**的弱 etag（`W/"<size base36>-<mtime base36>"`，与桥 `etagFromStat()` 同算法，bridge `src/host/file-service.ts:414-421`），新鲜窗口 10 分钟直接读盘不走网、过窗口先 `roots/resolve` 比 etag、变了才取内容落盘；桥的 openapi 没有 etag 字段，这里不许因此去改协议。开关「设置 → 通用 → 图片磁盘缓存」默认开，旁边「清理图片缓存」。回归 `app/test/asset_cache_test.dart`。
 - `analyze 报一堆未定义名字` —— 合并冲突「两边都留」很容易漏掉某个方法的闭合 `}`，之后整个文件的成员被解析进上一个方法体，下游表现却是**别处**报几十上百条 `Undefined name 'xxx'` + `Missing concrete implementation of 'State.build'`（实测 `app/lib/design/app_settings.dart` 少一个 `}` → `app/lib/ui/chat_list.dart` 一次报 123 条）。看到这种「成片未定义」，先 `flutter analyze <单个文件>` 拿到最上游那条 `Expected to find '}'`，别顺着下游名字去找定义。
 - `iOS CI 编不过 video_player_avfoundation` —— release.yml 的 ios job 报
   `Extra argument 'isolation' in call`（AVFactory.swift:120）+

@@ -7,7 +7,7 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../bridge/gateway_rest.dart';
+import '../bridge/asset_cache.dart';
 import '../design/tokens.dart';
 import 'chat_state.dart';
 import 'image_viewer.dart';
@@ -153,17 +153,14 @@ String? sessionCwdOf(ChatState state) {
 /// 真机反馈 2026-12-03：`![](app/build/shots/x.png)` 这类工作区图片在手机上
 /// 原本是灰底裂图（手机看不到宿主机的文件）。桥本来就有这两条只读端点
 /// （Bearer 鉴权、限定授权根），只是渲染层从没走过 —— 这里补上。
+///
+/// 2026-12-08 起先过一层磁盘缓存（`bridge/asset_cache.dart`）：同一张图第二次
+/// 进屏连 `resolve` 都不发，实测口径见那个文件的头注释。
 Future<Uint8List> loadWorkspaceImageBytes(
   ChatState state,
   String absolutePath,
-) async {
-  final resolved = await gatewayResolvePath(state.gateway, absolutePath);
-  final bytes = await gatewayReadFileBytes(
-    state.gateway,
-    resolved.rootId,
-    resolved.path,
-  );
-  return Uint8List.fromList(bytes);
+) {
+  return loadWorkspaceImageBytesCached(state.gateway, absolutePath);
 }
 
 /// 图片取不到时的提示：手机端只弹一条，不打断阅读。

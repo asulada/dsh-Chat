@@ -165,6 +165,13 @@ class AppSettings extends ChangeNotifier {
   /// 只有点发送才跳。这个开关默认打开（＝既有行为），关掉后「打字就跳」消失，
   /// 发送、模型回复这些仍然贴底。
   bool _inputJumpToBottom = true;
+
+  /// 「缓存图片到本地」：正文里的工作区图片按 (路径, 弱 etag) 存到 app 私有目录，
+  /// 第二次进屏不再联网（`bridge/asset_cache.dart`）。
+  ///
+  /// 用户 2026-12-08 拍板：缓存写手机本地盘、桥不动、这个开关**默认打开**。
+  bool _assetDiskCache = true;
+
   /// 更新检查与 APK 下载的代理（`socks5://host:port` / `http://host:port`，
   /// 空串 = 直连）。dart:io 不读系统代理，必须 App 内自己给（2026-12-02）。
   String _updateProxy = '';
@@ -183,6 +190,7 @@ class AppSettings extends ChangeNotifier {
   FoldedReplies get foldedReplies => _foldedReplies;
   bool get codeWorkView => _codeWorkView;
   bool get inputJumpToBottom => _inputJumpToBottom;
+  bool get assetDiskCache => _assetDiskCache;
   String get updateProxy => _updateProxy;
   bool get updateProxyEnabled => _updateProxyEnabled;
 
@@ -229,6 +237,7 @@ class AppSettings extends ChangeNotifier {
       _foldedReplies = FoldedReplies.fromJsonName(fr is String ? fr : null);
       _codeWorkView = j['codeWorkView'] == true;
       _inputJumpToBottom = j['inputJumpToBottom'] != false;
+      _assetDiskCache = j['assetDiskCache'] != false;
       final up = j['updateProxy'];
       _updateProxy = up is String ? up.trim() : '';
       _updateProxyEnabled = j['updateProxyEnabled'] == true;
@@ -252,6 +261,7 @@ class AppSettings extends ChangeNotifier {
           'foldedReplies': _foldedReplies.jsonName,
           'codeWorkView': _codeWorkView,
           'inputJumpToBottom': _inputJumpToBottom,
+          'assetDiskCache': _assetDiskCache,
           'updateProxy': _updateProxy,
           'updateProxyEnabled': _updateProxyEnabled,
         }),
@@ -328,6 +338,14 @@ class AppSettings extends ChangeNotifier {
   void setInputJumpToBottom(bool v) {
     if (_inputJumpToBottom == v) return;
     _inputJumpToBottom = v;
+    notifyListeners();
+    _save();
+  }
+
+  /// 图片磁盘缓存开闸/关闸；关掉后已缓存的字节仍留在盘上（设置页有「清理」）。
+  void setAssetDiskCache(bool v) {
+    if (_assetDiskCache == v) return;
+    _assetDiskCache = v;
     notifyListeners();
     _save();
   }

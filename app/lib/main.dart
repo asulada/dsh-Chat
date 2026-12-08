@@ -15,6 +15,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'dart:async';
 
+import 'bridge/asset_cache.dart';
 import 'bridge/credentials.dart';
 import 'bridge/device.dart';
 import 'bridge/device_tools_binder.dart';
@@ -42,14 +43,19 @@ Future<void> main() async {
   // 鸿蒙端只有原生能给出绝对路径（DshDevice.filesDir）。
   await DshDevice.init();
   DshLog.init(DshLog.resolvePath(filesDir: DshDevice.filesDir));
+  // 图片磁盘缓存落在同一个私有目录下（`<filesDir>/asset_cache`）；拿不到目录就不缓存。
+  AssetCache.init(filesDir: DshDevice.filesDir);
   // 偏好异步加载（失败保留默认，绝不让聊天页起不来）；load() 末尾 notifyListeners
-  // 会触发这里的监听，把持久化的「诊断日志」开关同步给 DshLog.enabled。
-  appSettings.addListener(_syncDiagLog);
+  // 会触发这里的监听，把持久化的开关同步给 DshLog / AssetCache 这两个静态闸门。
+  appSettings.addListener(_syncSettings);
   appSettings.load();
   runApp(const DshChatApp());
 }
 
-void _syncDiagLog() => DshLog.enabled = appSettings.diagLog;
+void _syncSettings() {
+  DshLog.enabled = appSettings.diagLog;
+  AssetCache.enabled = appSettings.assetDiskCache;
+}
 
 class DshChatApp extends StatelessWidget {
   const DshChatApp({super.key});
