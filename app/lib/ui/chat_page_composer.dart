@@ -119,10 +119,13 @@ Widget buildChatComposer({
           colors: colors,
           onClear: state.clearQuote,
           // 点横幅滚到原消息（真机反馈：引用了想回看原文只能手翻）。
-          onTap: () => state.revealMessage(
-            seq: quote.messageSeq,
-            fromUser: quote.author == QuoteAuthor.you,
-          ),
+          // 正文选段没有锚点（seq = -1），点了不跳。
+          onTap: quote.rowKey == null
+              ? null
+              : () => state.revealMessage(
+                    seq: quote.messageSeq,
+                    fromUser: quote.author == QuoteAuthor.you,
+                  ),
         ),
       ),
       composer,

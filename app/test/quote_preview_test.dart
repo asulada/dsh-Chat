@@ -249,6 +249,49 @@ void main() {
     expect(find.text('（无文字内容）'), findsOneWidget);
   });
 
+  group('正文选段引用（2026-12-08）', () {
+    test('selection 工厂：seq = -1、来源「正文」、无锚点行', () {
+      final q = QuoteTarget.selection('选中的半句话');
+      expect(q.messageSeq, -1);
+      expect(q.author, QuoteAuthor.body);
+      expect(q.authorLabel, '正文');
+      expect(q.rowKey, isNull);
+      expect(q.fullText, '选中的半句话');
+    });
+
+    test('发送文案头不带 seq', () {
+      final q = QuoteTarget.selection('选中的半句话');
+      expect(q.composeLabel, '引用（正文）');
+      expect(
+        composeQuotedMessage(q, '继续'),
+        '> 引用（正文）：选中的半句话\n\n继续',
+      );
+    });
+
+    test('普通引用仍带 seq', () {
+      expect(_target(seq: 7).composeLabel, '引用（#7 助手）');
+      expect(_target(seq: 7).rowKey, 'a7');
+      expect(
+        QuoteTarget.fromRole(messageSeq: 3, role: 'user', text: 'x').rowKey,
+        'u3',
+      );
+    });
+
+    test('菜单里的「引用」排在最前，平台项原样保留', () {
+      var quoted = 0;
+      final items = selectionQuoteMenuItems(
+        const [
+          ContextMenuButtonItem(label: '复制', onPressed: null),
+          ContextMenuButtonItem(label: '全选', onPressed: null),
+        ],
+        () => quoted++,
+      );
+      expect(items.map((e) => e.label), ['引用', '复制', '全选']);
+      items.first.onPressed!();
+      expect(quoted, 1);
+    });
+  });
+
   testWidgets('空正文不渲染「引用」', (tester) async {
     var called = false;
     await tester.pumpWidget(

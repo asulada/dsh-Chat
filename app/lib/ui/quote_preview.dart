@@ -16,7 +16,10 @@ import '../design/tokens.dart';
 /// 免得调用方各自写 '你' / 'user' 造成口径漂移。
 enum QuoteAuthor {
   you('你'),
-  assistant('助手');
+  assistant('助手'),
+
+  /// 正文里框选出来的片段（2026-12-08）：不归属某一条消息，只标「正文」。
+  body('正文');
 
   const QuoteAuthor(this.label);
 
@@ -37,6 +40,18 @@ class QuoteTarget {
     this.messageId,
   }) : fullText = text,
        text = _clip(text);
+
+  /// 正文里框选的一段文字（长按选中 → 菜单「引用」）。
+  ///
+  /// 选段可能横跨多条消息，也可能只是半句，所以不归到某个 seq 上：
+  /// [messageSeq] 记 -1，横幅与发送文案都不写 `#seq`。
+  factory QuoteTarget.selection(String text) {
+    return QuoteTarget(
+      messageSeq: -1,
+      author: QuoteAuthor.body,
+      text: text,
+    );
+  }
 
   /// 从消息角色字符串构造（'user' → 你，其它 → 助手）。
   ///
@@ -73,8 +88,24 @@ class QuoteTarget {
   /// 服务端消息 id（协议里有就带上，便于后续按 id 定位；可空）。
   final String? messageId;
 
-  /// 称呼（「你」/「助手」），给不 import 枚举的调用方用。
+  /// 称呼（「你」/「助手」/「正文」），给不 import 枚举的调用方用。
   String get authorLabel => author.label;
+
+  /// 发送文案里的引用头：选段没有 seq，只写来源。
+  String get composeLabel => messageSeq < 0
+      ? '引用（${author.label}）'
+      : '引用（#$messageSeq ${author.label}）';
+
+  /// 正文里对应的行主键（`u<seq>` / `a<seq>`，见 chat_rows.dart）；选段没有
+  /// 锚点，回 null（点横幅不做跳转）。
+  String? get rowKey {
+    if (messageSeq < 0) return null;
+    return switch (author) {
+      QuoteAuthor.you => 'u$messageSeq',
+      QuoteAuthor.assistant => 'a$messageSeq',
+      QuoteAuthor.body => null,
+    };
+  }
 
   static String _clip(String raw) {
     final runes = raw.runes;
@@ -120,7 +151,7 @@ const _foldTail = 8;
 String composeQuotedMessage(QuoteTarget quote, String input) {
   final shown = _foldLines(quote.fullText);
   final buf = StringBuffer()
-    ..write('> 引用（#${quote.messageSeq} ${quote.author.label}）：')
+    ..write('> ${quote.composeLabel}：')
     ..write(shown.first);
   for (final line in shown.skip(1)) {
     buf
@@ -258,4 +289,20 @@ class _ClearButton extends StatelessWidget {
       ),
     );
   }
+}
+
+
+/// 长按选中正文时，系统菜单里我们那一项要排在最**前**面。
+///
+/// [platformItems] 是当前平台的默认项（复制 / 全选 / iOS 的翻译与检索…）。
+/// 只重排、不改写：原来「引用」追加在末尾，Android 上要横滑到最后才看得见，
+/// 最常用的这一项反而最难按。
+List<ContextMenuButtonItem> selectionQuoteMenuItems(
+  List<ContextMenuButtonItem> platformItems,
+  VoidCallback onQuote,
+) {
+  return <ContextMenuButtonItem>[
+    ContextMenuButtonItem(label: '引用', onPressed: onQuote),
+    ...platformItems,
+  ];
 }
