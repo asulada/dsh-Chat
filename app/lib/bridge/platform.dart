@@ -155,6 +155,43 @@ class DshPlatform {
     }
   }
 
+  /// 多选相册（2026-12-08）：返回按勾选顺序排列的结果数组，每项形状同
+  /// [pickImage]（`{path,name,mediaType}` 或 `{error}`）；用户取消返回 null。
+  ///
+  /// [limit] 是本次最多能选几张（Android/iOS/鸿蒙都按它截断/限制；
+  /// 默认 6 与输入条单条消息的图片上限一致）。
+  static Future<List<Map<String, String>>?> pickImages({int limit = 6}) async {
+    try {
+      final raw = await _channel.invokeMethod<List<Object?>>(
+        'pickImages',
+        {'limit': limit},
+      );
+      if (raw == null) return null;
+      final out = <Map<String, String>>[];
+      for (final item in raw) {
+        if (item is! Map) continue;
+        final map = item.cast<Object?, Object?>();
+        final error = map['error'] as String?;
+        if (error != null && error.isNotEmpty) {
+          out.add({'error': error});
+          continue;
+        }
+        final path = map['path'] as String?;
+        if (path == null || path.isEmpty) continue;
+        out.add({
+          'path': path,
+          'name': map['name'] as String? ?? '',
+          'mediaType': map['mediaType'] as String? ?? '',
+        });
+      }
+      return out;
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
   /// 用系统浏览器打开链接（Gitee OAuth 授权页）。返回是否成功调起。
   static Future<bool> openUrl(String url) async {
     if (url.trim().isEmpty) return false;

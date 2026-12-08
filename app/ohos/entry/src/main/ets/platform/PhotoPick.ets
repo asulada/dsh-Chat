@@ -44,6 +44,30 @@ export async function pickImage(context: common.UIAbilityContext): Promise<Picke
   return cachePickedImage(context, result.photoUris[0]);
 }
 
+/**
+ * 多选（2026-12-08）：同一个 PhotoViewPicker，把 maxSelectNumber 放开到 limit，
+ * 逐个落盘后按选择顺序回数组。单张失败只在那一条里带 error，不影响同批其它张
+ * （与安卓/iOS 同口径）。用户取消返回 null。
+ */
+export async function pickImages(
+  context: common.UIAbilityContext,
+  limit: number
+): Promise<PickedPhoto[] | null> {
+  const picker = new photoAccessHelper.PhotoViewPicker();
+  const opts: photoAccessHelper.PhotoSelectOptions = new photoAccessHelper.PhotoSelectOptions();
+  opts.MIMEType = photoAccessHelper.PhotoViewMIMETypes.IMAGE_TYPE;
+  opts.maxSelectNumber = limit > 1 ? limit : 1;
+  const result: photoAccessHelper.PhotoSelectResult = await picker.select(opts);
+  if (result.photoUris.length === 0) {
+    return null;
+  }
+  const out: PickedPhoto[] = [];
+  for (const uri of result.photoUris) {
+    out.push(await cachePickedImage(context, uri));
+  }
+  return out;
+}
+
 /** 读相册 URI → 嗅探 → 必要时转码 → 写 cacheDir。 */
 async function cachePickedImage(context: common.UIAbilityContext, uri: string): Promise<PickedPhoto> {
   const out: PickedPhoto = new PickedPhoto();

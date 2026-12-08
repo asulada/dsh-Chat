@@ -49,18 +49,28 @@ void main() {
         .setMockMethodCallHandler(
       const MethodChannel('dsh/platform'),
       (method) {
-        if (method.method != 'pickImage') return null;
+        // 2026-12-08 起「相册」走多选通道（pickImages）；单选通道仍保留给
+        // 文件面板等其他入口，两条都按同一份文件名序列回。
+        if (method.method != 'pickImage' && method.method != 'pickImages') {
+          return null;
+        }
         pickCount += 1;
         final name = 'pic_$pickCount.png';
         File('${tmpDir.path}/$name').writeAsBytesSync(<int>[
           0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
           ...List<int>.filled(32, 0),
         ]);
-        return Future<Map<String, Object>>.value(<String, Object>{
+        final one = <String, Object>{
           'path': '${tmpDir.path}/$name',
           'name': name,
           'mediaType': 'image/png',
-        });
+        };
+        if (method.method == 'pickImages') {
+          return Future<List<Map<String, Object>>>.value(<Map<String, Object>>[
+            one,
+          ]);
+        }
+        return Future<Map<String, Object>>.value(one);
       },
     );
 

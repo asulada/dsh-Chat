@@ -61,16 +61,25 @@ void main() {
         .setMockMethodCallHandler(
       const MethodChannel('dsh/platform'),
       (method) {
-        if (method.method != 'pickImage') return null;
+        // 相册入口 2026-12-08 起走 pickImages（多选），单选通道仍保留。
+        if (method.method != 'pickImage' && method.method != 'pickImages') {
+          return null;
+        }
         pickCount += 1;
         // 每次选图给一个不同文件名，避免两条记录共用同一 path 缓存键。
         final file = File('${tmpDir.path}/shot_$pickCount.png')
           ..writeAsBytesSync(_tinyPng);
-        return Future<Map<String, Object>>.value(<String, Object>{
+        final one = <String, Object>{
           'path': file.path,
           'name': 'shot_$pickCount.png',
           'mediaType': 'image/png',
-        });
+        };
+        if (method.method == 'pickImages') {
+          return Future<List<Map<String, Object>>>.value(<Map<String, Object>>[
+            one,
+          ]);
+        }
+        return Future<Map<String, Object>>.value(one);
       },
     );
 
@@ -168,14 +177,22 @@ void main() {
         .setMockMethodCallHandler(
       const MethodChannel('dsh/platform'),
       (method) {
-        if (method.method != 'pickImage') return null;
+        if (method.method != 'pickImage' && method.method != 'pickImages') {
+          return null;
+        }
         final file = File('${tmpDir.path}/broken.png')
           ..writeAsStringSync('not an image');
-        return Future<Map<String, Object>>.value(<String, Object>{
+        final one = <String, Object>{
           'path': file.path,
           'name': 'broken.png',
           'mediaType': 'image/png',
-        });
+        };
+        if (method.method == 'pickImages') {
+          return Future<List<Map<String, Object>>>.value(<Map<String, Object>>[
+            one,
+          ]);
+        }
+        return Future<Map<String, Object>>.value(one);
       },
     );
     await pickImage(tester);

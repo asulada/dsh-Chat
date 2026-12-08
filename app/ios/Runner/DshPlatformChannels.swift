@@ -105,6 +105,9 @@ enum DshPlatformChannels {
       case "pickImage":
         pickImage(result: result)
 
+      case "pickImages":
+        pickImages(arguments: call.arguments, result: result)
+
       case "downloadApk":
         // iOS 不允许 App 内下载并安装可执行包；Dart 侧 supportsInAppUpdate
         // 已只在 Android 为 true，这里保持与平台能力一致的降级返回。
@@ -157,6 +160,18 @@ enum DshPlatformChannels {
   // MARK: - 选图
 
   private static func pickImage(result: @escaping FlutterResult) {
+    presentPicker(limit: 1, result: result)
+  }
+
+  /// 多选选图（2026-12-05 真机反馈「上传图片选择要可以多选」）：
+  /// 同一个 PHPicker，把 `selectionLimit` 放开到 limit，回一张数组。
+  private static func pickImages(arguments: Any?, result: @escaping FlutterResult) {
+    let raw = (arguments as? [String: Any])?["limit"] as? NSNumber
+    let limit = max(1, raw?.intValue ?? 6)
+    presentPicker(limit: limit, result: result)
+  }
+
+  private static func presentPicker(limit: Int, result: @escaping FlutterResult) {
     guard imagePicker == nil else {
       result(["error": "已有一个选图操作在进行，请稍候"])
       return
@@ -165,7 +180,8 @@ enum DshPlatformChannels {
       result(["error": "无法打开系统相册"])
       return
     }
-    let picker = DshImagePicker()
+    let multi = limit > 1
+    let picker = DshImagePicker(multi: multi, limit: limit)
     imagePicker = picker
     picker.present(from: host, result: result) { [weak picker] in
       if imagePicker === picker {
@@ -339,6 +355,18 @@ private final class DshImagePicker: NSObject, PHPickerViewControllerDelegate {
   private var result: FlutterResult?
   private var onFinish: (() -> Void)?
 
+  /// 多选模式：`true` 时回数组（每张一条，失败条带 `error`），`false` 时保持
+  /// 老的「回一条 Map」形状（2026-12-05 起两者共用这一个 picker）。
+  private let multi: Bool
+  /// 本次最多能选几张（PHPicker 的 selectionLimit；单选恒为 1）。
+  private let limit: Int
+
+  init(multi: Bool, limit: Int) {
+    self.multi = multi
+    self.limit = max(1, limit)
+    super.init()
+  }
+
   func present(
     from host: UIViewController,
     result: @escaping FlutterResult,
@@ -348,7 +376,7 @@ private final class DshImagePicker: NSObject, PHPickerViewControllerDelegate {
     self.onFinish = onFinish
     var config = PHPickerConfiguration()
     config.filter = .images
-    config.selectionLimit = 1
+    config.selectionLimit = limit
     config.preferredAssetRepresentationMode = .current
     let picker = PHPickerViewController(configuration: config)
     picker.delegate = self
@@ -357,55 +385,91 @@ private final class DshImagePicker: NSObject, PHPickerViewControllerDelegate {
 
   func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
     picker.dismiss(animated: true)
-    guard let provider = results.first?.itemProvider else {
+    let providers = results.map { $0.itemProvider }
+    guard !providers.isEmpty else {
       finish(nil)
       return
     }
-    load(provider)
-  }
-
-  private func load(_ provider: NSItemProvider) {
-    let type = provider.registeredTypeIdentifiers.first { identifier in
-      UTType(identifier)?.conforms(to: .image) == true
-    } ?? UTType.image.identifier
-    provider.loadDataRepresentation(forTypeIdentifier: type) { [weak self] data, error in
-      guard let self = self else { return }
-      if let error = error {
-        self.finish(["error": "读取图片失败：\(error.localizedDescription)"])
+    if !multi {
+      guard let provider = providers.first else {
+        finish(nil)
         return
       }
-      guard let data = data else {
-        self.finish(["error": "读取图片失败：没有拿到数据"])
-        return
+      load(provider) { [weak self] data, error in
+        guard let self = self else { return }
+        if let error = error {
+          self.finish(["error": "读取图片失败：\(error.localizedDescription)"])
+          return
+        }
+        guard let data = data else {
+          self.finish(["error": "读取图片失败：没有拿到数据"])
+          return
+        }
+        self.finish(self.handle(data: data, suggestedName: provider.suggestedName))
       }
-      self.process(data: data, suggestedName: provider.suggestedName)
+      return
+    }
+    // 多选：逐个 load，按用户勾选的顺序回填；一张失败只记一条 error，不影响
+    // 同批其它张（与 Android 侧同一个口径）。
+    var picked = [[String: String]](repeating: [:], count: providers.count)
+    let group = DispatchGroup()
+    let lock = NSLock()
+    for (index, provider) in providers.enumerated() {
+      group.enter()
+      load(provider) { [weak self] data, error in
+        var entry: [String: String]
+        if let error = error {
+          entry = ["error": "读取图片失败：\(error.localizedDescription)"]
+        } else if let data = data, let self = self {
+          entry = self.handle(data: data, suggestedName: provider.suggestedName)
+        } else {
+          entry = ["error": "读取图片失败：没有拿到数据"]
+        }
+        lock.lock()
+        picked[index] = entry
+        lock.unlock()
+        group.leave()
+      }
+    }
+    group.notify(queue: .main) { [weak self] in
+      self?.finish(picked)
     }
   }
 
-  private func process(data: Data, suggestedName: String?) {
+  private func load(
+    _ provider: NSItemProvider,
+    completion: @escaping (Data?, Error?) -> Void
+  ) {
+    let type = provider.registeredTypeIdentifiers.first { identifier in
+      UTType(identifier)?.conforms(to: .image) == true
+    } ?? UTType.image.identifier
+    provider.loadDataRepresentation(forTypeIdentifier: type) { data, error in
+      completion(data, error)
+    }
+  }
+
+  /// 把选到的字节整成「可直接发送」的一条结果：认不出的格式转码成 JPEG/PNG，
+  /// 落进应用缓存目录后回 `path/name/mediaType`；不可用时回 `error`。
+  private func handle(data: Data, suggestedName: String?) -> [String: String] {
     var mediaType = Self.sniffMediaType(data)
     var output = data
 
     if !Self.supportedTypes.contains(mediaType) {
       guard let image = UIImage(data: data) else {
-        finish(["error": "不支持的图片格式，请换一张 PNG/JPEG 图片"])
-        return
+        return ["error": "不支持的图片格式，请换一张 PNG/JPEG 图片"]
       }
       if let cg = image.cgImage, cg.width * cg.height > Self.maxPixels {
-        finish(["error": "图片尺寸过大，请选小一点的图"])
-        return
+        return ["error": "图片尺寸过大，请选小一点的图"]
       }
       if Self.hasAlpha(image) {
         guard let png = image.pngData() else {
-          finish(["error": "图片转码失败，请换一张图片"])
-          return
+          return ["error": "图片转码失败，请换一张图片"]
         }
         output = png
         mediaType = "image/png"
       } else {
         guard let jpeg = image.jpegData(compressionQuality: 0.9) else {
-          finish(["error": "图片转码失败，请换一张图片"])
-          return
+          return ["error": "图片转码失败，请换一张图片"]
         }
         output = jpeg
         mediaType = "image/jpeg"
@@ -413,22 +477,19 @@ private final class DshImagePicker: NSObject, PHPickerViewControllerDelegate {
     }
 
     guard output.count <= Self.maxBytes else {
-      finish(["error": "图片转码后超过 8MB，请选小一点的图"])
-      return
+      return ["error": "图片转码后超过 8MB，请选小一点的图"]
     }
     guard let caches = FileManager.default.urls(
       for: .cachesDirectory,
       in: .userDomainMask
     ).first else {
-      finish(["error": "无法访问应用缓存目录"])
-      return
+      return ["error": "无法访问应用缓存目录"]
     }
     let dir = caches.appendingPathComponent("picked", isDirectory: true)
     do {
       try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     } catch {
-      finish(["error": "无法创建图片缓存目录"])
-      return
+      return ["error": "无法创建图片缓存目录"]
     }
 
     let ext = Self.fileExtension(for: mediaType)
@@ -438,14 +499,13 @@ private final class DshImagePicker: NSObject, PHPickerViewControllerDelegate {
     do {
       try output.write(to: url, options: .atomic)
     } catch {
-      finish(["error": "图片写入缓存失败"])
-      return
+      return ["error": "图片写入缓存失败"]
     }
-    finish([
+    return [
       "path": url.path,
       "name": fileName,
       "mediaType": mediaType,
-    ])
+    ]
   }
 
   private func finish(_ value: Any?) {

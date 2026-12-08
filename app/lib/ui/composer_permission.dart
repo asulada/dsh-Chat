@@ -32,7 +32,7 @@ extension _ComposerPermission on ComposerState {
     if (!mounted || action == null) return;
     switch (action) {
       case PlusAction.album:
-        await _pickImage();
+        await _pickImages();
       case PlusAction.files:
         _focus.requestFocus();
         insertAtMention(_controller, _onChanged);
@@ -73,28 +73,47 @@ extension _ComposerPermission on ComposerState {
     widget.onCommand(on ? '/plan' : '/plan off');
   }
 
-  Future<void> _pickImage() async {
-    final picked = await DshPlatform.pickImage();
-    if (picked == null || !mounted) return;
-    final resolved = await resolvePickedImage(picked);
-    if (!mounted) return;
-    if (resolved.error != null) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(resolved.error!)));
-      return;
-    }
-    final img = await pickComposerImage(picked, resolved.mediaType!);
-    if (img == null || !mounted) return;
-    if (_pendingImages.length >= ComposerState._maxImages) {
+  /// 相册：多选（2026-12-08）——按剩余空位传 limit，一次选到的图按勾选顺序
+  /// 追加；单张失败只提示、不影响同批其它张。
+  Future<void> _pickImages() async {
+    final remaining = ComposerState._maxImages - _pendingImages.length;
+    if (remaining <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('一条消息最多带 ${ComposerState._maxImages} 张图片')),
       );
       return;
     }
+    final picked = await DshPlatform.pickImages(limit: remaining);
+    if (picked == null || !mounted) return;
+    final added = <ComposerDraftImage>[];
+    String? firstError;
+    for (final one in picked) {
+      final resolved = await resolvePickedImage(one);
+      if (!mounted) return;
+      if (resolved.error != null) {
+        firstError ??= resolved.error;
+        continue;
+      }
+      final img = await pickComposerImage(one, resolved.mediaType!);
+      if (img != null) added.add(img);
+      if (added.length >= remaining) break;
+    }
+    if (added.isEmpty) {
+      if (firstError != null && mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(firstError)));
+      }
+      return;
+    }
     _refresh(() {
-      _pendingImages.add(img);
+      _pendingImages.addAll(added);
       _syncImageDraft();
     });
+    if (picked.length > added.length && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('一条消息最多带 ${ComposerState._maxImages} 张图片')),
+      );
+    }
   }
 
   /// 拉取权限档位清单并弹出选择菜单（服务端是权威；失败给明确提示）。

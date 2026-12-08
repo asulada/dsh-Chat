@@ -60,13 +60,23 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
       const MethodChannel('dsh/platform'),
-      (method) => method.method == 'pickImage'
-          ? Future<Map<String, Object>>.value(<String, Object>{
-              'path': imageFile.path,
-              'name': _longName,
-              'mediaType': 'image/png',
-            })
-          : null,
+      (method) {
+        // 2026-12-08 起「相册」走多选通道（pickImages），单选通道留给其他入口。
+        final one = <String, Object>{
+          'path': imageFile.path,
+          'name': _longName,
+          'mediaType': 'image/png',
+        };
+        if (method.method == 'pickImage') {
+          return Future<Map<String, Object>>.value(one);
+        }
+        if (method.method == 'pickImages') {
+          return Future<List<Map<String, Object>>>.value(<Map<String, Object>>[
+            one,
+          ]);
+        }
+        return null;
+      },
     );
 
     await tester.pumpWidget(

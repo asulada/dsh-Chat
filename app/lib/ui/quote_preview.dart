@@ -230,7 +230,12 @@ class QuotePreview extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            '引用 #${quote.messageSeq} ${quote.author.label}',
+                            // 2026-12-08 选段引用：seq=-1 时不能印出「#-1」，
+                            // 选段用「引用（正文）」，普通引用保持原横幅文案。
+                            quote.messageSeq < 0
+                                ? quote.composeLabel
+                                : '引用 #${quote.messageSeq} '
+                                    '${quote.author.label}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: DsTypography.smallStrong.copyWith(

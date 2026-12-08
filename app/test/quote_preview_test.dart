@@ -153,6 +153,22 @@ void main() {
       expect(cleared, 1);
     });
 
+    testWidgets('选段引用横幅标题是「引用（正文）」，不出现 #-1', (tester) async {
+      await tester.pumpWidget(
+        _host(
+          QuotePreview(
+            quote: QuoteTarget.selection('选中的半句话'),
+            colors: DsColors(false),
+            onClear: () {},
+          ),
+        ),
+      );
+
+      expect(find.text('引用（正文）'), findsOneWidget);
+      expect(find.textContaining('#-1'), findsNothing);
+      expect(find.text('选中的半句话'), findsOneWidget);
+    });
+
     testWidgets('传 onTap 时点横幅触发，点关闭只清空不触发 onTap', (tester) async {
       var tapped = 0;
       var cleared = 0;

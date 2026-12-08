@@ -31,7 +31,7 @@ import {
   MethodChannel,
   MethodResult
 } from '@ohos/flutter_ohos';
-import { pickImage, PickedPhoto } from '../platform/PhotoPick';
+import { pickImage, pickImages, PickedPhoto } from '../platform/PhotoPick';
 import { shareText } from '../platform/Share';
 import { speak, stopSpeak } from '../platform/Tts';
 import { Dlog } from '../platform/Dlog';
@@ -95,6 +95,9 @@ export default class DshPlatformPlugin implements FlutterPlugin, AbilityAware {
         break;
       case 'pickImage':
         this.handlePickImage(result);
+        break;
+      case 'pickImages':
+        this.handlePickImages(call, result);
         break;
       case 'downloadApk':
         // 鸿蒙不允许应用自更新（应用市场审核制）。
@@ -186,6 +189,42 @@ export default class DshPlatformPlugin implements FlutterPlugin, AbilityAware {
         const map: Map<string, Object> = new Map<string, Object>();
         map.set('error', '图片读取失败');
         result.success(map);
+      });
+  }
+
+  private handlePickImages(call: MethodCall, result: MethodResult): void {
+    const ctx: common.UIAbilityContext | null = this.uiContext;
+    if (ctx === null) {
+      result.success(null);
+      return;
+    }
+    let limit: number = 6;
+    const args = call.args as Map<Object, Object>;
+    const rawLimit = args.get('limit');
+    if (rawLimit !== undefined && rawLimit !== null) {
+      const n: number = rawLimit as number;
+      if (n >= 1) {
+        limit = n;
+      }
+    }
+    pickImages(ctx, limit)
+      .then((photos: PickedPhoto[] | null) => {
+        if (photos === null) {
+          result.success(null);
+          return;
+        }
+        const list: Array<Map<string, Object>> = [];
+        for (const photo of photos) {
+          const one: Map<string, Object> | null = pickedMapOf(photo);
+          if (one !== null) {
+            list.push(one);
+          }
+        }
+        result.success(list);
+      })
+      .catch((e: Object) => {
+        Dlog.warn('pickImages failed: ' + JSON.stringify(e));
+        result.success(null);
       });
   }
 
