@@ -301,6 +301,14 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
   的 `DshDevice.filesDir` 恒为 null，`AssetCache.init` 永远拿不到目录、设置页显示「未启用」。
   口径：`DshLog.androidFilesDir = '/data/data/com.dsh.dshchat/files'`（改名包名时同步），
   `main.dart` 里 Android 兜底这条；`run-as com.dsh.dshchat ls files/asset_cache` 可验落盘。
+- `媒体块桥侧未投影` —— 上游桥只把助手正文里的图片投影成 `type:'image'`（`assistant-images.ts`）；
+  `type:'media'` 块（含视频/音频/文件，能力位 `media-blocks-v1`）是**社区分支**能力
+  （bridge `docs/project/decisions/ADR-0011-assistant-image-blocks.md`）。客户端 `bridge/media.dart`
+  已按附加块容错渲染，未投影前视频块不会出现——看到「助手回复里只有路径、没有播放器」先查桥版本，
+  别在客户端补投影。
+- `video_player 没有鸿蒙实现` —— `video_player`/`video_player_avfoundation` 只有 Android/iOS；
+  鸿蒙上 HAP 照常编过（插件注册跳过），但运行时没有解码器，必须靠
+  `lib/ui/media_player.dart` 的 `inlineVideoSupported` 平台闸降级成文件行。加平台先改这一处。
 - `RenderRepaintBoundary 导出图` —— 要 `import 'package:flutter/rendering.dart'` 与 `import 'dart:typed_data'`，否则编译报 "isn't a type"。
 - `gpt_markdown 任务列表溢出` —— 1.4.0 把 Material Checkbox 塞进 WidgetSpan，中文行高算出 ~10 万像素宽 → RenderFlex 溢出（debug 红底黄黑斜纹）：必须传 `checkboxBuilder` 自绘。
 - `gpt_markdown 任务列表圆点` —— 源码 `- [x] foo` 会先被 listMarker 吃掉成无序列表项：渲染前用 `normalizeTaskLists()` 去掉列表符号。
