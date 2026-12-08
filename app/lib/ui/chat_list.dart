@@ -878,22 +878,23 @@ class _ChatListState extends State<ChatList> {
   /// 契约，回调参数自带 `plainText`，不用碰内部状态。
   String _selectedText = '';
 
-  /// 长按选中正文时的系统菜单：在平台默认那几项后面补一条「引用」。
+  /// 长按选中正文时的系统菜单：系统默认那几项照旧，我们只多一条「引用」，
+  /// 并且**排在最前面**（顺序由 [selectionQuoteMenuItems] 定）。
   ///
-  /// 只追加、不重写：`contextMenuButtonItems` 就是当前平台的默认按钮
-  /// （复制 / 全选 / iOS 的翻译与检索…），这样系统菜单照旧，我们只多一项——
-  /// 用户 2026-12-01 反馈「app 端不能引用正文进行对话」，同时提醒过
-  /// 「别跟系统长按菜单冲突」，这就是不冲突的做法。
+  /// 不重写平台项：`contextMenuButtonItems` 就是当前平台的默认按钮
+  /// （复制 / 全选 / iOS 的翻译与检索…），用户 2026-12-01 反馈「app 端不能
+  /// 引用正文进行对话」，同时提醒过「别跟系统长按菜单冲突」——多一项、不改语义
+  /// 就是不冲突的做法。
   Widget _buildSelectionMenu(
     BuildContext context,
     SelectableRegionState selectableRegionState,
   ) {
     return AdaptiveTextSelectionToolbar.buttonItems(
       anchors: selectableRegionState.contextMenuAnchors,
-      buttonItems: [
-        ...selectableRegionState.contextMenuButtonItems,
-        ContextMenuButtonItem(label: '引用', onPressed: _quoteSelection),
-      ],
+      buttonItems: selectionQuoteMenuItems(
+        selectableRegionState.contextMenuButtonItems,
+        _quoteSelection,
+      ),
     );
   }
 

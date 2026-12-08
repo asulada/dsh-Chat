@@ -123,6 +123,21 @@ class QuoteTarget {
       'QuoteTarget(#$messageSeq ${author.label}, ${fullText.length} 字)';
 }
 
+/// 长按选中正文时，系统菜单里我们那一项要排在最**前**面。
+///
+/// [platformItems] 是当前平台的默认项（复制 / 全选 / iOS 的翻译与检索…）。
+/// 只重排、不改写：原来「引用」追加在末尾，Android 上要横滑到最后才看得见，
+/// 最常用的这一项反而最难按（用户 2026-12-08 反馈「引用的按键放到最前面去」）。
+List<ContextMenuButtonItem> selectionQuoteMenuItems(
+  List<ContextMenuButtonItem> platformItems,
+  VoidCallback onQuote,
+) {
+  return <ContextMenuButtonItem>[
+    ContextMenuButtonItem(label: '引用', onPressed: onQuote),
+    ...platformItems,
+  ];
+}
+
 /// 8 行以内不折叠；超过 20 行时保留首尾各 8 行，中间用「…」占一行。
 const _foldThreshold = 20;
 /// 横幅正文：只有零宽字符/空白时给一句可读兜底，避免看起来是空条。

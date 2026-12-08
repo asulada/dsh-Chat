@@ -304,8 +304,33 @@ void main() {
       expect(find.textContaining('#-1'), findsNothing);
     });
   });
-}
 
+  group('长按菜单的按钮顺序', () {
+    test('「引用」排在最前面，平台默认项原样跟在后面', () {
+      var quoted = 0;
+      final items = selectionQuoteMenuItems(
+        <ContextMenuButtonItem>[
+          ContextMenuButtonItem(label: '复制', onPressed: () {}),
+          ContextMenuButtonItem(label: '全选', onPressed: () {}),
+        ],
+        () => quoted++,
+      );
+      expect(items.map((e) => e.label).toList(), <String>['引用', '复制', '全选']);
+      // 第一项就是我们的回调，不靠 label 匹配。
+      items.first.onPressed!();
+      expect(quoted, 1);
+      expect(items.first.type, ContextMenuButtonType.custom);
+      // 平台项被原样透传，不是重建的。
+      expect(items[1].onPressed, isNotNull);
+    });
+
+    test('平台默认项为空时只剩「引用」', () {
+      final items = selectionQuoteMenuItems(<ContextMenuButtonItem>[], () {});
+      expect(items.length, 1);
+      expect(items.single.label, '引用');
+    });
+  });
+}
 // 折叠规则与实现同源的本地常量（测试里直接引用数字，避免把私有实现暴露成 API）。
 const _foldHead = 8;
 const _foldTail = 8;
