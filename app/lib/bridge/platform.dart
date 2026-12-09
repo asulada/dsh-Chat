@@ -48,8 +48,9 @@ class DshPlatform {
   static Future<String?> appVersion() async {
     if (_cachedVersion != null) return _cachedVersion;
     try {
-      final r =
-          await _channel.invokeMethod<Map<Object?, Object?>>('appVersion');
+      final r = await _channel.invokeMethod<Map<Object?, Object?>>(
+        'appVersion',
+      );
       final v = r?['version'] as String?;
       final c = r?['code'] as num?;
       if (v != null && v.isNotEmpty && c != null) {
@@ -132,8 +133,7 @@ class DshPlatform {
   /// §4.4）；用户取消返回 null。
   static Future<Map<String, String>?> pickImage() async {
     try {
-      final r = await _channel
-          .invokeMethod<Map<Object?, Object?>>('pickImage');
+      final r = await _channel.invokeMethod<Map<Object?, Object?>>('pickImage');
       if (r == null) return null;
       final error = r['error'] as String?;
       if (error != null && error.isNotEmpty) {
@@ -143,11 +143,7 @@ class DshPlatform {
       final name = r['name'] as String?;
       final mediaType = r['mediaType'] as String?;
       if (path == null || path.isEmpty) return null;
-      return {
-        'path': path,
-        'name': name ?? '',
-        'mediaType': mediaType ?? '',
-      };
+      return {'path': path, 'name': name ?? '', 'mediaType': mediaType ?? ''};
     } on PlatformException {
       return null;
     } on MissingPluginException {
@@ -162,10 +158,9 @@ class DshPlatform {
   /// 默认 6 与输入条单条消息的图片上限一致）。
   static Future<List<Map<String, String>>?> pickImages({int limit = 6}) async {
     try {
-      final raw = await _channel.invokeMethod<List<Object?>>(
-        'pickImages',
-        {'limit': limit},
-      );
+      final raw = await _channel.invokeMethod<List<Object?>>('pickImages', {
+        'limit': limit,
+      });
       if (raw == null) return null;
       final out = <Map<String, String>>[];
       for (final item in raw) {
@@ -228,8 +223,10 @@ class DshPlatform {
   static Future<Map<String, int>?> downloadStatus(int id) async {
     if (id <= 0) return null;
     try {
-      final r = await _channel
-          .invokeMethod<Map<Object?, Object?>>('downloadStatus', {'id': id});
+      final r = await _channel.invokeMethod<Map<Object?, Object?>>(
+        'downloadStatus',
+        {'id': id},
+      );
       if (r == null) return null;
       return {
         'status': (r['status'] as num?)?.toInt() ?? 16,
@@ -271,6 +268,97 @@ class DshPlatform {
             'name': name,
             'mime': mime ?? '',
             'bytes': Uint8List.fromList(bytes),
+          }) ??
+          false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  /// 文件打开页（md / 视频 / 音频）是否提供「保存到本机」与「分享」。
+  ///
+  /// Android：保存进系统「下载」目录，分享走系统面板（PlatformMedia.kt）。
+  /// iOS：保存走「文件」App 的导出面板，分享走 UIActivityViewController。
+  /// 鸿蒙：系统沙箱与外发都要走系统面板，这批能力尚未接入 → 不显示按钮。
+  static bool get fileSaveShareSupported {
+    switch (defaultTargetPlatform) {
+      case TargetPlatform.android:
+      case TargetPlatform.iOS:
+        return true;
+      case TargetPlatform.ohos:
+        return false;
+      default:
+        return false;
+    }
+  }
+
+  /// 把已读进内存的字节保存到本机（md 等小文件）。
+  /// Android 写「下载」目录，iOS 弹「文件」导出面板。返回是否已保存。
+  static Future<bool> saveFile({
+    required String name,
+    required List<int> bytes,
+    String? mime,
+  }) async {
+    if (name.trim().isEmpty || bytes.isEmpty) return false;
+    try {
+      return await _channel.invokeMethod<bool>('saveFile', {
+            'name': name,
+            'mime': mime ?? '',
+            'bytes': Uint8List.fromList(bytes),
+          }) ??
+          false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  /// 把远程文件保存到本机（视频/音频，几十 MB 也不进 Dart 内存）。
+  ///
+  /// [url] 是可直接下载的完整地址，[headers] 带鉴权头（桥的 token）。
+  /// Android 在原生后台线程边下边写系统「下载」目录（不用 DownloadManager：
+  /// 部分 ROM 没有该服务）；iOS 用 URLSession 下载到临时目录后弹「文件」
+  /// 导出面板。**下载完成才返回**，界面期间要提示「正在保存」。
+  static Future<bool> saveUrl({
+    required String name,
+    required String url,
+    String? mime,
+    Map<String, String> headers = const {},
+  }) async {
+    if (name.trim().isEmpty || url.trim().isEmpty) return false;
+    try {
+      return await _channel.invokeMethod<bool>('saveUrl', {
+            'name': name,
+            'mime': mime ?? '',
+            'url': url,
+            'headers': headers,
+          }) ??
+          false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  /// 分享远程文件（视频/音频）：原生先流式下载到缓存，再拉起系统分享。
+  /// 大文件不会整份读进内存；下载期间本调用不返回（界面给「准备中」）。
+  static Future<bool> shareUrl({
+    required String name,
+    required String url,
+    String? mime,
+    Map<String, String> headers = const {},
+  }) async {
+    if (name.trim().isEmpty || url.trim().isEmpty) return false;
+    try {
+      return await _channel.invokeMethod<bool>('shareUrl', {
+            'name': name,
+            'mime': mime ?? '',
+            'url': url,
+            'headers': headers,
           }) ??
           false;
     } on PlatformException {

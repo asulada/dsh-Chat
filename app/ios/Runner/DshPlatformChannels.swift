@@ -125,6 +125,15 @@ enum DshPlatformChannels {
       case "shareFile":
         shareFile(arguments: call.arguments, result: result)
 
+      case "saveFile":
+        saveFile(arguments: call.arguments, result: result)
+
+      case "saveUrl":
+        saveUrl(arguments: call.arguments, result: result)
+
+      case "shareUrl":
+        shareUrl(arguments: call.arguments, result: result)
+
       default:
         result(FlutterMethodNotImplemented)
       }

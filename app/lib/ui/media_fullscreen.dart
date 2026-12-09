@@ -14,6 +14,7 @@ import '../bridge/dlog.dart';
 import '../bridge/gateway.dart';
 import '../bridge/media.dart';
 import '../design/tokens.dart';
+import 'file_actions.dart';
 import 'media_player.dart';
 
 /// 返回时 `pop(true)`，调用方据此保留「点按重新全屏」的入口。
@@ -35,6 +36,7 @@ class FullscreenVideoPage extends StatefulWidget {
 
 class _FullscreenVideoPageState extends State<FullscreenVideoPage> {
   VideoPlayerController? _controller;
+  MediaSource? _source;
   String? _error;
   bool _loading = true;
 
@@ -64,6 +66,7 @@ class _FullscreenVideoPageState extends State<FullscreenVideoPage> {
     try {
       final source = await widget.resolver(widget.block);
       uri = source.uri;
+      _source = source;
       final controller = await openMediaController(
         source,
         label: widget.block.name,
@@ -115,6 +118,14 @@ class _FullscreenVideoPageState extends State<FullscreenVideoPage> {
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
+        actions: [
+          DshFileActions(
+            name: widget.block.name,
+            mime: widget.block.mediaType,
+            source: _source,
+            iconColor: Colors.white,
+          ),
+        ],
         title: Text(
           widget.block.name,
           maxLines: 1,
@@ -131,17 +142,18 @@ class _FullscreenVideoPageState extends State<FullscreenVideoPage> {
               Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.error_outline, color: Colors.white, size: 40),
+                  const Icon(
+                    Icons.error_outline,
+                    color: Colors.white,
+                    size: 40,
+                  ),
                   const SizedBox(height: 12),
                   Text(
                     _error ?? '视频打不开',
                     style: const TextStyle(color: Colors.white70),
                   ),
                   const SizedBox(height: 16),
-                  TextButton(
-                    onPressed: _start,
-                    child: const Text('重试'),
-                  ),
+                  TextButton(onPressed: _start, child: const Text('重试')),
                 ],
               )
             else ...[
@@ -157,7 +169,10 @@ class _FullscreenVideoPageState extends State<FullscreenVideoPage> {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
                 child: Row(
                   children: [
                     IconButton(
@@ -184,7 +199,10 @@ class _FullscreenVideoPageState extends State<FullscreenVideoPage> {
                     Text(
                       '${mediaClock(controller.value.position)} / '
                       '${mediaClock(controller.value.duration)}',
-                      style: const TextStyle(color: Colors.white70, fontSize: 12),
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 12,
+                      ),
                     ),
                   ],
                 ),

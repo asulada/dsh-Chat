@@ -353,6 +353,52 @@ class MainActivity : FlutterActivity() {
                             result.success(PlatformFile.share(this, name, mime, bytes))
                         }
                     }
+                    "saveFile" -> {
+                        // 文件页「保存」：字节写进系统下载目录（PlatformMedia.kt）。
+                        val args = call.arguments as? Map<*, *>
+                        val name = args?.get("name") as? String
+                        val mime = args?.get("mime") as? String
+                        val bytes = args?.get("bytes") as? ByteArray
+                        if (name.isNullOrBlank() || bytes == null) {
+                            result.success(false)
+                        } else {
+                            result.success(PlatformMedia.saveBytes(this, name, mime, bytes))
+                        }
+                    }
+                    "saveUrl" -> {
+                        // 文件页「保存」：远程 URL 交给系统下载管理器（大文件不读内存）。
+                        val args = call.arguments as? Map<*, *>
+                        val name = args?.get("name") as? String
+                        val mime = args?.get("mime") as? String
+                        val url = args?.get("url") as? String
+                        val headers = (args?.get("headers") as? Map<*, *>)
+                            ?.entries
+                            ?.associate { (k, v) -> k.toString() to v.toString() }
+                        if (name.isNullOrBlank() || url.isNullOrBlank()) {
+                            result.success(false)
+                        } else {
+                            PlatformMedia.saveUrl(
+                                this, name, mime, url, headers,
+                            ) { ok -> result.success(ok) }
+                        }
+                    }
+                    "shareUrl" -> {
+                        // 文件页「分享」：原生流式下载到缓存后拉起系统分享。
+                        val args = call.arguments as? Map<*, *>
+                        val name = args?.get("name") as? String
+                        val mime = args?.get("mime") as? String
+                        val url = args?.get("url") as? String
+                        val headers = (args?.get("headers") as? Map<*, *>)
+                            ?.entries
+                            ?.associate { (k, v) -> k.toString() to v.toString() }
+                        if (name.isNullOrBlank() || url.isNullOrBlank()) {
+                            result.success(false)
+                        } else {
+                            PlatformMedia.shareUrl(
+                                this, name, mime, url, headers,
+                            ) { ok -> result.success(ok) }
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }

@@ -19,6 +19,7 @@ import '../bridge/dlog.dart';
 import '../bridge/gateway.dart';
 import '../bridge/media.dart';
 import '../design/tokens.dart';
+import 'file_actions.dart';
 import 'media_player.dart';
 
 class FullscreenAudioPage extends StatefulWidget {
@@ -39,6 +40,7 @@ class FullscreenAudioPage extends StatefulWidget {
 
 class _FullscreenAudioPageState extends State<FullscreenAudioPage> {
   VideoPlayerController? _controller;
+  MediaSource? _source;
   String? _error;
   bool _loading = true;
 
@@ -68,6 +70,7 @@ class _FullscreenAudioPageState extends State<FullscreenAudioPage> {
     try {
       final source = await widget.resolver(widget.block);
       uri = source.uri;
+      _source = source;
       final controller = await openMediaController(
         source,
         label: widget.block.name,
@@ -129,6 +132,14 @@ class _FullscreenAudioPageState extends State<FullscreenAudioPage> {
       appBar: AppBar(
         backgroundColor: colors.bgBase,
         foregroundColor: colors.labelPrimary,
+        actions: [
+          DshFileActions(
+            name: widget.block.name,
+            mime: widget.block.mediaType,
+            source: _source,
+            iconColor: colors.labelPrimary,
+          ),
+        ],
         title: Text(
           widget.block.name,
           maxLines: 1,
@@ -138,7 +149,9 @@ class _FullscreenAudioPageState extends State<FullscreenAudioPage> {
       ),
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: DsSpacing.codeBlockPad),
+          padding: const EdgeInsets.symmetric(
+            horizontal: DsSpacing.codeBlockPad,
+          ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
