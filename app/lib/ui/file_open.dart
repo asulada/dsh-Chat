@@ -14,6 +14,8 @@ import '../bridge/gateway.dart';
 import '../bridge/media.dart';
 import '../bridge/platform.dart';
 import '../design/tokens.dart';
+import 'media_audio.dart';
+import 'media_fullscreen.dart';
 import 'media_player.dart';
 import 'md_viewer.dart';
 
@@ -54,9 +56,28 @@ Future<void> openWorkspaceFile(
   //    `jumpToVideoPlayer fail`，用户体验就是「点了没反应」。
   // ② 三端内嵌播放器已统一走 video_player（鸿蒙是 CPF video_player_ohos），
   //    没必要再各自维护一条系统播放链路。
+  // ③ 音频必须进**音频页**：视频页在 Android 的兜底是 platformView，纯音频
+  //    没有视频轨，video_player_android 的原生监听器会抛未捕获异常直接闪退
+  //    （2026-12-09 真机 mp3 事故）。
   final mediaType = mediaTypeForName(name);
-  if (inlineVideoEnabled &&
-      (mediaType.startsWith('video/') || mediaType.startsWith('audio/'))) {
+  if (inlineVideoEnabled && mediaType.startsWith('audio/')) {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => FullscreenAudioPage(
+          block: ContentMediaRef(
+            mediaType: mediaType,
+            path: path,
+            name: name,
+          ),
+          resolver: gatewayMediaSource(gateway),
+          colors: colors,
+        ),
+      ),
+    );
+    return;
+  }
+  if (inlineVideoEnabled && mediaType.startsWith('video/')) {
     await Navigator.push<void>(
       context,
       MaterialPageRoute<void>(

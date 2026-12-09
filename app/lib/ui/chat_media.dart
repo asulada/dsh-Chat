@@ -9,8 +9,11 @@
 ///   [maxMediaFetchBytes]，超了不下载，显示「图片过大」）；
 /// - **视频**：不出字节，交给 [DsVideoTile] 用 Range 流式播放
 ///   （平台闸在 [inlineVideoEnabled]）；
-/// - **其余（音频/文件）**：只显示文件行——手机端没有可靠的“用别的 App 打开”
-///   通道（原生通道未实现 openFile），点了只提示路径，不假装能打开。
+/// - **音频**：文件行 → `openWorkspaceFile` → `FullscreenAudioPage`（只用纹理
+///   路径；千万别把它塞进全屏视频页，platformView 对纯音频会原生死锁整进程）；
+/// - **其余（普通文件）**：只显示文件行，不假装能打开。
+///
+/// 无内嵌解码器的平台（桌面）视频/音频仍然点按交给系统（`openWorkspaceFile`）。
 ///
 /// 图片结果做进程内缓存：编辑器类对话经常把同一张图引用多次（前后几轮都说
 /// 同一张），重复下载既慢又费流量。缓存键是 `path`，图片走**不可变**语义
@@ -28,6 +31,7 @@ import '../bridge/media.dart';
 import '../design/tokens.dart';
 import 'file_open.dart';
 import 'media_player.dart';
+import 'media_video_tile.dart';
 
 /// 单张图片取字节的上限（与 fork 同值 24 MiB）。超过就不下载。
 const int maxMediaFetchBytes = 24 * 1024 * 1024;
@@ -144,9 +148,8 @@ class _MediaBlock extends StatelessWidget {
         resolver: gatewayMediaSource(fetcher.gateway),
       );
     }
-    // 没有内嵌解码器（鸿蒙/桌面）：视频与音频点一下交给系统。
-    // 此前这里只给图片失败态挂了 onTap，视频行「点按查看路径」点下去
-    // 什么都不会发生 —— 鸿蒙真机反馈的正是这个。
+    // 音频一律走文件行（点按 → `FullscreenAudioPage`）；没有内嵌解码器的
+    // 平台（桌面）的视频也走这里，交给系统播放器。
     if (block.isVideo || block.isAudio) {
       return _MediaFileTile(
         block: block,
