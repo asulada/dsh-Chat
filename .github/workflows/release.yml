@@ -59,6 +59,9 @@ jobs:
 
       - run: flutter pub get
         working-directory: app
+        env:
+          # git 依赖（video_player_ohos 的 gitcode fork）带 LFS 示例资源，跳过下载
+          GIT_LFS_SKIP_SMUDGE: "1"
 
       - name: 配置发布签名（仓库 Secrets 注入，签名不一致修复 2026-11-15）
         env:
@@ -128,6 +131,9 @@ jobs:
 
       - run: flutter pub get
         working-directory: app
+        env:
+          # git 依赖（video_player_ohos 的 gitcode fork）带 LFS 示例资源，跳过下载
+          GIT_LFS_SKIP_SMUDGE: "1"
 
       # 无签名构建（无证书）；Podfile 平台版本由 flutter 生成。
       # 首次会从 storage.googleapis.com 拉 ios/ios-release 引擎（约 226MB），
@@ -225,6 +231,7 @@ jobs:
           set -euo pipefail
           export PATH="$FLUTTER_ROOT/bin:$PATH"
           cd app
+          export GIT_LFS_SKIP_SMUDGE=1
           flutter pub get
           flutter build hap --release --no-codesign
 
