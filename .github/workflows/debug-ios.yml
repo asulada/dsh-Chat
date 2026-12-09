@@ -33,12 +33,10 @@ jobs:
             | python3 -c "import json,sys,os; print(next(a['id'] for a in json.load(sys.stdin)['assets'] if a['name']==os.environ['ASSET']))")
           curl -sfL -H "Authorization: Bearer ${GH_TOKEN}" -o out.ipa "${API}/releases/assets/${ID}"
           ls -l out.ipa
-          URL=$(curl -sf -F "file=@out.ipa" https://file.io | python3 -c "import json,sys;print(json.load(sys.stdin).get('link',''))" || true)
-          if [ -z "$URL" ]; then
-            URL=$(curl -sf -F "reqtype=fileupload" -F "time=1h" -F "fileToUpload=@out.ipa" \
-              https://litterbox.catbox.moe/resources/internals/api.php || true)
-          fi
-          echo "relay: $URL"
+          echo "=== file.io"; timeout 120 curl -s -F "file=@out.ipa" https://file.io | tail -c 500; echo
+          echo "=== 0x0"; timeout 120 curl -s -A "Mozilla/5.0" -F "file=@out.ipa" https://0x0.st | tail -c 500; echo
+          echo "=== temp.sh"; timeout 120 curl -s --upload-file out.ipa https://temp.sh/upload | tail -c 500; echo
+          URL="(见上方各服务返回)"
           python3 - "$URL" <<'PY'
           import json, os, sys, urllib.request
           body = json.dumps({"body": "IPA relay: " + sys.argv[1]}).encode()
