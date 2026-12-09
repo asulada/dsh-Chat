@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.0.52+53
+version: 1.0.53+54
 
 environment:
   sdk: ^3.13.7
@@ -115,9 +115,9 @@ dependency_overrides:
       path: packages/cupertino_ui
       ref: oh-3.47.7-dev
   # video_player 的 iOS 实现：2.12.6 用了 iOS 26 SDK 才有的
-  # `load(_:isolation:)`，GitHub Actions 的 macos-15（Xcode 16）编不过；
-  # 钉 2.12.5 与 fork 同口径（fork 2026-12-08 实测定稿）。
-  video_player_avfoundation: 2.12.5
+  # `load(_:isolation:)` 是 Swift 6.2 API，GitHub Actions 的 macos-15（Xcode 16）
+  # 直接报 "Extra argument 'isolation'"。钉 2.12.4 —— 2.12.5 之前的兼容版本。
+  video_player_avfoundation: 2.12.4
   shared_preferences:
     git:
       url: https://gitcode.com/CPF-Flutter/flutter_packages.git
