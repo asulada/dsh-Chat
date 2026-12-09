@@ -781,10 +781,10 @@ packages:
     dependency: "direct overridden"
     description:
       name: video_player_avfoundation
-      sha256: "5af728d811c218fdc100b7e89bcda789fe34d36d53a968912011bc2d7df14b46"
+      sha256: "4f8a845173377ab250a50f9b9dfe4a43500cc76a7c49dd8410d02d8fc29dfd8b"
       url: "https://pub.flutter-io.cn"
     source: hosted
-    version: "2.12.4"
+    version: "2.12.1"
   video_player_ohos:
     dependency: "direct overridden"
     description:

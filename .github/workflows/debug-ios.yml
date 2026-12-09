@@ -1,46 +1,44 @@
 name: Debug iOS build
 
-# 临时诊断：把指定 Actions job 的日志尾巴贴到 issue（本机拉不了 blob 日志）。
+# 临时诊断：在 macos-15 上跑 iOS 构建，失败时把日志尾巴贴到 issue #5。
 on:
   workflow_dispatch:
-    inputs:
-      job_id:
-        description: "要抓日志的 job id"
-        required: true
-        default: "148100395365"
 
 permissions:
   contents: read
   issues: write
 
 jobs:
-  dump:
-    runs-on: ubuntu-latest
+  ios:
+    runs-on: macos-15
     steps:
-      - name: 抓日志并贴 issue
+      - uses: actions/checkout@v4
+      - name: 引导 Flutter-OH SDK
+        run: bash scripts/ci/setup-flutter-oh.sh
+      - name: pub get
+        working-directory: app
+        env:
+          GIT_LFS_SKIP_SMUDGE: "1"
+        run: flutter pub get
+      - name: build ios
+        id: build
+        continue-on-error: true
+        working-directory: app
+        run: |
+          set -o pipefail
+          flutter build ios --release --no-codesign 2>&1 | tee /tmp/ios.log
+      - name: 贴日志到 issue
+        if: steps.build.outcome == 'failure'
         env:
           GH_TOKEN: ${{ github.token }}
-          JOB_ID: ${{ inputs.job_id }}
         run: |
           python3 - <<'PY'
           import json, os, urllib.request
-          job = os.environ["JOB_ID"]
-          api = "https://api.github.com/repos/%s/actions/jobs/%s/logs" % (os.environ["GITHUB_REPOSITORY"], job)
-          req = urllib.request.Request(api, headers={"Authorization": "token " + os.environ["GH_TOKEN"]})
-          class NoRedir(urllib.request.HTTPRedirectHandler):
-              def redirect_request(self, *a, **k): return None
-          op = urllib.request.build_opener(NoRedir)
-          try:
-              op.open(req)
-              raise SystemExit("expected 302")
-          except urllib.error.HTTPError as e:
-              loc = e.headers["Location"]
-          data = urllib.request.urlopen(loc, timeout=240).read().decode("utf-8", "replace")
-          tail = data[-8000:]
-          body = json.dumps({"body": "```\n" + tail + "\n```"}).encode()
+          body = open('/tmp/ios.log', errors='replace').read()[-8000:]
+          data = json.dumps({"body": "```\n" + body + "\n```"}).encode()
           req = urllib.request.Request(
               "https://api.github.com/repos/%s/issues/5/comments" % os.environ["GITHUB_REPOSITORY"],
-              data=body, method="POST",
+              data=data, method="POST",
               headers={"Authorization": "token " + os.environ["GH_TOKEN"],
                        "Accept": "application/vnd.github+json",
                        "Content-Type": "application/json"})
