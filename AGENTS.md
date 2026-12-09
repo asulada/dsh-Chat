@@ -318,11 +318,13 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
   **文件行仍要真的可点**：降级行接 `openWorkspaceFile`（整份字节 → 原生写 cacheDir →
   `startAbility(viewData)`），上限 `maxSystemMediaOpenBytes = 64 MiB`；系统「打开方式」
   在沙箱文件上不稳，鸿蒙播放器对 MIME 只认 UT 类型（`general.mpeg-4` 等），插件已按扩展名映射。
-- `HiSilicon 纹理解码失败` —— HarmonyOS 兼容层的华为机（HJE-AN20 实测）上
-  `video_player` 纹理路径报 `setPortMode DynamicANWBuffer failed` → MediaCodec 初始化即失败，
-  换 `viewType: platformView`（SurfaceView）能播，但 **SurfaceView 不随列表滚动**
-  （画面贴在窗口上，滚动错位）。口径：内嵌用纹理；失败时提示「点按全屏播放」，
-  全屏页 `FullscreenVideoPage` 用 platformView——不要在聊天流里直接用 platformView。
+- `HiSilicon 纹理解码失败` —— HarmonyOS 兼容层的华为机（JEF-AN20 / HJE-AN20 实测）上
+  `video_player` 纹理路径报 `setPortMode DynamicANWBuffer failed` → MediaCodec 初始化即失败。
+  口径（2026-12-09 起）：**Android 内嵌先纹理、失败自动重试 `viewType: platformView`**，
+  两条路都在 `DsVideoTile._start()` 里；Android 的 platformView 走 TLHC，随列表正常滚动
+  （真机滚动复验过），所以内嵌用它是安全的。两条都失败才降级提示「点按全屏播放」
+  （全屏页 `FullscreenVideoPage` 也是 platformView）。鸿蒙（Flutter-OH）上 platformView
+  不随列表滚动，那里仍只能纹理或全屏兜底。
 - `媒体路径正文降级` —— 桥没投影 `type:'media'` 时，`bridge/media.dart` 的
   `mediaRefsFromText` 从助手正文认「以 / 开头 + 视频/音频扩展名」的路径（≤3 条），
   `DsInlineMediaFromText` 先 `roots/resolve` 再渲染，解析不到静默跳过。桥投影上线后块优先，

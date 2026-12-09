@@ -138,29 +138,51 @@ class _DsVideoTileState extends State<DsVideoTile> {
     try {
       final source = await widget.resolver(widget.block);
       uri = source.uri;
-      final controller = VideoPlayerController.networkUrl(
-        source.uri,
-        httpHeaders: source.headers,
-        // Android 走 PlatformView（SurfaceView）而不是纹理：本机真机
-        // （HarmonyOS 兼容层的 HiSilicon 解码器）在纹理路径上
-        // `setPortMode DynamicANWBuffer failed` → 解码器初始化即失败；
-        // SurfaceView 直接把解码输出贴给窗口，实测可播。iOS 保持纹理。
-        // 内嵌一律用纹理：SurfaceView（platformView）虽然能绕开部分设备的
-        // 解码器纹理限制，但它不随列表滚动（画面“贴”在窗口上），不能放在
-        // 聊天流里。纹理解不开的设备走下面的「全屏播放」兜底。
-        viewType: VideoViewType.textureView,
-      );
-      await controller.initialize();
+      // 内嵌优先纹理（Texture 随列表滚动，合成开销低）。部分华为/鸿蒙兼容层
+      // 机型（JEF-AN20 实测）纹理路径 `setPortMode DynamicANWBuffer failed`，
+      // MediaCodec 初始化即失败；此时在 Android 上改用 platformView
+      // （SurfaceView + TLHC，仍随列表滚动）重试一次，而不是直接降级成文件行。
+      // iOS 只有纹理实现，保持单路径。
+      VideoPlayerController? controller;
+      Object? firstError;
+      for (final type in <VideoViewType>[
+        VideoViewType.textureView,
+        if (Platform.isAndroid) VideoViewType.platformView,
+      ]) {
+        controller = VideoPlayerController.networkUrl(
+          source.uri,
+          httpHeaders: source.headers,
+          viewType: type,
+        );
+        try {
+          await controller.initialize();
+          firstError = null;
+          break;
+        } catch (e) {
+          firstError = e;
+          DshLog.w(
+            'video init failed ($type): ${widget.block.name} '
+            '${e is PlatformException ? '${e.code} | ${e.message}' : e}',
+          );
+          await controller.dispose();
+          controller = null;
+        }
+      }
+      if (controller == null) {
+        if (firstError != null) throw firstError;
+        throw StateError('video init failed');
+      }
+      final ready = controller;
       if (!mounted) {
-        await controller.dispose();
+        await ready.dispose();
         return;
       }
-      controller.addListener(_onTick);
+      ready.addListener(_onTick);
       setState(() {
-        _controller = controller;
+        _controller = ready;
         _loading = false;
       });
-      await controller.play();
+      await ready.play();
     } on RequestException catch (e) {
       DshLog.w(
         'video refused: ${widget.block.name} ${e.code} ${e.message} uri=$uri',
