@@ -61,11 +61,15 @@ Uri mediaContentUri(String baseUrl, String rootId, String wirePath) {
 
 /// 这台平台是否内嵌播放视频。**纯函数**：判据只有「平台 + 有没有解析器」。
 ///
-/// 2026-12-08 起 Android 与 iOS 都开；鸿蒙（`ohos`）没有 `video_player` 实现，
-/// 保持关闭并回退文件行。要加平台就改这里，别在 UI 里散落判据。
+/// 2026-12-09 起三端都开：鸿蒙由 CPF 维护的 `video_player_ohos`
+/// （`packages/video_player/video_player_ohos`，走 Flutter Texture）接管，
+/// 与 Android/iOS 同一套 `VideoPlayerController`。要加平台就改这里，
+/// 别在 UI 里散落判据。
 bool inlineVideoSupported(String operatingSystem, {required bool hasResolver}) {
   return hasResolver &&
-      (operatingSystem == 'android' || operatingSystem == 'ios');
+      (operatingSystem == 'android' ||
+          operatingSystem == 'ios' ||
+          operatingSystem == 'ohos');
 }
 
 /// 当前进程能不能播视频（UI 层用它决定「出播放器还是出文件行」）。

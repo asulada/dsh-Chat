@@ -309,12 +309,15 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
   按会话 `cwdAbsolute` 解析（实时泵/子会话历史不猜基准）。
   看到「回复里只有路径、没有播放器」先确认桥进程是不是旧版本（桥是 DSH 进程内插件，
   **改完要重启进程才生效**），别在客户端补第二套文本解析。
-- `video_player 没有鸿蒙实现` —— `video_player`/`video_player_avfoundation` 只有 Android/iOS；
-  鸿蒙上 HAP 照常编过（插件注册跳过），但运行时没有解码器，必须靠
-  `lib/ui/media_player.dart` 的 `inlineVideoSupported` 平台闸降级成文件行。加平台先改这一处。
-  **文件行必须真的可点**：视频/音频行接 `openWorkspaceFile`（整份字节 → 原生写 cacheDir →
-  `startAbility(viewData)`，鸿蒙 `openFile` 已实现），上限 `maxSystemMediaOpenBytes = 64 MiB`；
-  2026-12-09 真机报「点视频没反应」就是这里 onTap 为空。
+- `video_player 鸿蒙实现走 CPF 分支` —— 2026-12-09 起三端内嵌播放都走 `video_player`：
+  鸿蒙由 CPF 维护的 `packages/video_player/video_player_ohos`（Flutter Texture）接管，
+  `pubspec.yaml` 的 `dependency_overrides` 钉 `video_player` + `video_player_ohos`
+  到 `gitcode.com/CPF-Flutter/flutter_packages` 的 `video_player-v2.11.1-ohos-1.0.1`
+  （**2.9.2 分支不导出 `VideoViewType`**，`media_player.dart` 的 Android 兜底要用，会编译失败）。
+  `lib/ui/media_player.dart` 的 `inlineVideoSupported` 三端都开，加平台就改这一处。
+  **文件行仍要真的可点**：降级行接 `openWorkspaceFile`（整份字节 → 原生写 cacheDir →
+  `startAbility(viewData)`），上限 `maxSystemMediaOpenBytes = 64 MiB`；系统「打开方式」
+  在沙箱文件上不稳，鸿蒙播放器对 MIME 只认 UT 类型（`general.mpeg-4` 等），插件已按扩展名映射。
 - `HiSilicon 纹理解码失败` —— HarmonyOS 兼容层的华为机（HJE-AN20 实测）上
   `video_player` 纹理路径报 `setPortMode DynamicANWBuffer failed` → MediaCodec 初始化即失败，
   换 `viewType: platformView`（SurfaceView）能播，但 **SurfaceView 不随列表滚动**

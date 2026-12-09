@@ -165,8 +165,8 @@ void main() {
       expect(inlineVideoSupported('ios', hasResolver: true), isTrue);
     });
 
-    test('鸿蒙/桌面关闭：没有 video_player 实现，UI 降级文件行', () {
-      expect(inlineVideoSupported('ohos', hasResolver: true), isFalse);
+    test('鸿蒙开闸（2026-12-09 起 CPF video_player_ohos 接手），桌面仍关', () {
+      expect(inlineVideoSupported('ohos', hasResolver: true), isTrue);
       expect(inlineVideoSupported('linux', hasResolver: true), isFalse);
       expect(inlineVideoSupported('macos', hasResolver: true), isFalse);
     });

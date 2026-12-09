@@ -228,6 +228,69 @@ export default class DshPlatformPlugin implements FlutterPlugin, AbilityAware {
       });
   }
 
+  /**
+   * MIME → HarmonyOS UT 类型。
+   *
+   * 系统播放器（`com.huawei.hmos.videoplayer`）在 want 里声明的是 UT 类型
+   * （`general.mpeg-4` 等），不认 `video/mp4`：直接拿 MIME 去 startAbility
+   * 只会落到浏览器的「选择打开方式」，视频 App 一个都不出现。没映射的
+   * 类型原样回传，不猜。
+   */
+  private utTypeOf(mime: string, path: string): string {
+    // 桥的 `roots/resolve` 对 .mp4 有时回 `application/octet-stream`（没有
+    // 扩展名表），只信 MIME 会永远匹配不到视频 App；扩展名能认的全按 UT 走。
+    const ext: string = path.substring(path.lastIndexOf('.') + 1).toLowerCase();
+    const byExt = this.utTypeByExt(ext);
+    if (byExt.length > 0) {
+      return byExt;
+    }
+    switch (mime) {
+      case 'video/mp4':
+      case 'video/m4v':
+        return 'general.mpeg-4';
+      case 'video/x-m4v':
+        return 'com.apple.m4v';
+      case 'video/quicktime':
+        return 'com.apple.quicktime-movie';
+      case 'video/x-matroska':
+      case 'video/mkv':
+        return 'org.matroska.mkv';
+      case 'video/webm':
+        return 'org.webmproject.webm';
+      case 'video/x-msvideo':
+        return 'general.avi';
+      case 'video/mpeg':
+        return 'general.mpeg';
+      case 'video/3gpp':
+        return 'general.3gpp';
+      default:
+        return mime;
+    }
+  }
+
+  private utTypeByExt(ext: string): string {
+    switch (ext) {
+      case 'mp4':
+      case 'm4v':
+        return 'general.mpeg-4';
+      case 'mov':
+        return 'com.apple.quicktime-movie';
+      case 'mkv':
+        return 'org.matroska.mkv';
+      case 'webm':
+        return 'org.webmproject.webm';
+      case 'avi':
+        return 'general.avi';
+      case 'mpg':
+      case 'mpeg':
+        return 'general.mpeg';
+      case '3gp':
+        return 'general.3gpp';
+      default:
+        return '';
+    }
+  }
+
   /** 文件字节落 cacheDir → startAbility 交系统查看器。 */
   private handleOpenFile(call: MethodCall, result: MethodResult): void {
     const ctx: common.UIAbilityContext | null = this.uiContext;
@@ -263,6 +326,7 @@ export default class DshPlatformPlugin implements FlutterPlugin, AbilityAware {
     mime: string,
     result: MethodResult
   ): void {
+
     const self = this;
     fs.open(dest, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE | fs.OpenMode.TRUNC)
       .then((file: fs.File) => {
@@ -285,19 +349,41 @@ export default class DshPlatformPlugin implements FlutterPlugin, AbilityAware {
     dest: string,
     mime: string
   ): Promise<boolean> {
-    try {
-      const want: Want = {
+    // 不同查看器的 skill 声明的 entity 不一样：华为视频播放器只声明
+    // `entity.system.home`，常见查看器声明 `entity.system.default`。
+    // 隐式 want 的 entity 必须命中目标 skill，所以按「home → default → 不带」
+    // 依次试，谁第一个匹配上就用谁；全失败才回 false（Dart 侧提示）。
+    const entityCandidates: Array<Array<string>> = [
+      ['entity.system.home'],
+      ['entity.system.default'],
+      []
+    ];
+    // `fileUri.getUriFromPath` 带 authority（file://<bundle>/…），隐式匹配时
+    // 有些查看器的 skill 写的是 host=""，对不上；纯 `file:///…` 更通用。
+    // 两种都试，先不带 authority。
+    const uris: Array<string> = [
+      fileUri.getUriFromPath(dest),
+      'file://' + dest
+    ];
+    Dlog.warn('openFile try mime=' + mime + ' type=' + this.utTypeOf(mime, dest) + ' dest=' + dest);
+    for (let u = 0; u < uris.length; u++) {
+      for (let i = 0; i < entityCandidates.length; i++) {
+        const want: Want = {
         action: 'ohos.want.action.viewData',
-        uri: fileUri.getUriFromPath(dest),
-        type: mime,
+        entities: entityCandidates[i],
+        uri: uris[u],
+        type: this.utTypeOf(mime, dest),
         flags: wantConstant.Flags.FLAG_AUTH_READ_URI_PERMISSION
       };
-      await ctx.startAbility(want);
-      return true;
-    } catch (e) {
-      Dlog.warn('startAbility viewData failed: ' + JSON.stringify(e));
-      return false;
+        try {
+          await ctx.startAbility(want);
+          return true;
+        } catch (e) {
+          Dlog.warn('startAbility viewData failed: ' + JSON.stringify(e));
+        }
+      }
     }
+    return false;
   }
 }
 
