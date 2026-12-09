@@ -286,9 +286,8 @@ class DshPlatform {
     switch (defaultTargetPlatform) {
       case TargetPlatform.android:
       case TargetPlatform.iOS:
-        return true;
       case TargetPlatform.ohos:
-        return false;
+        return true;
       default:
         return false;
     }

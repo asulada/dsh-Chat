@@ -13,7 +13,8 @@
  * - downloadApk/downloadStatus/installApk → 鸿蒙是应用市场分发制，不能自更新，
  *   返回失败占位（Dart 侧 supportsInAppUpdate=false 不会走到这里）；
  * - openFile → 字节写 cacheDir 后 startAbility(ohos.want.action.viewData)。
- * - shareFile → 暂未接入系统分享面板，回 false（Dart 侧回退路径分享）。
+ * - shareFile/saveFile/saveUrl/shareUrl → 系统分享面板（ShareKit）与保存对话框（DocumentViewPicker），
+ *   见 platform/FileTransfer.ets。
  *
  * UI 上下文来自 AbilityAware：configureFlutterEngine 阶段引擎已 attachToAbility，
  * add() 会立即回调 onAttachedToAbility。
@@ -32,6 +33,13 @@ import {
   MethodResult
 } from '@ohos/flutter_ohos';
 import { pickImage, pickImages, PickedPhoto } from '../platform/PhotoPick';
+import {
+  downloadToCache,
+  saveBytesToPicker,
+  saveFileToPicker,
+  shareBytes,
+  shareFileViaShareKit
+} from '../platform/FileTransfer';
 import { shareText } from '../platform/Share';
 import { speak, stopSpeak } from '../platform/Tts';
 import { Dlog } from '../platform/Dlog';
@@ -113,8 +121,16 @@ export default class DshPlatformPlugin implements FlutterPlugin, AbilityAware {
         this.handleOpenFile(call, result);
         break;
       case 'shareFile':
-        // 系统分享面板接入前显式回 false，Dart 侧回退分享路径。
-        result.success(false);
+        this.handleShareFile(call, result);
+        break;
+      case 'saveFile':
+        this.handleSaveFile(call, result);
+        break;
+      case 'saveUrl':
+        this.handleSaveUrl(call, result);
+        break;
+      case 'shareUrl':
+        this.handleShareUrl(call, result);
         break;
       default:
         result.notImplemented();
@@ -291,6 +307,112 @@ export default class DshPlatformPlugin implements FlutterPlugin, AbilityAware {
     }
   }
 
+  /** 内存字节 → 系统分享面板（md 等小文件）。 */
+  private handleShareFile(call: MethodCall, result: MethodResult): void {
+    const ctx: common.UIAbilityContext | null = this.uiContext;
+    if (ctx === null) {
+      result.success(false);
+      return;
+    }
+    const args = call.args as Map<Object, Object>;
+    const name: string = args.get('name') as string;
+    const rawBytes = args.get('bytes');
+    if (!(rawBytes instanceof Uint8Array) || name === undefined || name.length === 0) {
+      result.success(false);
+      return;
+    }
+    shareBytes(ctx, rawBytes as Uint8Array, name, this.mimeOf(args))
+      .then((ok: boolean) => {
+        result.success(ok);
+      })
+      .catch((e: Object) => {
+        Dlog.warn('shareFile failed: ' + JSON.stringify(e));
+        result.success(false);
+      });
+  }
+
+  /** 内存字节 → 系统保存对话框（md 等小文件）。 */
+  private handleSaveFile(call: MethodCall, result: MethodResult): void {
+    const ctx: common.UIAbilityContext | null = this.uiContext;
+    if (ctx === null) {
+      result.success(false);
+      return;
+    }
+    const args = call.args as Map<Object, Object>;
+    const name: string = args.get('name') as string;
+    const rawBytes = args.get('bytes');
+    if (!(rawBytes instanceof Uint8Array) || name === undefined || name.length === 0) {
+      result.success(false);
+      return;
+    }
+    saveBytesToPicker(ctx, rawBytes as Uint8Array, name)
+      .then((ok: boolean) => {
+        result.success(ok);
+      })
+      .catch((e: Object) => {
+        Dlog.warn('saveFile failed: ' + JSON.stringify(e));
+        result.success(false);
+      });
+  }
+
+  /** 远程文件 → 保存对话框（先下到 cacheDir）。 */
+  private handleSaveUrl(call: MethodCall, result: MethodResult): void {
+    const ctx: common.UIAbilityContext | null = this.uiContext;
+    if (ctx === null) {
+      result.success(false);
+      return;
+    }
+    const args = call.args as Map<Object, Object>;
+    const name: string = args.get('name') as string;
+    const url: string = args.get('url') as string;
+    if (name === undefined || url === undefined || name.length === 0 || url.length === 0) {
+      result.success(false);
+      return;
+    }
+    downloadToCache(ctx, url, headersOf(args), name)
+      .then((path: string) => saveFileToPicker(ctx, path, name))
+      .then((ok: boolean) => {
+        result.success(ok);
+      })
+      .catch((e: Object) => {
+        Dlog.warn('saveUrl failed: ' + JSON.stringify(e));
+        result.success(false);
+      });
+  }
+
+  /** 远程文件 → 系统分享面板（先下到 cacheDir）。 */
+  private handleShareUrl(call: MethodCall, result: MethodResult): void {
+    const ctx: common.UIAbilityContext | null = this.uiContext;
+    if (ctx === null) {
+      result.success(false);
+      return;
+    }
+    const args = call.args as Map<Object, Object>;
+    const name: string = args.get('name') as string;
+    const url: string = args.get('url') as string;
+    if (name === undefined || url === undefined || name.length === 0 || url.length === 0) {
+      result.success(false);
+      return;
+    }
+    downloadToCache(ctx, url, headersOf(args), name)
+      .then((path: string) => shareFileViaShareKit(ctx, path, name, this.mimeOf(args)))
+      .then((ok: boolean) => {
+        result.success(ok);
+      })
+      .catch((e: Object) => {
+        Dlog.warn('shareUrl failed: ' + JSON.stringify(e));
+        result.success(false);
+      });
+  }
+
+  private mimeOf(args: Map<Object, Object>): string {
+    const rawMime = args.get('mime');
+    if (rawMime !== undefined && rawMime !== null && (rawMime as string).length > 0) {
+      return rawMime as string;
+    }
+    return 'application/octet-stream';
+  }
+
   /** 文件字节落 cacheDir → startAbility 交系统查看器。 */
   private handleOpenFile(call: MethodCall, result: MethodResult): void {
     const ctx: common.UIAbilityContext | null = this.uiContext;
@@ -385,6 +507,19 @@ export default class DshPlatformPlugin implements FlutterPlugin, AbilityAware {
     }
     return false;
   }
+}
+
+/** 通道 Map 的 headers → 下载请求头 Record。 */
+function headersOf(args: Map<Object, Object>): Record<string, string> {
+  const out: Record<string, string> = {};
+  const raw = args.get('headers');
+  if (raw instanceof Map) {
+    const map = raw as Map<Object, Object>;
+    map.forEach((value: Object, key: Object) => {
+      out[key.toString()] = value.toString();
+    });
+  }
+  return out;
 }
 
 /** PickedPhoto → Dart 侧约定的 Map；取消回 null。 */
