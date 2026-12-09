@@ -305,6 +305,8 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
   `type:'media'` 块（能力位 `media-blocks-v1`，bridge `ADR-0012` 与
   `src/host/chat/assistant-media.ts`）：只认助手消息、只认视频/音频/svg、不读盘；
   客户端 `bridge/media.dart` 按块解析后走 `roots/resolve` + `content`（带 Range）取字节。
+  2.24.1 起桥还认 markdown 目标（`[录屏](clip.mp4)`）与 `file://`，相对路径**只在历史入口**
+  按会话 `cwdAbsolute` 解析（实时泵/子会话历史不猜基准）。
   看到「回复里只有路径、没有播放器」先确认桥进程是不是旧版本（桥是 DSH 进程内插件，
   **改完要重启进程才生效**），别在客户端补第二套文本解析。
 - `video_player 没有鸿蒙实现` —— `video_player`/`video_player_avfoundation` 只有 Android/iOS；
