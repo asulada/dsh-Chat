@@ -26,10 +26,19 @@ import '../bridge/dlog.dart';
 import '../bridge/gateway.dart';
 import '../bridge/media.dart';
 import '../design/tokens.dart';
+import 'file_open.dart';
 import 'media_player.dart';
 
 /// 单张图片取字节的上限（与 fork 同值 24 MiB）。超过就不下载。
 const int maxMediaFetchBytes = 24 * 1024 * 1024;
+
+/// 「交给系统播放器」的字节上限。
+///
+/// 鸿蒙没有 `video_player` 实现（[inlineVideoEnabled] 为 false），视频/音频
+/// 只能落成文件行再交给系统：`DshPlatform.openFile` 的契约是**整份字节**，
+/// 原生写进 cacheDir 后 `startAbility(viewData)`。这条路本质是「读进内存」，
+/// 所以给一个上限：超过就明确提示，不硬啃。
+const int maxSystemMediaOpenBytes = 64 * 1024 * 1024;
 
 /// 一块媒体需要的最小材料（聊天页注入）。图片取字节与视频取地址是两个入口，
 /// 都收在同一个类里，方便按消息/块缓存。
@@ -133,6 +142,24 @@ class _MediaBlock extends StatelessWidget {
         block: block,
         colors: colors,
         resolver: gatewayMediaSource(fetcher.gateway),
+      );
+    }
+    // 没有内嵌解码器（鸿蒙/桌面）：视频与音频点一下交给系统。
+    // 此前这里只给图片失败态挂了 onTap，视频行「点按查看路径」点下去
+    // 什么都不会发生 —— 鸿蒙真机反馈的正是这个。
+    if (block.isVideo || block.isAudio) {
+      return _MediaFileTile(
+        block: block,
+        colors: colors,
+        note: '${block.kindLabel} · 点按用系统播放器打开',
+        onTap: () => openWorkspaceFile(
+          context,
+          gateway: fetcher.gateway,
+          path: block.path,
+          name: block.name,
+          colors: colors,
+          maxBytes: maxSystemMediaOpenBytes,
+        ),
       );
     }
     return _MediaFileTile(block: block, colors: colors);

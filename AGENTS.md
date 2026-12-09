@@ -312,6 +312,9 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
 - `video_player 没有鸿蒙实现` —— `video_player`/`video_player_avfoundation` 只有 Android/iOS；
   鸿蒙上 HAP 照常编过（插件注册跳过），但运行时没有解码器，必须靠
   `lib/ui/media_player.dart` 的 `inlineVideoSupported` 平台闸降级成文件行。加平台先改这一处。
+  **文件行必须真的可点**：视频/音频行接 `openWorkspaceFile`（整份字节 → 原生写 cacheDir →
+  `startAbility(viewData)`，鸿蒙 `openFile` 已实现），上限 `maxSystemMediaOpenBytes = 64 MiB`；
+  2026-12-09 真机报「点视频没反应」就是这里 onTap 为空。
 - `HiSilicon 纹理解码失败` —— HarmonyOS 兼容层的华为机（HJE-AN20 实测）上
   `video_player` 纹理路径报 `setPortMode DynamicANWBuffer failed` → MediaCodec 初始化即失败，
   换 `viewType: platformView`（SurfaceView）能播，但 **SurfaceView 不随列表滚动**

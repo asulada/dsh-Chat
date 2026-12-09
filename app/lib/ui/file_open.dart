@@ -30,6 +30,7 @@ Future<void> openWorkspaceFile(
   required String path,
   required String name,
   required DsColors colors,
+  int? maxBytes,
 }) async {
   if (_isMarkdown(path)) {
     await Navigator.push<void>(
@@ -48,6 +49,14 @@ Future<void> openWorkspaceFile(
   final messenger = ScaffoldMessenger.of(context);
   try {
     final resolved = await gatewayResolvePath(gateway, path);
+    // 这条路把整份字节读进内存再交给原生写缓存（`DshPlatform.openFile` 的
+    // 契约就是字节）。视频动辄上百 MB，超过上限宁可不打开，也不要先把
+    // 桥和手机内存一起吃掉 —— 提示比闪退好。
+    final size = resolved.size;
+    if (maxBytes != null && size != null && size > maxBytes) {
+      _warn(messenger, '文件较大（${_mb(size)} MB），不下载到本机打开');
+      return;
+    }
     final bytes =
         await gatewayReadFileBytes(gateway, resolved.rootId, resolved.path);
     final opened = await DshPlatform.openFile(
@@ -110,6 +119,8 @@ Future<void> _fallbackSharePath(
   if (!messenger.mounted) return;
   messenger.showSnackBar(SnackBar(content: Text(ok ? tip : '分享暂不可用')));
 }
+
+String _mb(int bytes) => (bytes / (1024 * 1024)).toStringAsFixed(0);
 
 void _warn(ScaffoldMessengerState messenger, String text) {
   if (!messenger.mounted) return;
