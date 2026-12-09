@@ -1,0 +1,46 @@
+name: Debug iOS build
+
+# 临时诊断：把 iOS 构建失败日志的尾巴贴到 issue（本机拉不了 actions 日志 blob）。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  ios:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: 工具链
+        run: |
+          xcodebuild -version
+          bash scripts/ci/setup-flutter-oh.sh
+      - name: pub get
+        working-directory: app
+        env:
+          GIT_LFS_SKIP_SMUDGE: "1"
+        run: flutter pub get
+      - name: build ios
+        id: build
+        continue-on-error: true
+        working-directory: app
+        run: |
+          set -o pipefail
+          flutter build ios --release --no-codesign 2>&1 | tee /tmp/ios.log
+      - name: 贴日志到 issue
+        if: steps.build.outcome == 'failure'
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          body = open('/tmp/ios.log', errors='replace').read()[-6000:]
+          data = json.dumps({"body": "```\n" + body + "\n```"}).encode()
+          req = urllib.request.Request(
+              "https://api.github.com/repos/%s/issues/5/comments" % os.environ["GITHUB_REPOSITORY"],
+              data=data, method="POST",
+              headers={"Authorization": "token " + os.environ["GITHUB_TOKEN"],
+                       "Accept": "application/vnd.github+json",
+                       "Content-Type": "application/json"})
+          urllib.request.urlopen(req).read()
+          PY
