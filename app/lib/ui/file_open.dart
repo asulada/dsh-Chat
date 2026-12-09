@@ -11,8 +11,10 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../bridge/gateway.dart';
+import '../bridge/media.dart';
 import '../bridge/platform.dart';
 import '../design/tokens.dart';
+import 'media_player.dart';
 import 'md_viewer.dart';
 
 bool _isMarkdown(String path) {
@@ -20,7 +22,7 @@ bool _isMarkdown(String path) {
   return lower.endsWith('.md') || lower.endsWith('.markdown');
 }
 
-/// 打开文件：md 进 App 内渲染页；其他交给系统「打开方式」。
+/// 打开文件：md 进 App 内渲染页；视频/音频进 App 内播放页；其他交给系统「打开方式」。
 ///
 /// 系统没有可打开的应用时，退回「分享真文件」而不是死交互；
 /// 分享也不可用时只提示，不抛异常。
@@ -40,6 +42,28 @@ Future<void> openWorkspaceFile(
           gateway: gateway,
           absolutePath: path,
           title: name,
+          colors: colors,
+        ),
+      ),
+    );
+    return;
+  }
+  // 视频/音频优先走 App 内播放：系统「打开方式」要把整段字节写进缓存再
+  // 交给别的应用，鸿蒙上华为视频对沙箱 file:// 直接 `jumpToVideoPlayer fail`，
+  // 用户体验就是「点了没反应」。内嵌播放器拿 content 端点边下边播。
+  final mediaType = mediaTypeForName(name);
+  if (inlineVideoEnabled &&
+      (mediaType.startsWith('video/') || mediaType.startsWith('audio/'))) {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => FullscreenVideoPage(
+          block: ContentMediaRef(
+            mediaType: mediaType,
+            path: path,
+            name: name,
+          ),
+          resolver: gatewayMediaSource(gateway),
           colors: colors,
         ),
       ),

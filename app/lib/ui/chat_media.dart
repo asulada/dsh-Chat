@@ -151,7 +151,9 @@ class _MediaBlock extends StatelessWidget {
       return _MediaFileTile(
         block: block,
         colors: colors,
-        note: '${block.kindLabel} · 点按用系统播放器打开',
+        note: inlineVideoEnabled
+            ? '${block.kindLabel} · 点按播放'
+            : '${block.kindLabel} · 点按用系统播放器打开',
         onTap: () => openWorkspaceFile(
           context,
           gateway: fetcher.gateway,
