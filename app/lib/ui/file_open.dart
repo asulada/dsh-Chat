@@ -8,6 +8,8 @@
 /// （交付卡能打开、产物卡只能复制路径），再复制第三份只会继续漂移。
 library;
 
+import 'dart:io' show Platform;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../bridge/gateway.dart';
@@ -48,11 +50,14 @@ Future<void> openWorkspaceFile(
     );
     return;
   }
-  // 视频/音频优先走 App 内播放：系统「打开方式」要把整段字节写进缓存再
-  // 交给别的应用，鸿蒙上华为视频对沙箱 file:// 直接 `jumpToVideoPlayer fail`，
-  // 用户体验就是「点了没反应」。内嵌播放器拿 content 端点边下边播。
+  // 鸿蒙：系统「打开方式」要把整段字节写进缓存再交给别的应用，华为视频对
+  // 沙箱 file:// 直接 `jumpToVideoPlayer fail`，用户体验就是「点了没反应」；
+  // 改走 App 内播放页（content 端点边下边播）。
+  // Android/iOS 的 FileProvider/UIDocumentInteractionController 一直可用，
+  // **不接管**，避免把本来正常的系统打开方式换成另一条路。
   final mediaType = mediaTypeForName(name);
-  if (inlineVideoEnabled &&
+  if (Platform.operatingSystem == 'ohos' &&
+      inlineVideoEnabled &&
       (mediaType.startsWith('video/') || mediaType.startsWith('audio/'))) {
     await Navigator.push<void>(
       context,
