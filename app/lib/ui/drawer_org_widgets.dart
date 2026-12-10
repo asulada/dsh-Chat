@@ -13,6 +13,12 @@ import 'sessions_drawer_item.dart';
 
 /// 抽屉里的分组标题（「置顶」/ 授权根名 /「已归档」）：左标题 + 右条数，
 /// 可带小图标。
+///
+/// 2026-12-10 用户反馈「根目录展开后要翻到最下面才能收起」：收起入口挪到
+/// 标题这一行（[actionLabel] + [onAction]，整行可点），而标题在
+/// `drawer_org.dart` 里是**粘性钉顶**的 sliver —— 组内滚多远，收起都在顶上。
+/// 因此标题强制单行 + 省略号：粘性头的高度按行高算死（见
+/// `_DrawerOrgBodyState._stickyHeaderExtent`），标题换行会把内容裁掉。
 class DrawerOrgHeader extends StatelessWidget {
   const DrawerOrgHeader({
     super.key,
@@ -20,6 +26,8 @@ class DrawerOrgHeader extends StatelessWidget {
     required this.count,
     required this.colors,
     this.icon,
+    this.actionLabel,
+    this.onAction,
   });
 
   final String label;
@@ -27,9 +35,15 @@ class DrawerOrgHeader extends StatelessWidget {
   final DsColors colors;
   final IconData? icon;
 
+  /// 行尾动作文字（如「收起」）；只在分组摊开时可给。
+  final String? actionLabel;
+
+  /// 给了它就整行可点 —— 命中区比一个 24px 的文字大得多。
+  final VoidCallback? onAction;
+
   @override
   Widget build(BuildContext context) {
-    return Padding(
+    final row = Padding(
       padding: const EdgeInsets.fromLTRB(
         DsSpacing.drawerGroupPadH,
         DsSpacing.drawerGroupPadV,
@@ -45,6 +59,8 @@ class DrawerOrgHeader extends StatelessWidget {
           Expanded(
             child: Text(
               label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: DsTypography.small.copyWith(
                 color: colors.drawerGroupLabel,
               ),
@@ -54,9 +70,19 @@ class DrawerOrgHeader extends StatelessWidget {
             '$count 条',
             style: DsTypography.caption.copyWith(color: colors.labelTertiary),
           ),
+          if (actionLabel != null) ...[
+            const SizedBox(width: DsSpacing.drawerSearchIconGap),
+            Text(
+              actionLabel!,
+              style: DsTypography.caption.copyWith(color: colors.labelTertiary),
+            ),
+            Icon(Icons.expand_less, size: 16, color: colors.labelTertiary),
+          ],
         ],
       ),
     );
+    if (onAction == null) return row;
+    return InkWell(onTap: onAction, child: row);
   }
 }
 

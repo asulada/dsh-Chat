@@ -224,57 +224,99 @@ class _DrawerOrgBodyState extends State<DrawerOrgBody> {
             rootLabels: state.rootLabels,
           )
         : const <DshSession>[];
-    return ListView(
-      padding: EdgeInsets.zero,
-      children: [
+    final extent = _stickyHeaderExtent(context);
+    return CustomScrollView(
+      slivers: [
         // 正文命中（内容搜索）排在根分组之前：用户敲的是正文里的词时，
         // 最想要的往往是「跳到那个会话」，而不是先看标题过滤结果。
-        ...widget.leading,
+        if (widget.leading.isNotEmpty) _rows(widget.leading),
         if (pinned.isNotEmpty) ...[
-          DrawerOrgHeader(
-            label: '置顶',
-            count: pinned.length,
-            colors: colors,
-            icon: Icons.push_pin_outlined,
+          _stickyHeader(
+            extent,
+            DrawerOrgHeader(
+              label: '置顶',
+              count: pinned.length,
+              colors: colors,
+              icon: Icons.push_pin_outlined,
+            ),
           ),
-          for (final s in pinned) _row(s, selectable: true),
+          _rows([for (final s in pinned) _row(s, selectable: true)]),
         ],
-        for (final g in widget.groups) ..._groupWidgets(g),
-        if (widget.showArchived) ..._archivedWidgets(visibleArchived),
+        for (final g in widget.groups) ..._groupSlivers(extent, g),
+        if (widget.showArchived) ..._archivedSlivers(extent, visibleArchived),
       ],
     );
   }
 
+  /// 粘性分组标题的高度：单行标题（[DsTypography.small]，行高 24）加标题内边距。
+  ///
+  /// 标题在 [DrawerOrgHeader] 里被钉成 `maxLines: 1`，所以高度与组名长短无关；
+  /// 系统字号放大时按 [TextScaler] 同比例长高，不会把标题裁掉。
+  double _stickyHeaderExtent(BuildContext context) {
+    final scaler = MediaQuery.textScalerOf(context);
+    final style = DsTypography.small;
+    final line = scaler.scale(style.fontSize ?? 14) * (style.height ?? 1);
+    return DsSpacing.drawerGroupPadV + line + DsSpacing.drawerGroupGap;
+  }
+
+  /// 钉顶的分组标题（2026-12-10）：滚到哪个根目录，那个根目录的标题就停在
+  /// 列表顶端，直到下一个根目录的标题把它顶走 —— 组里有几十条会话时也能
+  /// 随手收起，不用翻到底。
+  Widget _stickyHeader(double extent, Widget child) => SliverPersistentHeader(
+    pinned: true,
+    delegate: _StickyHeaderDelegate(
+      extent: extent,
+      background: colors.bgLayer1,
+      child: child,
+    ),
+  );
+
+  Widget _rows(List<Widget> rows) => SliverList(
+    delegate: SliverChildBuilderDelegate((_, i) => rows[i], childCount: rows.length),
+  );
+
   /// 一个工作区分组：标题（组名，右侧条数）+ 过滤后的行（默认折叠）。
   /// 标题条数按过滤/置顶后的实际行数算（置顶行已经移到顶部，不重复计）。
-  List<Widget> _groupWidgets(SessionGroup g) {
+  List<Widget> _groupSlivers(double extent, SessionGroup g) {
     final rows = g.rows.where((r) => _visible(r.session)).toList();
     if (rows.isEmpty) return const [];
     final limit = DsSpacing.drawerGroupCollapsedRows;
     final expanded = _expandedFor(g.key, fallback: _searching);
     final shown = visibleGroupRows(rows.length, expanded: expanded, limit: limit);
+    final collapsible = groupNeedsCollapse(rows.length, limit: limit);
     return [
-      DrawerOrgHeader(label: g.label, count: rows.length, colors: colors),
-      for (final r in rows.take(shown)) _row(r.session, selectable: true),
-      if (groupNeedsCollapse(rows.length, limit: limit))
-        _expandToggle(
-          groupKey: g.key,
-          expanded: expanded,
-          hidden: rows.length - limit,
+      _stickyHeader(
+        extent,
+        DrawerOrgHeader(
+          label: g.label,
+          count: rows.length,
+          colors: colors,
+          // 摊开时标题行兼作「收起」入口：钉顶的那一行永远点得到。
+          actionLabel: collapsible && expanded ? '收起' : null,
+          onAction: collapsible && expanded
+              ? () => setState(() => _openOverride[g.key] = false)
+              : null,
+        ),
+      ),
+      _rows([for (final r in rows.take(shown)) _row(r.session, selectable: true)]),
+      // 摊开后不再在组尾留「收起」：收起入口已经在钉顶的标题行上，组尾那个
+      // 按钮要滚到底才看得见（2026-12-10 用户反馈的原问题）。
+      if (collapsible && !expanded)
+        SliverToBoxAdapter(
+          child: _expandToggle(
+            groupKey: g.key,
+            hidden: rows.length - limit,
+          ),
         ),
     ];
   }
 
-  /// 「展开其余 N 条 / 收起」：分组折叠唯一的手动入口。
+  /// 「展开其余 N 条」：折叠态在组尾露出入口（收起态只有 3 行，本来就够近）。
   ///
   /// 2026-12-02 用户反馈：只有文字本身可点，点旁边没反应。整行做成一个
   /// `SizedBox(width: double.infinity)` 包住的 TextButton，命中区和会话条
   /// 一样占满抽屉宽度，文字仍左对齐到 `drawerItemPadH`。
-  Widget _expandToggle({
-    required String groupKey,
-    required bool expanded,
-    required int hidden,
-  }) {
+  Widget _expandToggle({required String groupKey, required int hidden}) {
     return SizedBox(
       width: double.infinity,
       child: TextButton(
@@ -289,16 +331,16 @@ class _DrawerOrgBodyState extends State<DrawerOrgBody> {
           ),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
-        onPressed: () => setState(() => _openOverride[groupKey] = !expanded),
+        onPressed: () => setState(() => _openOverride[groupKey] = true),
         child: Text(
-          expanded ? '收起' : '展开其余 $hidden 条',
+          '展开其余 $hidden 条',
           style: DsTypography.small.copyWith(color: colors.labelTertiary),
         ),
       ),
     );
   }
 
-  List<Widget> _archivedWidgets(List<DshSession> visible) {
+  List<Widget> _archivedSlivers(double extent, List<DshSession> visible) {
     final limit = DsSpacing.drawerGroupCollapsedRows;
     final expanded = _expandedFor(_archivedKey, fallback: false);
     final shown = visibleGroupRows(
@@ -306,44 +348,61 @@ class _DrawerOrgBodyState extends State<DrawerOrgBody> {
       expanded: expanded,
       limit: limit,
     );
+    final collapsible = groupNeedsCollapse(visible.length, limit: limit);
     return [
-      DrawerOrgHeader(label: '已归档', count: visible.length, colors: colors),
+      _stickyHeader(
+        extent,
+        DrawerOrgHeader(
+          label: '已归档',
+          count: visible.length,
+          colors: colors,
+          actionLabel: collapsible && expanded ? '收起' : null,
+          onAction: collapsible && expanded
+              ? () => setState(() => _openOverride[_archivedKey] = false)
+              : null,
+        ),
+      ),
       if (state.loadingArchived)
-        Padding(
-          padding: const EdgeInsets.symmetric(
-            vertical: DsSpacing.drawerItemPadV,
-          ),
-          child: Center(
-            child: SizedBox(
-              width: 18,
-              height: 18,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: colors.brand,
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              vertical: DsSpacing.drawerItemPadV,
+            ),
+            child: Center(
+              child: SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: colors.brand,
+                ),
               ),
             ),
           ),
         )
       else if (visible.isEmpty)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            DsSpacing.drawerItemPadH,
-            DsSpacing.drawerItemPadV,
-            DsSpacing.drawerItemPadH,
-            DsSpacing.drawerItemPadV,
-          ),
-          child: Text(
-            '暂无已归档会话',
-            style: DsTypography.small.copyWith(color: colors.drawerGroupLabel),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              DsSpacing.drawerItemPadH,
+              DsSpacing.drawerItemPadV,
+              DsSpacing.drawerItemPadH,
+              DsSpacing.drawerItemPadV,
+            ),
+            child: Text(
+              '暂无已归档会话',
+              style: DsTypography.small.copyWith(color: colors.drawerGroupLabel),
+            ),
           ),
         )
       else ...[
-        for (final s in visible.take(shown)) _row(s, selectable: false),
-        if (groupNeedsCollapse(visible.length, limit: limit))
-          _expandToggle(
-            groupKey: _archivedKey,
-            expanded: expanded,
-            hidden: visible.length - limit,
+        _rows([for (final s in visible.take(shown)) _row(s, selectable: false)]),
+        if (collapsible && !expanded)
+          SliverToBoxAdapter(
+            child: _expandToggle(
+              groupKey: _archivedKey,
+              hidden: visible.length - limit,
+            ),
           ),
       ],
     ];
@@ -379,4 +438,36 @@ class _DrawerOrgBodyState extends State<DrawerOrgBody> {
       onLongPress: widget.selecting ? null : () => widget.onLongPress(s),
     );
   }
+}
+
+/// 钉顶分组标题的 sliver delegate：高度固定（[extent]，由
+/// `_DrawerOrgBodyState._stickyHeaderExtent` 按单行标题算出），贴顶时垫一层
+/// 抽屉底色 —— 否则会话行会从标题文字下面滑过去，字叠字。
+class _StickyHeaderDelegate extends SliverPersistentHeaderDelegate {
+  _StickyHeaderDelegate({
+    required this.extent,
+    required this.background,
+    required this.child,
+  });
+
+  final double extent;
+  final Color background;
+  final Widget child;
+
+  @override
+  double get minExtent => extent;
+
+  @override
+  double get maxExtent => extent;
+
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) =>
+      SizedBox(
+        height: extent,
+        child: ColoredBox(color: background, child: child),
+      );
+
+  @override
+  bool shouldRebuild(covariant _StickyHeaderDelegate old) =>
+      old.extent != extent || old.background != background || old.child != child;
 }
