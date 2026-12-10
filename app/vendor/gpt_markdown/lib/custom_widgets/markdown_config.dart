@@ -767,6 +767,7 @@ class GptMarkdownConfig {
     this.onSourceTagTap,
     this.autolink = true,
     this.autolinkSchemes = const <String>{},
+    this.autolinkPaths = false,
     this.scope = MarkdownScope.content,
     this.html = true,
     this.htmlTags,
@@ -990,6 +991,13 @@ class GptMarkdownConfig {
   /// Extra URL schemes linked without `<>`. See [GptMarkdown.autolinkSchemes].
   final Set<String> autolinkSchemes;
 
+  /// 工作区绝对路径也当链接：`D:/x/y.png`、`\\\\server\\share\\a.md`、`/abs/x.md`。
+  ///
+  /// 本地补丁（见 `vendor/gpt_markdown/README.dsh.md` 第 3 条）：
+  /// 只认**绝对**形式且末段必须带扩展名（相对路径有歧义，交给调用方自己判）；
+  /// 链接地址就是路径原文，所以 App 的 `onOpenPath` 拿到的串与作者写的一字不差。
+  final bool autolinkPaths;
+
   /// Whether HTML tags are understood at all. See [GptMarkdown.html].
   final bool html;
 
@@ -1059,6 +1067,7 @@ class GptMarkdownConfig {
     final void Function(String content)? onSourceTagTap,
     final bool? autolink,
     final Set<String>? autolinkSchemes,
+    final bool? autolinkPaths,
     final bool? html,
     final Map<String, HtmlTag?>? htmlTags,
     final MarkdownScope? scope,
@@ -1113,6 +1122,7 @@ class GptMarkdownConfig {
       onSourceTagTap: onSourceTagTap ?? this.onSourceTagTap,
       autolink: autolink ?? this.autolink,
       autolinkSchemes: autolinkSchemes ?? this.autolinkSchemes,
+      autolinkPaths: autolinkPaths ?? this.autolinkPaths,
       scope: scope ?? this.scope,
       html: html ?? this.html,
       htmlTags: htmlTags ?? this.htmlTags,
@@ -1204,6 +1214,7 @@ class GptMarkdownConfig {
         // widget rebuilds with the new config and keeps rendering the old
         // output.
         setEquals(autolinkSchemes, other.autolinkSchemes) &&
+        autolinkPaths == other.autolinkPaths &&
         html == other.html &&
         // `HtmlTag` holds builder closures, so its entries compare by
         // identity — define the map once, outside `build`.

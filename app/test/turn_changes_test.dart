@@ -236,6 +236,21 @@ void main() {
       expect(files.last.kind, ArtifactKind.markdown);
     });
 
+    test('Windows 盘符与 UNC 绝对路径不拼 cwd（2026-12-09 真机：双前缀 → 400）', () {
+      final messages = [
+        user(),
+        process([
+          call('bash', arguments: '{"command":"ls"}', meta: {'cwd': 'D:/ai/proj'}),
+        ]),
+        assistant('![x](D:/ai/proj/shots/a.png) 和 [y](D:\\ai\\proj\\b.md)'),
+      ];
+      final files = turnArtifactsOf(messages, const TurnRange(0, 3));
+      expect(files.map((f) => f.path), [
+        'D:/ai/proj/shots/a.png',
+        'D:/ai/proj/b.md',
+      ]);
+    });
+
     test('没有 cwd 时相对路径不猜', () {
       final messages = [
         user(),

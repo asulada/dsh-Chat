@@ -18,6 +18,7 @@ import 'dart:convert';
 import '../bridge/history_page.dart';
 import '../bridge/tool_call.dart';
 import 'code_diff.dart';
+import 'md_image.dart' show isAbsoluteWorkspacePath, toWirePath;
 import 'work_steps.dart';
 
 /// 一次编辑（一次工具调用里的一个 diff 项）。
@@ -357,8 +358,14 @@ Iterable<String> _markdownRefs(String text) sync* {
 
 /// 相对路径按本轮最后的 bash cwd 拼绝对路径；拼不出来就跳过（缩略图取不到，
 /// 卡片就不该列一个点不开的路径）。
+///
+/// 绝对判据必须和 [isAbsoluteWorkspacePath] 同口径：早先只认 `startsWith('/')`，
+/// Windows 盘符与 UNC 路径（`D:\…`、`\\server\…`）会被当相对路径拼到 cwd 后面，
+/// 得到 `D:/proj/D:/proj/x.png` 这种双前缀，卡片缩略图与点击都回
+/// 「路径解析失败（HTTP 400）」「文件不存在或不在授权目录内」
+/// （2026-12-09 真机实锤，桥侧 `/roots/resolve` 对数正常）。
 String? _resolve(String ref, String base) {
-  if (ref.startsWith('/')) return ref;
+  if (isAbsoluteWorkspacePath(ref)) return toWirePath(ref);
   if (base.isEmpty) return null;
   final trimmedBase = base.endsWith('/')
       ? base.substring(0, base.length - 1)

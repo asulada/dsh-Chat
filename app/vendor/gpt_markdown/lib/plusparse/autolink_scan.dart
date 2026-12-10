@@ -1,4 +1,4 @@
-part of '../gpt_markdown.dart';
+﻿part of '../gpt_markdown.dart';
 
 /// Autolinks one run of plain text, without running a regex over it.
 ///
@@ -29,12 +29,15 @@ List<InlineSpan> autolinkSpans(
     // `MarkdownComponent.generate` contributes nothing for an empty run.
     return const <InlineSpan>[];
   }
-  if (!config.autolink ||
+  if (
       // `AutolinkMd.scopes` is `allScopesExceptLinkLabel`, and `generate`
       // filters on it before it builds the combined regex. A link label is
       // already inside the outer link's span, so nothing may link there.
       !MarkdownComponent.allScopesExceptLinkLabel.contains(config.scope) ||
-      !_AutolinkScan.mayHoldLink(text)) {
+      // 本地补丁（README.dsh.md 第 3 条）：路径与 URL 两个开关各自独立，
+      // 任一个想要候选就得进扫描。
+      !((config.autolink && _AutolinkScan.mayHoldLink(text)) ||
+          (config.autolinkPaths && _AutolinkScan.mayHoldPath(text)))) {
     return [TextSpan(text: text, style: config.style)];
   }
   return _AutolinkScan.spans(context, text, config);
@@ -75,6 +78,7 @@ class _AutolinkScan {
   static const int _dot = 0x2E;
   static const int _slash = 0x2F;
   static const int _colon = 0x3A;
+  static const int _backslash = 0x5C;
   static const int _lt = 0x3C;
   static const int _equals = 0x3D;
   static const int _gt = 0x3E;
@@ -96,6 +100,21 @@ class _AutolinkScan {
   /// The longest DNS label the angle-email form accepts: `1 + 61 + 1`.
   static const int _maxDomainLabel = 63;
 
+  /// Whether [text] can hold a bare-path candidate at all (本地补丁).
+  ///
+  /// 每个形式至少需要一个 `:`（盘符）、`\`（UNC/Windows）或 `/`（POSIX 绝对），
+  /// 顺便也把 `www.` 一类 URL 候选放进来 —— 调用方要的是「无链接可找」的快速否决。
+  static bool mayHoldPath(String text) {
+    final n = text.length;
+    for (var i = 0; i < n; i++) {
+      final c = text.codeUnitAt(i);
+      if (c == _slash || c == _colon || c == _backslash) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /// Whether [text] can hold a candidate at all.
   ///
   /// Every form needs `<`, `:`, `@` or the literal `www.`; prose usually has
@@ -116,6 +135,160 @@ class _AutolinkScan {
     return false;
   }
 
+  /// 从 [start] 起认一条工作区**绝对**路径（本地补丁，见 `README.dsh.md` 第 3 条）。
+  ///
+  /// 三种形式：盘符 `D:/` `D:\`、UNC `\\server\share`、POSIX `/abs/x.md`。
+  /// 末段必须带扩展名 —— `and/or`、`C:/setup`、`/tmp` 这类片段才不会被认成链接。
+  /// 返回的 `end` 是**未修剪**的终点，`trailingLength` 是句尾标点被退回正文的字符数
+  /// （与 `resolved.trailing` 同一套约定）。
+  static ({String path, int end, int trailingLength})? _pathAt(
+    String text,
+    int start,
+    int n,
+  ) {
+    if (start >= n) {
+      return null;
+    }
+    if (start > 0 && !_isPathBoundary(text.codeUnitAt(start - 1))) {
+      return null;
+    }
+    final c0 = text.codeUnitAt(start);
+    final drive = _isAsciiLetter(c0) &&
+        start + 2 < n &&
+        text.codeUnitAt(start + 1) == _colon &&
+        (text.codeUnitAt(start + 2) == _slash ||
+            text.codeUnitAt(start + 2) == _backslash);
+    final unc = c0 == _backslash &&
+        start + 1 < n &&
+        text.codeUnitAt(start + 1) == _backslash;
+    // `//x` 不进这一支：那是 UNC 的形状，`http://` 里的 `//` 则不是路径。
+    final posix = c0 == _slash &&
+        start + 1 < n &&
+        text.codeUnitAt(start + 1) != _slash &&
+        !_isSpace(text.codeUnitAt(start + 1));
+    if (!drive && !unc && !posix) {
+      return null;
+    }
+
+    var end = start;
+    while (end < n && _isPathChar(text.codeUnitAt(end))) {
+      end++;
+    }
+    var trimmed = end;
+    while (trimmed > start && _isTrailingPunct(text.codeUnitAt(trimmed - 1))) {
+      trimmed--;
+    }
+    if (trimmed - start < 4) {
+      return null;
+    }
+    final path = text.substring(start, trimmed).replaceAll('\\', '/');
+    final slash = path.lastIndexOf('/');
+    if (slash < 0) {
+      return null;
+    }
+    final last = path.substring(slash + 1);
+    if (last.isEmpty || !last.contains('.') || last.endsWith('.')) {
+      return null;
+    }
+    return (path: path, end: end, trailingLength: end - trimmed);
+  }
+
+  static bool _isAsciiLetter(int c) =>
+      (c >= 0x41 && c <= 0x5A) || (c >= 0x61 && c <= 0x7A);
+
+  static bool _isSpace(int c) => c == _space || c == _tab || c == _cr || c == 0x0A;
+
+  /// 路径节点里允许出现的字符：ASCII 文名 + 分隔符 + 非 ASCII（中文文件名）。
+  static bool _isPathChar(int c) {
+    if (_isAsciiLetter(c) || (c >= 0x30 && c <= 0x39)) {
+      return true;
+    }
+    switch (c) {
+      case _dot:
+      case _slash:
+      case _backslash:
+      case _colon:
+      case _underscore:
+      case _hyphen:
+      case _plus:
+      case _tilde:
+        return true;
+    }
+    if (c >= 0x80) {
+      // 中文标点（，。：；（）、「」“”）落在路径里一定是正文断句，不是文件名。
+      return !_cjkPunctuation.contains(c);
+    }
+    return false;
+  }
+
+  /// 句尾标点：`(D:/a/b.png)` 与 `见 D:/a/b.png，` 里这些不属于路径。
+  static bool _isTrailingPunct(int c) {
+    switch (c) {
+      case _dot:
+      case 0x2C: // ,
+      case 0x3B: // ;
+      case 0x3A: // :
+      case _exclaim:
+      case _question:
+      case 0x29: // )
+      case 0x5D: // ]
+      case _braceClose:
+      case _quote:
+      case 0x22: // "
+        return true;
+    }
+    return c >= 0x80 && _cjkPunctuation.contains(c);
+  }
+
+  /// 只有这些字符出现在路径前面时，才可能是一条独立的路径。
+  static bool _isPathBoundary(int c) {
+    if (_isSpace(c)) {
+      return true;
+    }
+    switch (c) {
+      case 0x28: // (
+      case 0x5B: // [
+      case _braceOpen:
+      case _lt:
+      case _quote:
+      case 0x22: // "
+      case _backtick:
+      case _star:
+      case _bar:
+      case 0x3B: // ;
+      case 0x2C: // ,
+      case _colon:
+      case _equals:
+      case _exclaim:
+      case _question:
+        return true;
+    }
+    return c >= 0x80;
+  }
+
+  /// 中文/全角标点：出现在路径里就是断句。
+  static const Set<int> _cjkPunctuation = <int>{
+    0x3001, // 、
+    0x3002, // 。
+    0x300A,
+    0x300B,
+    0x300C,
+    0x300D,
+    0x3010,
+    0x3011,
+    0xFF01, // ！
+    0xFF08, // （
+    0xFF09, // ）
+    0xFF0C, // ，
+    0xFF1A, // ：
+    0xFF1B, // ；
+    0xFF1F, // ？
+    0x201C,
+    0x201D,
+    0x2026, // …
+    0xFF5C,
+  };
+
   /// Scans [text] and builds its spans.
   static List<InlineSpan> spans(
     BuildContext context,
@@ -134,6 +307,35 @@ class _AutolinkScan {
       final c = text.codeUnitAt(i);
       final bool angle;
       final int end;
+
+      if (config.autolinkPaths) {
+        final hit = _pathAt(text, i, n);
+        if (hit != null) {
+          out ??= <InlineSpan>[];
+          if (i > plainStart) {
+            out.add(TextSpan(text: text.substring(plainStart, i), style: style));
+          }
+          // 链接地址就是路径原文：App 的 `onOpenPath` 按 `D:/x/y.png` 这条
+          // 已经验证过的口径解析，不要在这里塞 `file://`（POSIX 运行时的
+          // `toFilePath` 会把它变成 `/D:/x/y.png`）。
+          out.add(
+            buildLinkSpan(
+              context,
+              config,
+              url: hit.path,
+              label: hit.path,
+              parseLabel: false,
+            ),
+          );
+          plainStart = hit.end - hit.trailingLength;
+          i = hit.end;
+          continue;
+        }
+      }
+      if (!config.autolink) {
+        i++;
+        continue;
+      }
 
       if (c == _lt) {
         angle = true;

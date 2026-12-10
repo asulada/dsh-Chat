@@ -212,6 +212,9 @@ class DsMarkdownView extends StatelessWidget {
             : normalizeTables(normalizeTaskLists(text)),
         style: base,
         isStreaming: streaming,
+        // 裸工作区路径成链只在结算后开：流式期半截路径（`D:/ai/proj/sho`）
+        // 会先成链再被重排，肉眼看到一次抖（vendor/gpt_markdown/README.dsh.md 第 3 条）。
+        autolinkPaths: !streaming,
         useDollarSignsForLatex: true,
         // 行内 AI 角标的哨兵段在此换回角标控件（inline_directive.dart 两段式）。
         inlineDirectives: aiMark

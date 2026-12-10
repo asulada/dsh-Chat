@@ -8,7 +8,7 @@
 #     switch cases since it doesn't match 'TargetPlatform.ohos'.
 #   上游尚未提供 ohos 支持，故本地保留一份打了一行补丁的副本。
 
-# 改动（共两处，补丁可 upstream）
+# 改动（共三处，补丁可 upstream）
 #   1) lib/shared_render.dart：在 `case TargetPlatform.fuchsia:` 之后增加
 #      `case TargetPlatform.ohos:`，让鸿蒙与 Android/iOS/fuchsia 同属
 #      「触摸设备 → 表格不画横向滚动条」这一分支。
@@ -23,6 +23,19 @@
 #      实现在 definitions.dart 的 `looksLikeWindowsPath` / `unescapeDestination`，
 #      inline_parser.dart 的 inline link 与 link reference 两处解码改走它；
 #      链接 title 不经过这一层。回归：app/test/md_destination_test.dart。
+#
+#   3) lib/plusparse/autolink_scan.dart + lib/custom_widgets/markdown_config.dart
+#      + lib/gpt_markdown.dart（2026-12-10）：正文里的**裸工作区路径**也能点。
+#      上游只把 http/https/mailto/xmpp 当链接，`D:/ai/x/shot.png` 是纯文字，
+#      用户得先复制路径再去找文件面板。这里加一个开关 `autolinkPaths`
+#      （GptMarkdown / GptMarkdownConfig 同名参数，默认 false）：
+#      · 只认三种绝对形式 —— 盘符 `D:/` `D:\`、UNC `\\server\share`、
+#        POSIX `/abs/x.md`；末段必须带扩展名，`and/or`、`C:/setup` 不会变蓝。
+#      · 链接地址就是**路径原文**（反斜杠归一成 `/`），不加 `file://` ——
+#        POSIX 运行时 `toFilePath()` 会把它变成 `/D:/x/y.png`。
+#      · App 侧只在结算后打开（`md_view.dart` 传 `autolinkPaths: !streaming`）：
+#        流式期半截路径会先成链再重排，肉眼看到一次抖。
+#      回归：app/test/md_path_link_test.dart。
 
 # 版本
 #   上游 gpt_markdown 1.4.1（pub.dev），BSD 风格许可证见本目录 LICENSE

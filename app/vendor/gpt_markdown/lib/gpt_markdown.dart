@@ -174,6 +174,7 @@ class GptMarkdown extends StatelessWidget {
     this.onSourceTagTap,
     this.autolink = true,
     this.autolinkSchemes = const <String>{},
+    this.autolinkPaths = false,
     this.html = true,
     this.htmlTags,
     this.animation = GptMarkdownAnimation.none,
@@ -568,6 +569,12 @@ class GptMarkdown extends StatelessWidget {
   /// CommonMark specifies — the author wrote the brackets deliberately.
   final Set<String> autolinkSchemes;
 
+  /// 把工作区**绝对**路径也当链接（`D:/x/y.png`、`\\\\server\\share\\a.md`、`/abs/x.md`）。
+  ///
+  /// 默认关。本地补丁，见 `vendor/gpt_markdown/README.dsh.md` 第 3 条：
+  /// 只认绝对形式且末段必须带扩展名，链接地址就是路径原文。
+  final bool autolinkPaths;
+
   /// Whether HTML tags in the reply are understood. Defaults to true.
   ///
   /// Common tags render as what they mean — `<b>` bold, `<br>` a line break,
@@ -770,6 +777,7 @@ class GptMarkdown extends StatelessWidget {
       onSourceTagTap: onSourceTagTap,
       autolink: autolink,
       autolinkSchemes: autolinkSchemes,
+      autolinkPaths: autolinkPaths,
       tableBuilder: tableBuilder,
       html: html,
       htmlTags: htmlTags,
