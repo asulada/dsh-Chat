@@ -20,6 +20,39 @@ import 'package:flutter/widgets.dart';
 /// 让「几乎到底」也算贴底，避免亚像素抖动导致 FAB 闪烁。
 const double kAtBottomTolerance = 24.0;
 
+/// 翻到最顶还继续往下拽多远（逻辑像素）算「要更早的一页」。
+///
+/// 用户口径（2026-12-10）：「翻到这里，用户再从上往下滑动一次，就加载」——
+/// 不再要求点「加载更早消息」。取 48：比手指抖动/回弹大得多，比一次正常
+/// 下拉小得多，拽一下就到，不会误触。
+const double kOlderAutoLoadPull = 48.0;
+
+/// 这一帧用户在最顶继续往下拽了多少逻辑像素；不是这种手势就返回 0。
+///
+/// 两种物理引擎都要认：
+/// - Android 的 ClampingScrollPhysics 位置钉在最顶，多拽出来的部分以
+///   [OverscrollNotification] 的负值报出来；
+/// - iOS 的 BouncingScrollPhysics 位置直接越过上沿，[ScrollUpdateNotification]
+///   的 `scrollDelta` 为负。
+/// 程序滚动（animateTo / jumpTo / 回弹）的 `dragDetails` 为 null，一律不算——
+/// 否则贴底跳转或翻页后的位置校正会被当成用户的「要更早」。
+double topPullOf(ScrollNotification notification) {
+  final metrics = notification.metrics;
+  if (notification is OverscrollNotification) {
+    if (notification.dragDetails == null) return 0;
+    if (metrics.pixels > metrics.minScrollExtent + 0.5) return 0;
+    return notification.overscroll < 0 ? -notification.overscroll : 0;
+  }
+  if (notification is ScrollUpdateNotification) {
+    if (notification.dragDetails == null) return 0;
+    if (metrics.pixels >= metrics.minScrollExtent) return 0;
+    final delta = notification.scrollDelta ?? 0;
+    return delta < 0 ? -delta : 0;
+  }
+  return 0;
+}
+
+
 /// 自动贴底跟随的唯一守卫：粘性意图 + 有内容。
 ///
 /// 刻意不用「此刻 atBottom」当守卫——companion 的教训：流式每 token 重建列表，

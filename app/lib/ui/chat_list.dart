@@ -130,6 +130,18 @@ class _ChatListState extends State<ChatList> {
   /// 只认「刚才真在底部」这一种情形，往上翻着读的时候一律不动。
   double _lastMetricsExtent = 0;
 
+  /// 这一趟下拉在最顶已经拽出去多少逻辑像素（松手归零）。
+  ///
+  /// 用户口径（2026-12-10）：「翻到『加载更早消息』这一行，再从上往下滑动一次
+  /// 就加载」，所以不再要求点按钮——拽够 [kOlderAutoLoadPull] 自动翻一页。
+  double _topPull = 0;
+
+  /// 这一趟下拉已经翻过页了：一次手势只翻一页，继续拽不再叠加。
+  ///
+  /// 不挡的话，一次 120 的下拉会在第 2 步翻一页、第 4 步又翻一页（阈值 48），
+  /// 手指还在屏幕上就多拉了一页。松手（`ScrollEndNotification`）才解禁。
+  bool _olderPulledInGesture = false;
+
   /// 本轮滚动开始时的可滚动长度：解冻后只在「内容真的长高了」时才补滚底，
   /// 免得把输入框为了露出光标而做的自滚拽回底部（见 shouldRepinAfterSettle）。
   double _extentAtScrollStart = 0;
@@ -784,6 +796,14 @@ class _ChatListState extends State<ChatList> {
     if (isUserScrollGesture(n)) {
       _wantsBottom = false;
     }
+    // 最顶继续往下拽：不用点「加载更早消息」，拽够一截就翻页
+    // （2026-12-10 用户口径）。
+    final pull = topPullOf(n);
+    if (pull > 0) _pullForOlder(pull);
+    if (n is ScrollEndNotification) {
+      _topPull = 0;
+      _olderPulledInGesture = false;
+    }
     if (n is ScrollStartNotification ||
         n is ScrollUpdateNotification ||
         n is ScrollEndNotification) {
@@ -797,6 +817,27 @@ class _ChatListState extends State<ChatList> {
       _restartSettleTimer();
     }
     return false;
+  }
+
+  /// 最顶再往下拽够 [kOlderAutoLoadPull] 就翻更早的一页。
+  ///
+  /// 与按钮同一个入口（`ChatState.loadOlder` → `loadOlderMessages`），所以
+  /// 等待态、失败提示、翻页后的不跟随（`historyPageJustLoaded`）全都复用。
+  /// 没开 history-v1 或已经翻到底时什么都不做——按钮本来也不出现。
+  void _pullForOlder(double pull) {
+    if (_olderPulledInGesture) return;
+    final state = widget.state;
+    if (!state.historyHasMore ||
+        state.loadingOlder ||
+        !CapabilityGate.enabled(state.gateway, DsCapabilities.history)) {
+      _topPull = 0;
+      return;
+    }
+    _topPull += pull;
+    if (_topPull < kOlderAutoLoadPull) return;
+    _topPull = 0;
+    _olderPulledInGesture = true;
+    unawaited(state.loadOlder());
   }
 
   void _restartSettleTimer() {
