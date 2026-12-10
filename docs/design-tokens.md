@@ -894,6 +894,27 @@ dsh-Go 的「拍照」（本仓原生通道无相机 Intent）、「生成」「
   改样式/改位置必须同步改 `ui/legal_docs.dart`（隐私政策第四节同源）。
 
 
+## 4.27 跳转进度浮标（2026-12-11，本工程自定义，新增布局 token）
+
+用户口径：「正文目录点击用户回答进行跳转，加载数据没有任何提示，过一段时间才跳过去」。
+目标轮次还没进正文时，跳转要一页页往前翻 history（最坏 12 页、每页一次网络往返），
+期间界面一动不动——所以在正文顶上挂一块浮标，只说「还在翻、翻到第几页」。
+
+| 用途 | token | 值 | 依据 |
+|---|---|---|---|
+| 浮标离正文视口顶部距离 | `DsSpacing.jumpHintTopGap` | 8 | 与 `chatListTopGap` 同一档呼吸空间 |
+| 浮标最宽 | `DsSpacing.jumpHintMaxWidth` | 260 | 一句中文提示 + 转圈，宽屏也不横贯整屏 |
+| 浮标圆角 | `DsSpacing.jumpHintRadius` | 10 | 与钉住的提问卡 `questionPinRadius` 同档（小块浮层） |
+| 浮标内转圈直径 | `DsSpacing.jumpHintSpinnerSize` | 14 | 与字号 14 同高，不撑高整块 |
+| 顶部粘性收起条让位高度 | `DsSpacing.stickyBarHeight` | 37 | `small` 行高 24 + `stickyBarPadV` 6×2 + 1dp 描边 |
+
+- **不新增色值**：面用 `inputFill`、描边 `borderL2`、阴影 `shadow`、转圈 `brand`、
+  文字 `labelSecondary` + `DsTypography.small`（与钉住的提问卡同一套浮层做法：
+  纯色面交给 `Material`、描边阴影挂外层 `Container`）。
+- **位置**：`Stack` 最上层 `Positioned(top:)`——顶部有粘性收起条时加到 `stickyBarHeight`
+  之下，钉住提问卡在场时再加 `questionPinLaneHeight`，两块都在时依次让位。
+- **可读性**：`Semantics(liveRegion: true, label:)` 让读屏用户也听得到；
+  外层 `IgnorePointer`，浮标不吃点击。
 ## 5. 截图资产（ref/）
 - official-login-page.png 登录页（+86 152 1388 0002 / 验证码输入 / 发送验证码按钮）
 - official-welcome.png 欢迎引导页（开启对话主按钮）

@@ -619,6 +619,27 @@ class DsSpacing {
   /// 最上面那行、点不到加载更早消息」——改成让位而不是覆盖。
   static const questionPinLaneHeight = questionPinTopGap + 30.0;
 
+  // ---- 目录/引用跳转的「正在向前翻页」浮标 ----
+  //
+  // 2026-12-11 用户反馈「正文目录点击用户回答进行跳转，加载数据没有任何提示，
+  // 过一段时间才跳过去」：跳转最坏要连翻 12 页 history，每页一次网络往返，
+  // 期间界面一动不动。浮标挂在正文顶上，翻页期间一直在（见 ui/jump_hint.dart）。
+  /// 浮标离正文视口顶部（顶栏之下）的距离。
+  static const jumpHintTopGap = 8.0;
+
+  /// 浮标最宽：再长就省略号，别横贯整屏压住正文。
+  static const jumpHintMaxWidth = 260.0;
+
+  /// 浮标圆角（与钉住的提问卡同一档的浮块观感）。
+  static const jumpHintRadius = 10.0;
+
+  /// 浮标里转圈的大小。
+  static const jumpHintSpinnerSize = 14.0;
+
+  /// 顶部粘性收起条的实测高度：`DsTypography.small` 行高 24 + `stickyBarPadV`
+  /// × 2 + 底部 1dp 描边。跳转浮标要让位给它（见 `chat_list.dart` 的 Stack）。
+  static const stickyBarHeight = 37.0;
+
   /// 状态点与状态文字之间的间距。
   static const chatStatusDotGap = 5.0;
 

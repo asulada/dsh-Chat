@@ -41,6 +41,7 @@ import 'chat_row_view.dart';
 import 'chat_rows.dart';
 import 'chat_state.dart';
 import 'chat_sticky_collapse.dart';
+import 'jump_hint.dart';
 import 'pinned_question.dart';
 import 'quote_preview.dart';
 import 'scroll_follow.dart';
@@ -188,6 +189,12 @@ class _ChatListState extends State<ChatList> {
   /// 「读取全部轮次」向服务端扫到的提问（升序，跨会话切换即弃）。
   List<ChatDirectoryEntry> _scannedTurns = const [];
   bool _scanning = false;
+
+  /// 目录/引用跳转正在往前翻页（`_jumpToEntry`）；正文顶上显示进度浮标。
+  bool _jumping = false;
+
+  /// 这次跳转已经翻过去的页数（浮标文字用）。
+  int _jumpPages = 0;
 
   /// 目录面板订阅的快照源：翻页时面板就地刷新，不再关掉重开。
   final ValueNotifier<ChatDirectoryView> _dirFeed =
@@ -500,6 +507,14 @@ class _ChatListState extends State<ChatList> {
     );
     if (picked == null || !mounted) return;
     await _jumpToEntry(picked);
+    if (!mounted) return;
+    // 翻到底也没把那一轮带进正文（更早的历史被桥裁剪过）：明确说一句，
+    // 否则浮标消失、界面没动，用户不知道是失败了还是跳错了（2026-12-11）。
+    if (!_index.containsKey(picked)) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('没能在正文里找到这一轮（更早的历史可能已被裁剪）')),
+      );
+    }
   }
 
   /// 向服务端把这一会话的全部提问读一遍（目录顶部「读取全部轮次」）。
@@ -577,13 +592,39 @@ class _ChatListState extends State<ChatList> {
   }
 
   /// 跳到目录点中的那一轮：目标行还没进正文时先往前翻页，翻到了再跳。
+  ///
+  /// 2026-12-11 用户反馈：「正文目录点击用户回答进行跳转，加载数据没有任何提示，
+  /// 过一段时间才跳过去」——翻页期间界面一动不动，所以这段路要挂浮标
+  /// ([JumpProgressHint])：`_jumping` 期间正文顶上显示「正在向前翻页… 已翻 N 页」。
   Future<void> _jumpToEntry(String key) async {
+    // 目标行就在正文里（含引用横幅那种「已加载但没构建」）：不用翻，直接跳。
+    if (_index.containsKey(key) || !widget.state.historyHasMore) {
+      await _jumpToRow(key);
+      return;
+    }
+    final state = widget.state;
+    final id = state.sessionId;
+    setState(() {
+      _jumping = true;
+      _jumpPages = 0;
+    });
     var round = 0;
-    while (!_index.containsKey(key) &&
-        widget.state.historyHasMore &&
-        round++ < 12) {
-      await widget.state.loadOlder();
-      if (!mounted) return;
+    try {
+      while (!_index.containsKey(key) && state.historyHasMore && round++ < 12) {
+        final before = state.messages.length;
+        await state.loadOlder();
+        if (!mounted) return;
+        // 翻页期间切了会话：别再往前够别人的历史。
+        if (state.sessionId != id) return;
+        if (!state.loadingOlder) setState(() => _jumpPages = round);
+        // 这一页一条都没带进来（请求失败、或服务端回了个空页）：
+        // 再往前够也是白跑，立刻收手，别把 12 次往返全打完。
+        if (state.messages.length == before) break;
+      }
+    } finally {
+      // 失败（连翻 12 页仍没签到）/ 目标被裁剪时也要撤掉浮标，
+      // 否则它会永远挂在顶上转圈。
+      if (mounted) setState(() => _jumping = false);
     }
     await _jumpToRow(key);
   }
@@ -1361,6 +1402,31 @@ class _ChatListState extends State<ChatList> {
                               }),
                             ),
                           ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              // 跳转进度浮标（2026-12-11）：目录/引用点中还没进正文的那一轮时，
+              // 要一页页往前翻才能把它带进来；翻页期间界面一动不动，用户以为
+              // 点空了。浮标挂在最上层，让位给粘性条与钉住的提问卡。
+              if (_jumping)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: (stickyShown ? DsSpacing.stickyBarHeight : 0.0) +
+                      (pinVisible
+                          ? DsSpacing.questionPinLaneHeight
+                          : DsSpacing.jumpHintTopGap),
+                  child: IgnorePointer(
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: DsSpacing.screenPad,
+                        ),
+                        child: JumpProgressHint(
+                          colors: colors,
+                          pages: _jumpPages,
                         ),
                       ),
                     ),
