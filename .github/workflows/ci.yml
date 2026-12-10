@@ -81,6 +81,11 @@ jobs:
           dart --version
 
       - name: 依赖还原
+        # video_player 的 ohos fork 在 gitcode 上带 Git LFS 示例资源，
+        # runner 拉 git 依赖时 LFS smudge 会因无凭据失败（exit 69）；
+        # 我们只用包源码，不需要示例二进制度 —— 跳过 smudge。
+        env:
+          GIT_LFS_SKIP_SMUDGE: "1"
         run: |
           export FLUTTER_ROOT="$HOME/flutter-oh"
           export PATH="$FLUTTER_ROOT/bin:$PATH"

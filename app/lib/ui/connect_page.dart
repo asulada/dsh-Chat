@@ -4,14 +4,18 @@
 /// 配对/导入成功后凭证写入 DshCredentials 并 upsert 进 DshHosts。
 library;
 
+import 'dart:io' show HttpClient;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../bridge/credentials.dart';
 import '../bridge/device.dart';
+import '../bridge/gitee_account.dart';
 import '../bridge/gateway.dart';
 import '../bridge/host_connect.dart';
 import '../bridge/hosts.dart';
 import '../bridge/pairing_link.dart';
+import '../bridge/rendezvous.dart';
 import '../design/tokens.dart';
 
 class ConnectPage extends StatefulWidget {
@@ -24,14 +28,21 @@ class ConnectPage extends StatefulWidget {
   State<ConnectPage> createState() => _ConnectPageState();
 }
 
+/// 连接方式分类：会合服务 / 配置码导入 / 手动填写。
+/// 一次只展开一类，没在用的收起（用户 2026-12-07 反馈：分类整合、收缩未使用项）。
+enum _ConnectSection { rendezvous, configCode, manual }
+
 class _ConnectPageState extends State<ConnectPage> {
-  final _host = TextEditingController(text: 'http://127.0.0.1:3090');
+  // 手动填写的默认地址：桥默认监听 3090，指向同一网段的主机（用户 2026-12-07 指定）。
+  final _host = TextEditingController(text: 'http://192.168.1.126:3090');
   final _code = TextEditingController();
-  final _config = TextEditingController();
+  final _giteeToken = TextEditingController();
+  final _tokenFocus = FocusNode(); // 令牌已保存时，聚焦即全选，输入直接覆盖
+  final _config = TextEditingController(); // 会合码 / DSH1: / 「地址#配对码」
   final _deviceId =
       'dsh-chat-${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}';
   bool _busy = false;
-  bool _showImport = false;
+  _ConnectSection? _open = _ConnectSection.rendezvous;
   String? _error;
   String? _probeNote; // 探活诊断：试了哪几条、哪条成了（IKX5KQ）
 
@@ -44,6 +55,7 @@ class _ConnectPageState extends State<ConnectPage> {
     if (!mounted) return;
     setState(() => _probeNote = message);
   }
+
   DshHost? _failedHost; // 直连失败的主机，供「删除这条失效记录」定位
   List<DshHost> _hosts = const [];
 
@@ -52,6 +64,21 @@ class _ConnectPageState extends State<ConnectPage> {
   @override
   void initState() {
     super.initState();
+    // 令牌默认保存：上次粘贴的令牌回填，obscure 后只显示成 *；点击聚焦全选，
+    // 直接输入就是覆盖旧令牌。main() 里的 RendezvousStore.load() 是异步的，
+    // 这里再读一次，避免首帧时静态字段还是空的。
+    _giteeToken.text = RendezvousStore.giteeToken;
+    RendezvousStore.load().then((_) {
+      if (!mounted || _giteeToken.text.isNotEmpty) return;
+      setState(() => _giteeToken.text = RendezvousStore.giteeToken);
+    });
+    _tokenFocus.addListener(() {
+      if (!_tokenFocus.hasFocus) return;
+      final len = _giteeToken.text.length;
+      if (len > 0) {
+        _giteeToken.selection = TextSelection(baseOffset: 0, extentOffset: len);
+      }
+    });
     DshHosts.load().then((hosts) {
       if (mounted) setState(() => _hosts = hosts);
     });
@@ -62,6 +89,8 @@ class _ConnectPageState extends State<ConnectPage> {
     _host.dispose();
     _code.dispose();
     _config.dispose();
+    _giteeToken.dispose();
+    _tokenFocus.dispose();
     super.dispose();
   }
 
@@ -69,8 +98,12 @@ class _ConnectPageState extends State<ConnectPage> {
   ///
   /// [host] 有值时保留它的候选地址表与 id（IKX5KQ：换地址连同一个主机
   /// 不能多出一行历史记录），并把本次成功地址记为 preferredEndpoint。
-  Future<void> _enterWith(GatewayClient gateway, String baseUrl,
-      {String? token, DshHost? host}) async {
+  Future<void> _enterWith(
+    GatewayClient gateway,
+    String baseUrl, {
+    String? token,
+    DshHost? host,
+  }) async {
     final savedToken = token ?? gateway.token ?? '';
     await DshCredentials.save(baseUrl: baseUrl, token: savedToken);
     await DshHosts.upsert(
@@ -82,6 +115,7 @@ class _ConnectPageState extends State<ConnectPage> {
         lastUsedAt: DateTime.now().millisecondsSinceEpoch,
         endpoints: host?.candidates ?? const [],
         preferredEndpoint: baseUrl,
+        rendezvousPath: host?.rendezvousPath,
       ),
     );
     if (!mounted) return;
@@ -137,15 +171,18 @@ class _ConnectPageState extends State<ConnectPage> {
       lastUsedAt: 0,
     );
     try {
-      final r = await pairHost(
-        draft,
-        code: link.code,
-        deviceId: _deviceId,
-        deviceName: DshDevice.displayName,
-        onProgress: _onProgress,
-      ).timeout(_connectBudget, onTimeout: () => throw HostConnectException(
-            '连接超时：探活或配对在 2 分钟内没有结果，请检查网络后重试',
-          ));
+      final r =
+          await pairHost(
+            draft,
+            code: link.code,
+            deviceId: _deviceId,
+            deviceName: DshDevice.displayName,
+            onProgress: _onProgress,
+          ).timeout(
+            _connectBudget,
+            onTimeout: () =>
+                throw HostConnectException('连接超时：探活或配对在 2 分钟内没有结果，请检查网络后重试'),
+          );
       if (!mounted) {
         r.gateway.dispose();
         return;
@@ -182,26 +219,29 @@ class _ConnectPageState extends State<ConnectPage> {
     });
     try {
       // 候选表探活择优 + 失败换下一条（IKX5KQ）；单地址老码行为不变。
-      final r = await connectHost(host, onProgress: _onProgress)
-          .timeout(_connectBudget, onTimeout: () => throw HostConnectException(
-                '连接超时：探活或握手在 2 分钟内没有结果，请检查网络后重试',
-              ));
+      final r = await connectHost(host, onProgress: _onProgress).timeout(
+        _connectBudget,
+        onTimeout: () =>
+            throw HostConnectException('连接超时：探活或握手在 2 分钟内没有结果，请检查网络后重试'),
+      );
       if (!mounted) {
         r.gateway.dispose();
         return;
       }
       setState(() => _probeNote = r.note);
-      await _enterWith(r.gateway, r.gateway.baseUrl,
-          token: host.token, host: r.host);
+      await _enterWith(
+        r.gateway,
+        r.gateway.baseUrl,
+        token: host.token,
+        host: r.host,
+      );
     } on HostConnectException catch (e) {
       if (!mounted) return;
       setState(() {
         _busy = false;
         _failedHost = host;
         _error = '直连失败：${e.message}';
-        _probeNote = e.note.isEmpty
-            ? '（没有可用的探活结果；可再试一次或重新配对）'
-            : e.note;
+        _probeNote = e.note.isEmpty ? '（没有可用的探活结果；可再试一次或重新配对）' : e.note;
       });
     } on Object catch (e) {
       if (!mounted) return;
@@ -223,10 +263,12 @@ class _ConnectPageState extends State<ConnectPage> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
+            style: TextButton.styleFrom(foregroundColor: c.brand),
             child: const Text('取消'),
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
+            style: TextButton.styleFrom(foregroundColor: c.brand),
             child: const Text('删除'),
           ),
         ],
@@ -250,9 +292,10 @@ class _ConnectPageState extends State<ConnectPage> {
     });
   }
 
-  /// 导入配置文本：`DSH1:…` 长码直接连（有 token）或填表；`<地址>#<配对码>` 短码
-  /// 自动拆进地址与配对码两格并立即配对（桥 `/tunnel` 的回复形状）。
+  /// 导入配置文本：`DSH1:…` 长码直接连（有 token）或填表；`<地址>#<配对码>`
+  /// 短码自动拆进地址与配对码两格并立即配对（桥 `/tunnel` 的回复形状）。
   Future<void> _importConfig() async {
+    if (_busy) return;
     final text = _config.text;
     final link = parsePairingLink(text);
     if (link != null) {
@@ -260,7 +303,7 @@ class _ConnectPageState extends State<ConnectPage> {
       _code.text = link.code;
       setState(() {
         _error = null;
-        _showImport = false;
+        _open = _ConnectSection.manual;
       });
       await _pairWithLink(link);
       return;
@@ -275,9 +318,165 @@ class _ConnectPageState extends State<ConnectPage> {
       // 连整个 host（含 endpoints 候选表），不要只挑 baseUrl。
       await _connectHost(host);
     } else {
-      // 无 token：只有地址，填进手动配对表单。
+      // 无 token：只有地址，填进手动配对表单并展开它。
       _host.text = host.baseUrl;
-      setState(() => _showImport = false);
+      setState(() => _open = _ConnectSection.manual);
+    }
+  }
+
+  /// 先探活再排序：谁快用谁。IPv6 可直连时给一点偏好（同城/同网通常快于绕隧道的
+  /// 公网往返）：只要 IPv6 的 RTT 不比最快的慢超过 60ms，就排到前面。
+  /// 全部不可达时保持原顺序返回，让后续逐条尝试并报每条的原因。
+  Future<List<String>> _orderAddresses(List<String> addresses) async {
+    final probed = await Future.wait(
+      addresses.map((address) async {
+        final watch = Stopwatch()..start();
+        var ok = false;
+        final client = HttpClient()
+          ..connectionTimeout = const Duration(milliseconds: 1200);
+        try {
+          final base = address.replaceFirst(RegExp(r'/+$'), '');
+          final request = await client
+              .getUrl(Uri.parse('$base/healthz'))
+              .timeout(const Duration(milliseconds: 1500));
+          final response = await request.close().timeout(
+            const Duration(milliseconds: 1500),
+          );
+          ok = response.statusCode == 200;
+          await response.drain<void>();
+        } on Object {
+          ok = false;
+        } finally {
+          client.close(force: true);
+        }
+        return (address: address, ok: ok, ms: watch.elapsedMilliseconds);
+      }),
+    );
+    final usable = [
+      for (final p in probed)
+        if (p.ok) p,
+    ]..sort((a, b) => a.ms.compareTo(b.ms));
+    final dead = [
+      for (final p in probed)
+        if (!p.ok) p.address,
+    ];
+    final isV6 = RegExp(r'://\[', caseSensitive: false);
+    if (usable.length > 1) {
+      final best = usable.first;
+      final v6 = usable.where((p) => isV6.hasMatch(p.address)).toList();
+      if (v6.isNotEmpty && v6.first.ms <= best.ms + 60) {
+        final fastV6 = v6.firstWhere((p) => p.ms <= best.ms + 60);
+        usable
+          ..remove(fastV6)
+          ..insert(0, fastV6);
+      }
+    }
+    return [...usable.map((p) => p.address), ...dead];
+  }
+
+  /// 用同一个 Gitee 账号自动拉地址：登录 → 读私有仓库 `state.json`。
+  /// 首次仍要配对一次（桥面板的配对码），之后地址变了自动跟上。
+  Future<void> _giteeDiscover() => _discoverConnect(useToken: false);
+
+  Future<void> _giteeTokenConnect() => _discoverConnect(useToken: true);
+
+  /// 会合服务的两条路二选一：[useToken] 为真用粘贴的 Gitee 令牌直接读
+  /// 私有会合仓库；否则走 Gitee 账号 OAuth 授权。
+  Future<void> _discoverConnect({required bool useToken}) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+      _probeNote = useToken ? '正在用令牌读会合仓库…' : '正在登录 Gitee…';
+    });
+    try {
+      late final GiteeDiscovery found;
+      if (useToken) {
+        found = await loginWithGiteeToken(_giteeToken.text);
+        await RendezvousStore.saveToken(_giteeToken.text.trim());
+      } else {
+        final saved = await GiteeAccountStore.load();
+        if (saved == null) {
+          await giteeLogin();
+        }
+        if (!mounted) return;
+        setState(() => _probeNote = '正在拉取会合地址…');
+        found = await discoverRendezvous();
+      }
+      if (!mounted) return;
+      _host.text = found.addresses.first;
+      final connected = _hosts
+          .where((h) => (h.token ?? '').isNotEmpty)
+          .toList();
+      if (connected.isNotEmpty) {
+        final merged = DshHost(
+          id: connected.first.id,
+          displayName: connected.first.displayName,
+          baseUrl: found.addresses.first,
+          token: connected.first.token,
+          lastUsedAt: connected.first.lastUsedAt,
+          endpoints: [
+            ...found.addresses,
+            ...connected.first.candidates.where(
+              (c) => !found.addresses.contains(c),
+            ),
+          ],
+          preferredEndpoint: found.addresses.first,
+          rendezvousPath: connected.first.rendezvousPath,
+        );
+        await _connectHost(merged);
+      } else {
+        setState(() => _probeNote = '正在自动配对…');
+        String? token;
+        String? base;
+        final failures = <String>[];
+        // 隧道地址优先：局域网/IPv6 可能只是「桥能算出来、手机未必到得了」，
+        // 逐条试，第一条成功的就停，失败的记下来给用户看。
+        for (final address in await _orderAddresses(found.addresses)) {
+          try {
+            token = await autoPairWithBridge(
+              address,
+              found.autoPairKey,
+              DshDevice.displayName,
+            );
+            base = address;
+            break;
+          } on GiteeAccountException catch (e) {
+            failures.add('$address：${e.message}');
+          } on Object {
+            failures.add('$address：连不上');
+          }
+        }
+        if (!mounted) return;
+        if (token == null || base == null) {
+          setState(() {
+            _busy = false;
+            _error = failures.isEmpty
+                ? '地址拿到了，但会合文件里没有可用地址'
+                : '地址拿到了，但自动配对失败（已试 ${failures.length} 条）：\n${failures.join('\n')}';
+          });
+          return;
+        }
+        final host = DshHost(
+          id: DshHost.stableId(base),
+          displayName: found.deviceName.isEmpty
+              ? 'DSH Bridge'
+              : found.deviceName,
+          baseUrl: base,
+          token: token,
+          lastUsedAt: DateTime.now().millisecondsSinceEpoch,
+          endpoints: found.addresses,
+          preferredEndpoint: base,
+        );
+        await _connectHost(host);
+      }
+    } on GiteeAccountException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _probeNote = null;
+        _error = e.message;
+      });
     }
   }
 
@@ -307,7 +506,7 @@ class _ConnectPageState extends State<ConnectPage> {
                 textAlign: TextAlign.center,
                 style: DsTypography.small.copyWith(color: c.labelTertiary),
               ),
-              const SizedBox(height: 28),
+              const SizedBox(height: 24),
               if (savedHosts.isNotEmpty) ...[
                 Text(
                   '历史主机',
@@ -324,143 +523,289 @@ class _ConnectPageState extends State<ConnectPage> {
                     onTap: () => _connectHost(h),
                     onRemove: () => _confirmRemove(h),
                   ),
-                const SizedBox(height: 20),
-              ],
-              InkWell(
-                onTap: () => setState(() {
-                  _showImport = !_showImport;
-                  _error = null;
-                }),
-                borderRadius: BorderRadius.circular(12),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  child: Row(
-                    children: [
-                      Icon(
-                        _showImport
-                            ? Icons.expand_less
-                            : Icons.download_outlined,
-                        size: 18,
-                        color: c.labelSecondary,
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        '导入桥配置（DSH1 文本）',
-                        style: DsTypography.small.copyWith(
-                          color: c.labelSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              if (_showImport) ...[
-                TextField(
-                  controller: _config,
-                  maxLines: 3,
-                  style: DsTypography.inlineCode.copyWith(
-                    color: c.labelPrimary,
-                  ),
-                  cursorColor: c.brand,
-                  decoration: InputDecoration(
-                    hintText: '粘贴 DSH1: 开头的配置文本',
-                    hintStyle: DsTypography.inputPlaceholder.copyWith(
-                      color: c.labelTertiary,
-                    ),
-                    filled: true,
-                    fillColor: c.inputFill,
-                    // 输入区描边（2026-11-15 反馈）：配置码粘贴框与配对码框
-                    // 需要可见边界，复用 DsColors.inputBorder（同命令卡描边）。
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide(color: c.inputBorder),
-                    ),
-                    contentPadding: const EdgeInsets.all(14),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                OutlinedButton(
-                  onPressed: _busy ? null : _importConfig,
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: c.brand,
-                    side: BorderSide(color: c.brand),
-                    minimumSize: const Size.fromHeight(44),
-                  ),
-                  child: const Text('导入并连接'),
-                ),
-                const SizedBox(height: 20),
-              ],
-              _Field(
-                controller: _host,
-                hint: 'bridge 地址（http://IP:3090 或 http://[IPv6]:3090）',
-                colors: c,
-              ),
-              const SizedBox(height: 12),
-              _Field(
-                controller: _code,
-                hint: '配对码（dsh 终端显示，10 分钟有效）',
-                colors: c,
-                bordered: true,
-              ),
-              if (_probeNote != null) ...[
                 const SizedBox(height: 12),
-                Text(
-                  _probeNote!,
-                  style: DsTypography.small.copyWith(color: c.labelTertiary),
-                ),
               ],
-              if (_error != null) ...[
-                const SizedBox(height: 12),
-                Text(
-                  _error!,
-                  style: DsTypography.small.copyWith(color: c.danger),
-                ),
-                if (_failedHost != null)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                      onPressed: () => _confirmRemove(_failedHost!),
-                      icon: Icon(Icons.delete_outline,
-                          size: 16, color: c.danger),
-                      label: Text(
-                        '删除这条失效记录',
-                        style: DsTypography.small.copyWith(color: c.danger),
-                      ),
-                    ),
-                  ),
-              ],
-              const SizedBox(height: 20),
-              FilledButton(
-                onPressed: _busy ? null : _connect,
-                style: FilledButton.styleFrom(
-                  backgroundColor: c.brand,
-                  foregroundColor: c.onBrand,
-                  minimumSize: const Size.fromHeight(48),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                child: _busy
-                    ? SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: c.onBrand,
-                        ),
-                      )
-                    : Text(
-                        '配对并连接',
-                        style: DsTypography.baseStrong.copyWith(
-                          color: c.onBrand,
-                        ),
-                      ),
+              _sectionHeader(
+                _ConnectSection.rendezvous,
+                Icons.cloud_sync_outlined,
+                '会合服务',
+                '用同一个 Gitee 账号自动拉地址并配对',
               ),
+              if (_open == _ConnectSection.rendezvous)
+                _sectionBody([
+                  FilledButton.icon(
+                    onPressed: _busy ? null : _giteeDiscover,
+                    icon: const Icon(Icons.account_circle_outlined, size: 20),
+                    label: const Text('用 Gitee 账号自动获取地址'),
+                    style: _buttonStyle(),
+                  ),
+                  const SizedBox(height: 6),
+                  _hintLine('浏览器里授权一次，之后地址变了会自动跟上。'),
+                  const SizedBox(height: 16),
+                  _orDivider(),
+                  const SizedBox(height: 14),
+                  _field(
+                    controller: _giteeToken,
+                    hint: 'Gitee 令牌',
+                    obscure: true,
+                    focusNode: _tokenFocus,
+                  ),
+                  const SizedBox(height: 10),
+                  _actionButton('用令牌连接', _giteeTokenConnect),
+                  const SizedBox(height: 6),
+                  _hintLine(
+                    '两种方式二选一：账号授权会自动刷新登录；令牌方式不跳浏览器，'
+                    '直接读私有会合仓库。令牌保存在本机，之后只显示成 *，输入新令牌即覆盖。',
+                  ),
+                ]),
+              _sectionHeader(
+                _ConnectSection.configCode,
+                Icons.qr_code_2,
+                '配置码导入',
+                'DSH1: / 「地址#配对码」',
+              ),
+              if (_open == _ConnectSection.configCode)
+                _sectionBody([
+                  _field(
+                    controller: _config,
+                    hint: '粘贴 DSH1: 配置文本，或「地址#配对码」一行',
+                    maxLines: 3,
+                    monospace: true,
+                  ),
+                  const SizedBox(height: 10),
+                  _actionButton('导入并连接', _importConfig),
+                ]),
+              _sectionHeader(
+                _ConnectSection.manual,
+                Icons.edit_note_outlined,
+                '手动填写',
+                'bridge 地址 + 配对码',
+              ),
+              if (_open == _ConnectSection.manual)
+                _sectionBody([
+                  _field(
+                    controller: _host,
+                    hint: 'bridge 地址（http://IP:3090 或 http://[IPv6]:3090）',
+                  ),
+                  const SizedBox(height: 10),
+                  _field(controller: _code, hint: '配对码（dsh 终端显示，10 分钟有效）'),
+                  const SizedBox(height: 12),
+                  _actionButton('配对并连接', _connect),
+                ]),
+              if (_busy || _probeNote != null || _error != null) ...[
+                const SizedBox(height: 16),
+                _statusBlock(),
+              ],
               const SizedBox(height: 32),
             ],
           ),
         ),
       ),
+    );
+  }
+
+  /// 分类标题：整行可点，图标 + 标题 + 一行说明 + 展开箭头。
+  Widget _sectionHeader(
+    _ConnectSection section,
+    IconData icon,
+    String title,
+    String hint,
+  ) {
+    final open = _open == section;
+    return InkWell(
+      onTap: () => setState(() => _open = open ? null : section),
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: c.borderL2)),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, size: 20, color: c.brand),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: DsTypography.baseStrong.copyWith(
+                      color: c.labelPrimary,
+                    ),
+                  ),
+                  Text(
+                    hint,
+                    style: DsTypography.caption.copyWith(
+                      color: c.labelTertiary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              open ? Icons.expand_less : Icons.expand_more,
+              size: 22,
+              color: c.labelTertiary,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 一行灰色小字说明（字号/颜色走 token）。
+  Widget _hintLine(String text) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Text(
+        text,
+        style: DsTypography.caption.copyWith(
+          color: c.labelTertiary,
+          height: 1.45,
+        ),
+      ),
+    );
+  }
+
+  /// 两条路之间的「或」分隔线。
+  Widget _orDivider() {
+    return Row(
+      children: [
+        Expanded(child: Divider(color: c.borderL2, height: 1)),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: Text(
+            '或',
+            style: DsTypography.caption.copyWith(color: c.labelTertiary),
+          ),
+        ),
+        Expanded(child: Divider(color: c.borderL2, height: 1)),
+      ],
+    );
+  }
+
+  Widget _sectionBody(List<Widget> children) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 12, bottom: 8, left: 4, right: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    );
+  }
+
+  /// 所有输入框同一套可见描边（用户 2026-12-07：支持输入的框都要有边框）。
+  Widget _field({
+    required TextEditingController controller,
+    required String hint,
+    bool obscure = false,
+    int maxLines = 1,
+    bool monospace = false,
+    FocusNode? focusNode,
+  }) {
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(12),
+      borderSide: BorderSide(color: c.inputBorder),
+    );
+    return TextField(
+      controller: controller,
+      focusNode: focusNode,
+      obscureText: obscure,
+      maxLines: obscure ? 1 : maxLines,
+      // 软键盘弹出时把聚焦框滚到键盘上方，并留出下方按钮的位置
+      // （默认 scrollPadding 只有 20，按钮会被键盘盖住）。
+      scrollPadding: const EdgeInsets.only(top: 24, bottom: 140),
+      style: (monospace ? DsTypography.inlineCode : DsTypography.base).copyWith(
+        color: c.labelPrimary,
+      ),
+      cursorColor: c.brand,
+      decoration: InputDecoration(
+        hintText: hint,
+        hintStyle: DsTypography.inputPlaceholder.copyWith(
+          color: c.labelTertiary,
+        ),
+        filled: true,
+        fillColor: c.inputFill,
+        border: border,
+        enabledBorder: border,
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: c.brand, width: 1.4),
+        ),
+        contentPadding: EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: maxLines > 1 ? 12 : 14,
+        ),
+      ),
+    );
+  }
+
+  /// 统一按钮样式：全部品牌实心色（用户 2026-12-07：按钮统一一个颜色）。
+  ButtonStyle _buttonStyle() => FilledButton.styleFrom(
+    backgroundColor: c.brand,
+    foregroundColor: c.onBrand,
+    disabledBackgroundColor: c.brand.withValues(alpha: 0.45),
+    disabledForegroundColor: c.onBrand,
+    minimumSize: const Size.fromHeight(46),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+  );
+
+  Widget _actionButton(String label, VoidCallback action) {
+    return FilledButton(
+      onPressed: _busy ? null : action,
+      style: _buttonStyle(),
+      child: Text(
+        label,
+        style: DsTypography.baseStrong.copyWith(color: c.onBrand),
+      ),
+    );
+  }
+
+  Widget _statusBlock() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_busy && _probeNote == null)
+          Row(
+            children: [
+              SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: c.brand,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '连接中…',
+                style: DsTypography.small.copyWith(color: c.labelTertiary),
+              ),
+            ],
+          ),
+        if (_probeNote != null)
+          Text(
+            _probeNote!,
+            style: DsTypography.small.copyWith(color: c.labelTertiary),
+          ),
+        if (_error != null) ...[
+          if (_probeNote != null) const SizedBox(height: 6),
+          Text(_error!, style: DsTypography.small.copyWith(color: c.danger)),
+          if (_failedHost != null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => _confirmRemove(_failedHost!),
+                icon: Icon(Icons.delete_outline, size: 16, color: c.danger),
+                label: Text(
+                  '删除这条失效记录',
+                  style: DsTypography.small.copyWith(color: c.danger),
+                ),
+              ),
+            ),
+        ],
+      ],
     );
   }
 }
@@ -543,50 +888,6 @@ class _HostCard extends StatelessWidget {
             constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _Field extends StatelessWidget {
-  const _Field({
-    required this.controller,
-    required this.hint,
-    required this.colors,
-    this.bordered = false,
-  });
-
-  final TextEditingController controller;
-  final String hint;
-  final DsColors colors;
-
-  /// 带可见描边（2026-11-15 反馈：配对码输入位置要显边界；
-  /// bridge 地址框保持原无边框样式）。
-  final bool bordered;
-
-  @override
-  Widget build(BuildContext context) {
-    return TextField(
-      controller: controller,
-      style: DsTypography.base.copyWith(color: colors.labelPrimary),
-      cursorColor: colors.brand,
-      decoration: InputDecoration(
-        hintText: hint,
-        hintStyle: DsTypography.inputPlaceholder.copyWith(
-          color: colors.labelTertiary,
-        ),
-        filled: true,
-        fillColor: colors.inputFill,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: bordered
-              ? BorderSide(color: colors.inputBorder)
-              : BorderSide.none,
-        ),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 14,
-        ),
       ),
     );
   }

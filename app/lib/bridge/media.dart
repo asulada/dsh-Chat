@@ -65,12 +65,16 @@ class ContentMediaRef {
 
   factory ContentMediaRef.from(Map<String, dynamic> block) {
     final path = _string(block['path']);
-    final name = _string(block['name']);
+    final rawName = _string(block['name']);
+    // 先定 name、再按 name 猜 MIME：块里只给 path 不给 name 时（桥偶尔这样），
+    // 若拿空串去猜，一段明确的音频会被降级成 `application/octet-stream`
+    // （`mediaTypeForName('')` 找不到扩展名），界面就从「音频」变成「文件」。
+    final name = rawName.isEmpty ? baseNameOf(path) : rawName;
     final mediaType = _string(block['mediaType']);
     return ContentMediaRef(
       mediaType: mediaType.isEmpty ? mediaTypeForName(name) : mediaType,
       path: path,
-      name: name.isEmpty ? baseNameOf(path) : name,
+      name: name,
     );
   }
 

@@ -1,0 +1,455 @@
+/// Gitee 账号登录与「同账号自动发现地址」。
+///
+/// 桥端登录同一 Gitee 账号后，会把可达地址写到私有仓库 `dsh-rendezvous` 的
+/// `state.json`（仓库私有，靠 Gitee 权限保密，不再需要房间密钥/二维码）。
+/// 手机这里用 OAuth 授权码登录：本地起一个回环 HTTP 服务接回调，
+/// 浏览器授权完把 code 换 token，再按账号读 `state.json`。
+///
+/// 回环端口固定 3090（与桥端一致）：Gitee 应用里登记的回调地址必须包含
+/// `http://127.0.0.1:3090/manage/rendezvous/oauth/callback`。
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'platform.dart';
+
+/// 与桥端共用同一个 Gitee OAuth 应用（个人自用；client_secret 随包分发）。
+const String giteeClientId =
+    'a00856a41c47e8b909c90e6767071a3fddaa11f2409ba882af74f5c447aefb78';
+const String giteeClientSecret =
+    'be4c64900662fe854fc20c4e7ed37ef1b5a6cf5cf735de98df46edd8d4c0052c';
+const String giteeRedirectUri =
+    'http://127.0.0.1:3090/manage/rendezvous/oauth/callback';
+const String giteeRendezvousRepo = 'dsh-rendezvous';
+
+const String _tokensKey = 'dsh.gitee.tokens';
+
+class GiteeAccountException implements Exception {
+  GiteeAccountException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+/// 持久化的 Gitee 令牌（access 一天有效，refresh 用来续期）。
+class GiteeTokens {
+  GiteeTokens({
+    required this.accessToken,
+    required this.refreshToken,
+    required this.expiresAt,
+    required this.login,
+  });
+
+  final String accessToken;
+  final String refreshToken;
+  final int expiresAt;
+  final String login;
+
+  Map<String, Object> toJson() => {
+        'access': accessToken,
+        'refresh': refreshToken,
+        'expiresAt': expiresAt,
+        'login': login,
+      };
+
+  static GiteeTokens? tryParse(String raw) {
+    try {
+      final m = jsonDecode(raw);
+      if (m is! Map) return null;
+      final access = m['access'] as String? ?? '';
+      final refresh = m['refresh'] as String? ?? '';
+      final login = m['login'] as String? ?? '';
+      if (access.isEmpty && refresh.isEmpty) return null;
+      return GiteeTokens(
+        accessToken: access,
+        refreshToken: refresh,
+        expiresAt: (m['expiresAt'] as num?)?.toInt() ?? 0,
+        login: login,
+      );
+    } on FormatException {
+      return null;
+    }
+  }
+}
+
+class GiteeAccountStore {
+  GiteeAccountStore._();
+
+  static Future<GiteeTokens?> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_tokensKey);
+    return raw == null ? null : GiteeTokens.tryParse(raw);
+  }
+
+  static Future<void> save(GiteeTokens tokens) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_tokensKey, jsonEncode(tokens.toJson()));
+  }
+
+  static Future<void> clear() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_tokensKey);
+  }
+}
+
+/// 登录结果：令牌 + 从私有仓库读到的 `state.json` 地址。
+class GiteeDiscovery {
+  GiteeDiscovery({
+    required this.tokens,
+    required this.addresses,
+    required this.deviceName,
+    required this.updatedAt,
+    required this.autoPairKey,
+  });
+
+  final GiteeTokens tokens;
+  final List<String> addresses;
+  final String deviceName;
+  final String updatedAt;
+  final String autoPairKey;
+}
+
+/// 打开浏览器走 Gitee 授权，回环服务接收 code，返回令牌。
+Future<GiteeTokens> giteeLogin() async {
+  final server = await _bindCallbackServer();
+  final state = _randomState();
+  final authorizeUrl = Uri.https('gitee.com', '/oauth/authorize', {
+    'client_id': giteeClientId,
+    'redirect_uri': giteeRedirectUri,
+    'response_type': 'code',
+    'scope': 'projects user_info',
+    'state': state,
+  });
+
+  final opened = await DshPlatform.openUrl(authorizeUrl.toString());
+  if (!opened) {
+    await server.close(force: true);
+    throw GiteeAccountException('无法打开浏览器完成 Gitee 授权');
+  }
+
+  String? code;
+  String? error;
+  try {
+    final request = await server.first.timeout(const Duration(minutes: 5));
+    final params = request.requestedUri.queryParameters;
+    code = params['code'];
+    error = params['error_description'] ?? params['error'];
+    if (params['state'] != state) {
+      error = '授权状态校验失败，请重试';
+      code = null;
+    }
+    request.response.headers.contentType = ContentType.html;
+    request.response.write(
+      '<!doctype html><meta charset="utf-8"><title>DSH Chat</title>'
+      '<body style="font-family:system-ui;padding:40px">'
+      '<h2>已授权</h2><p>可以返回 DSH Chat 了。</p></body>',
+    );
+    await request.response.close();
+  } on TimeoutException {
+    throw GiteeAccountException('授权超时，请重新登录');
+  } finally {
+    await server.close(force: true);
+  }
+
+  if (code == null || code.isEmpty) {
+    throw GiteeAccountException(error?.isNotEmpty == true
+        ? 'Gitee 授权失败：$error'
+        : 'Gitee 授权失败：没有拿到授权码');
+  }
+  return _exchangeCode(code);
+}
+
+/// 连接前的静默刷新：登录过 Gitee 就拉一次最新地址，失败返回 null 不打扰连接。
+Future<List<String>?> refreshAddressesIfLoggedIn() async {
+  final tokens = await GiteeAccountStore.load();
+  if (tokens == null) return null;
+  try {
+    final found = await discoverRendezvous();
+    return found.addresses;
+  } on GiteeAccountException {
+    return null;
+  } on Exception {
+    return null;
+  }
+}
+
+/// 令牌模式：用户直接粘 Gitee 令牌（不跳 OAuth），读同一个私有会合仓库。
+///
+/// 与「用 Gitee 账号自动获取地址」二选一；粘贴的令牌多为长期令牌，所以不存
+/// refresh_token、把过期时间放远，避免 `_ensureFresh` 误触发续期失败。
+Future<GiteeDiscovery> loginWithGiteeToken(String token) async {
+  final access = token.trim();
+  if (access.isEmpty) throw GiteeAccountException('请填写 Gitee 令牌');
+  final login = await _fetchLogin(access);
+  final tokens = GiteeTokens(
+    accessToken: access,
+    refreshToken: '',
+    expiresAt:
+        DateTime.now().add(const Duration(days: 3650)).millisecondsSinceEpoch,
+    login: login,
+  );
+  final state = await _fetchState(tokens);
+  await GiteeAccountStore.save(tokens);
+  return GiteeDiscovery(
+    tokens: tokens,
+    addresses: state.addresses,
+    deviceName: state.deviceName,
+    updatedAt: state.updatedAt,
+    autoPairKey: state.autoPairKey,
+  );
+}
+
+/// 已登录则直接拉地址；令牌过期先 refresh。
+Future<GiteeDiscovery> discoverRendezvous() async {
+  var tokens = await GiteeAccountStore.load();
+  if (tokens == null) throw GiteeAccountException('还没有登录 Gitee');
+  tokens = await _ensureFresh(tokens);
+  final state = await _fetchState(tokens);
+  await GiteeAccountStore.save(tokens);
+  return GiteeDiscovery(
+    tokens: tokens,
+    addresses: state.addresses,
+    deviceName: state.deviceName,
+    updatedAt: state.updatedAt,
+    autoPairKey: state.autoPairKey,
+  );
+}
+
+/// 用私有仓库下发的 autoPairKey 直接换设备令牌（不需要一次性配对码）。
+Future<String> autoPairWithBridge(
+  String baseUrl,
+  String key,
+  String deviceName,
+) async {
+  final base = baseUrl.trim().replaceFirst(RegExp(r'/+$'), '');
+  final client = HttpClient()
+    ..connectionTimeout = const Duration(seconds: 10);
+  try {
+    final request =
+        await client.postUrl(Uri.parse('$base/api/v1/devices/auto-pair'));
+    request.headers.contentType = ContentType.json;
+    request.write(jsonEncode({'key': key, 'deviceName': deviceName}));
+    final response = await request.close().timeout(const Duration(seconds: 12));
+    final body = await response.transform(utf8.decoder).join();
+    if (response.statusCode == 201) {
+      final json = jsonDecode(body) as Map<String, dynamic>;
+      final token = json['token'] as String? ?? '';
+      if (token.isEmpty) throw GiteeAccountException('桥没有返回设备令牌');
+      return token;
+    }
+    if (response.statusCode == 401) {
+      throw GiteeAccountException('自动配对密钥无效：在桥面板重新登录一次 Gitee');
+    }
+    throw GiteeAccountException('自动配对失败：桥返回 ${response.statusCode}');
+  } on GiteeAccountException {
+    rethrow;
+  } on Exception {
+    throw GiteeAccountException('自动配对失败：连不上 $base');
+  } finally {
+    client.close(force: true);
+  }
+}
+
+Future<HttpServer> _bindCallbackServer() async {
+  try {
+    return await HttpServer.bind(InternetAddress.loopbackIPv4, 3090);
+  } on SocketException {
+    throw GiteeAccountException('本机 3090 端口被占用，无法接收 Gitee 回调');
+  }
+}
+
+String _randomState() {
+  final rnd = Random.secure();
+  final bytes = List<int>.generate(16, (_) => rnd.nextInt(256));
+  return base64Url.encode(bytes).replaceAll('=', '');
+}
+
+Future<GiteeTokens> _exchangeCode(String code) async {
+  final client = HttpClient()
+    ..connectionTimeout = const Duration(seconds: 15);
+  try {
+    final request = await client.postUrl(
+      Uri.parse('https://gitee.com/oauth/token'),
+    );
+    request.headers.contentType = ContentType(
+      'application',
+      'x-www-form-urlencoded',
+      charset: 'utf-8',
+    );
+    request.write(Uri(queryParameters: {
+      'grant_type': 'authorization_code',
+      'code': code,
+      'client_id': giteeClientId,
+      'client_secret': giteeClientSecret,
+      'redirect_uri': giteeRedirectUri,
+    }).query);
+    final response = await request.close();
+    final body = await response.transform(utf8.decoder).join();
+    if (response.statusCode != 200) {
+      throw GiteeAccountException(_oauthError(body));
+    }
+    final json = jsonDecode(body) as Map<String, dynamic>;
+    final access = json['access_token'] as String? ?? '';
+    final refresh = json['refresh_token'] as String? ?? '';
+    final expiresIn = (json['expires_in'] as num?)?.toInt() ?? 86400;
+    if (access.isEmpty) throw GiteeAccountException('Gitee 没有返回访问令牌');
+    final login = await _fetchLogin(access);
+    final tokens = GiteeTokens(
+      accessToken: access,
+      refreshToken: refresh,
+      expiresAt: DateTime.now().millisecondsSinceEpoch + expiresIn * 1000,
+      login: login,
+    );
+    await GiteeAccountStore.save(tokens);
+    return tokens;
+  } on GiteeAccountException {
+    rethrow;
+  } on Exception {
+    throw GiteeAccountException('连接 Gitee 失败，请检查网络');
+  } finally {
+    client.close(force: true);
+  }
+}
+
+String _oauthError(String body) {
+  try {
+    final json = jsonDecode(body);
+    if (json is Map) {
+      final desc = json['error_description'] ?? json['error'];
+      if (desc is String && desc.isNotEmpty) return 'Gitee 授权失败：$desc';
+    }
+  } on FormatException {
+    // 非 JSON：按通用文案处理。
+  }
+  return 'Gitee 授权失败';
+}
+
+Future<GiteeTokens> _ensureFresh(GiteeTokens tokens) async {
+  final now = DateTime.now().millisecondsSinceEpoch;
+  if (tokens.expiresAt > 0 && tokens.expiresAt - now > 120000) return tokens;
+  if (tokens.refreshToken.isEmpty) {
+    throw GiteeAccountException('Gitee 登录已过期，请重新登录');
+  }
+  final client = HttpClient()
+    ..connectionTimeout = const Duration(seconds: 15);
+  try {
+    final request =
+        await client.postUrl(Uri.parse('https://gitee.com/oauth/token'));
+    request.headers.contentType = ContentType(
+      'application',
+      'x-www-form-urlencoded',
+      charset: 'utf-8',
+    );
+    request.write(Uri(queryParameters: {
+      'grant_type': 'refresh_token',
+      'refresh_token': tokens.refreshToken,
+      'client_id': giteeClientId,
+      'client_secret': giteeClientSecret,
+    }).query);
+    final response = await request.close();
+    final body = await response.transform(utf8.decoder).join();
+    if (response.statusCode != 200) {
+      throw GiteeAccountException('Gitee 登录已过期，请重新登录');
+    }
+    final json = jsonDecode(body) as Map<String, dynamic>;
+    final access = json['access_token'] as String? ?? '';
+    if (access.isEmpty) {
+      throw GiteeAccountException('Gitee 登录已过期，请重新登录');
+    }
+    return GiteeTokens(
+      accessToken: access,
+      refreshToken: json['refresh_token'] as String? ?? tokens.refreshToken,
+      expiresAt: DateTime.now().millisecondsSinceEpoch +
+          ((json['expires_in'] as num?)?.toInt() ?? 86400) * 1000,
+      login: tokens.login,
+    );
+  } finally {
+    client.close(force: true);
+  }
+}
+
+Future<String> _fetchLogin(String access) async {
+  final json = await _giteeGet('/api/v5/user', access);
+  final login = json['login'] as String? ?? '';
+  if (login.isEmpty) throw GiteeAccountException('读取 Gitee 账号失败');
+  return login;
+}
+
+class _RendezvousState {
+  _RendezvousState(this.addresses, this.deviceName, this.updatedAt, this.autoPairKey);
+  final List<String> addresses;
+  final String deviceName;
+  final String updatedAt;
+  final String autoPairKey;
+}
+
+Future<_RendezvousState> _fetchState(GiteeTokens tokens) async {
+  final path = '/api/v5/repos/${tokens.login}/$giteeRendezvousRepo/contents/state.json';
+  Map<String, dynamic> json;
+  try {
+    json = await _giteeGet(path, tokens.accessToken);
+  } on GiteeAccountException catch (e) {
+    if (e.message.contains('404')) {
+      throw GiteeAccountException(
+        '找不到会合仓库 ${tokens.login}/$giteeRendezvousRepo，先在桥面板登录同一账号',
+      );
+    }
+    rethrow;
+  }
+  final content = json['content'] as String? ?? '';
+  final decoded = utf8.decode(base64.decode(content.replaceAll('\n', '')));
+  final state = jsonDecode(decoded);
+  if (state is! Map) throw GiteeAccountException('会合文件格式不对');
+  final raw = state['addresses'];
+  final addresses = raw is List
+      ? raw.whereType<String>().where((a) => a.startsWith('http')).toList()
+      : <String>[];
+  if (addresses.isEmpty) {
+    throw GiteeAccountException('会合文件里没有可用地址，桥可能还没发布');
+  }
+  final autoPairKey = state['autoPairKey'] as String? ?? '';
+  if (autoPairKey.isEmpty) {
+    throw GiteeAccountException('会合文件里没有自动配对密钥：在桥面板重新登录一次 Gitee');
+  }
+  return _RendezvousState(
+    addresses,
+    state['deviceName'] as String? ?? '',
+    state['updatedAt'] as String? ?? '',
+    autoPairKey,
+  );
+}
+
+Future<Map<String, dynamic>> _giteeGet(String path, String access) async {
+  final client = HttpClient()
+    ..connectionTimeout = const Duration(seconds: 15);
+  try {
+    final request = await client.getUrl(Uri.parse('https://gitee.com$path'));
+    request.headers.set('Authorization', 'token $access');
+    final response = await request.close();
+    final body = await response.transform(utf8.decoder).join();
+    if (response.statusCode != 200) {
+      final message = response.statusCode == 401
+          ? 'Gitee 令牌无效或没有私有仓库读权限（令牌需勾选 projects）'
+          : response.statusCode == 404
+              ? 'Gitee 返回 404'
+              : 'Gitee 接口返回 ${response.statusCode}';
+      throw GiteeAccountException(message);
+    }
+    final json = jsonDecode(body);
+    if (json is List) {
+      // Gitee contents API 对「路径不存在」有时回 200 + []，不是对象。
+      throw GiteeAccountException('会合仓库里还没有 state.json：先在桥面板登录并开启上报');
+    }
+    if (json is! Map<String, dynamic>) {
+      throw GiteeAccountException('Gitee 返回格式不对');
+    }
+    return json;
+  } finally {
+    client.close(force: true);
+  }
+}

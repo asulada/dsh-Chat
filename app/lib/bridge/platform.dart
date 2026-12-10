@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 /// 原生平台能力通道：系统 TTS 朗读与系统分享（真机反馈 2026-11-04）。
 ///
@@ -122,6 +123,57 @@ class DshPlatform {
       return false;
     }
   }
+
+  // ── 文件分享/保存接缝（2026-12-09 随上游同步引入）─────────────────────
+  // 上游的 `ui/file_actions.dart`（DshFileActions）按 [fileSaveShareSupported]
+  // 决定是否在 md/视频/音频页渲染「分享 / 保存到本机」两个按钮；它的原生半边
+  // 是 Android `PlatformMedia.kt`（系统下载器 + FileProvider）与鸿蒙
+  // `platform/FileTransfer.ets`，本仓尚未接线（Android 的 MainActivity.kt
+  // 仍是本仓版本，没有这些 method channel 分支）。
+  // 这里先只把 **Dart 接缝**补齐：闸门关着 → 按钮不渲染，调用一律 false，
+  // 页面保持本仓原有的「打开 / 分享」行为。接原生时改这三处的实现即可，
+  // 调用方（file_actions.dart / md_viewer.dart）不用动。
+
+  /// 用系统浏览器打开外部地址（Gitee 授权页 / 会合服务用）。
+  ///
+  /// 固定 `LaunchMode.externalApplication`：OAuth 的回环回调（127.0.0.1）只有
+  /// 真浏览器能回连，应用内 WebView 拿不到。地址非法或没装浏览器时返回 false，
+  /// 调用方（`bridge/gitee_account.dart` 的 `giteeLogin`）据此报中文原因。
+  static Future<bool> openUrl(String url) async {
+    final uri = Uri.tryParse(url.trim());
+    if (uri == null || !uri.hasScheme) return false;
+    try {
+      return await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } on Object {
+      return false;
+    }
+  }
+
+  /// 分享与「保存到本机」是否可用：当前三端都未接线 → false。
+  static bool get fileSaveShareSupported => false;
+
+  /// 直接分享远程媒体地址（原生流式下载，不进 Dart 内存）。未接线 → false。
+  static Future<bool> shareUrl({
+    required String name,
+    required String url,
+    String? mime,
+    Map<String, String>? headers,
+  }) async => false;
+
+  /// 把远程媒体保存到本机下载目录。未接线 → false。
+  static Future<bool> saveUrl({
+    required String name,
+    required String url,
+    String? mime,
+    Map<String, String>? headers,
+  }) async => false;
+
+  /// 把内存里的字节保存到本机下载目录。未接线 → false。
+  static Future<bool> saveFile({
+    required String name,
+    required List<int> bytes,
+    String? mime,
+  }) async => false;
 
   /// 调起系统相册/文件选择器选一张图（真机反馈 2026-11-04 第 2 项，
   /// 零依赖方案：Android ACTION_GET_CONTENT，vivo 拦应用内注入但不拦系统选择器）。

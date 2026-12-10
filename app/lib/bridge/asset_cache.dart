@@ -147,6 +147,23 @@ class AssetCache {
     }
   }
 
+  /// 「内容永不变」的资源（会话内已落定的正文图片/视频缩略图）走这里：
+  /// 键由调用方自己拼（如 `chat:<cacheKey>`），不比对 etag，读得到就直接用。
+  ///
+  /// 桥的 openapi 没有「不可变资源」语义，这个入口只服务客户端自己的键；
+  /// 命中/落盘都走 [_fileFor] 的同一套哈希文件名，`entry()` 里没有它的索引
+  /// 也不会被误判成「过期要重取」（复验流程只认绝对路径键）。
+  Future<Uint8List> loadImmutable(
+    String key,
+    Future<Uint8List> Function() fetch,
+  ) async {
+    final hit = await bytes(key);
+    if (hit != null) return hit;
+    final fresh = await fetch();
+    await store(key, 'immutable', fresh);
+    return fresh;
+  }
+
   /// 复验通过后刷新「上次用到」（LRU 依据）+ 本进程内的新鲜度。
   Future<void> touch(String path) async {
     final hash = _hashOf(path);

@@ -55,10 +55,10 @@ void main() {
         EndpointKind.virtualNet,
       );
       expect(classifyEndpoint('http://example.com:3090'), EndpointKind.other);
-      // Uri.host 对 IPv6 会去掉方括号；分类必须仍然认 ULA/link-local。
-      expect(classifyEndpoint('http://[fd00::1]:3090'), EndpointKind.lan);
-      expect(classifyEndpoint('http://[::1]:3090'), EndpointKind.lan);
-      expect(classifyEndpoint('http://[2409:8a74:8884:c780::2]:3090'), EndpointKind.other);
+      // IPv6（ULA/link-local/全球单播）统一成 ipv6 一档，排在虚拟网与隧道之间。
+      expect(classifyEndpoint('http://[fd00::1]:3090'), EndpointKind.ipv6);
+      expect(classifyEndpoint('http://[::1]:3090'), EndpointKind.ipv6);
+      expect(classifyEndpoint('http://[2409:8a74:8884:c780::2]:3090'), EndpointKind.ipv6);
     });
   });
 
@@ -69,6 +69,61 @@ void main() {
         _ok('http://192.168.1.5:3090', 40),
       ]);
       expect(picked, 'http://192.168.1.5:3090');
+    });
+
+    test('IPv6 排在虚拟网之后、隧道之前', () {
+      expect(
+        pickEndpoint([
+          _ok('https://x.trycloudflare.com', 30),
+          _ok('http://[2409:8a74:8884:c780::2]:3090', 80),
+        ]),
+        'http://[2409:8a74:8884:c780::2]:3090',
+      );
+      expect(
+        pickEndpoint([
+          _ok('http://[2409:8a74:8884:c780::2]:3090', 30),
+          _ok('http://100.64.1.2:3090', 80),
+        ]),
+        'http://100.64.1.2:3090',
+      );
+    });
+
+    test('本机能力过滤：无 Wi-Fi 不探 LAN、无虚拟网不探 100.64、无 IPv6 不探 v6', () {
+      const none = ClientNetworkCapabilities.empty;
+      const wifi = ClientNetworkCapabilities(
+        hasLanInterface: true,
+        lanSubnets: {'192.168.1'},
+        hasVirtualNet: false,
+        hasIpv6: false,
+      );
+      const full = ClientNetworkCapabilities(
+        hasLanInterface: true,
+        lanSubnets: {'192.168.1'},
+        hasVirtualNet: true,
+        hasIpv6: true,
+      );
+      final all = [
+        'https://x.trycloudflare.com',
+        'http://192.168.1.5:3090',
+        'http://100.64.1.2:3090',
+        'http://[2409:8a74:8884:c780::2]:3090',
+      ];
+      expect(none.filter(all), ['https://x.trycloudflare.com']);
+      expect(wifi.filter(all), ['https://x.trycloudflare.com', 'http://192.168.1.5:3090']);
+      expect(full.filter(all), all);
+      // 同是私有 IPv4 但不同 /24：本机在 192.168.2，走不到 192.168.1。
+      const otherSubnet = ClientNetworkCapabilities(
+        hasLanInterface: true,
+        lanSubnets: {'192.168.2'},
+        hasVirtualNet: false,
+        hasIpv6: false,
+      );
+      expect(otherSubnet.filter(all), ['https://x.trycloudflare.com']);
+    });
+
+    test('过滤后一条不剩时保留原表，不把用户堵死', () {
+      const none = ClientNetworkCapabilities.empty;
+      expect(none.filter(['http://192.168.1.5:3090']), ['http://192.168.1.5:3090']);
     });
 
     test('档位优先：虚拟网排在隧道前，局域网排在虚拟网前', () {

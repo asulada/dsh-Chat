@@ -91,6 +91,17 @@ enum DshPlatformChannels {
         }
         share(text: text, result: result)
 
+      case "openUrl":
+        guard let raw = call.arguments as? String,
+              let url = URL(string: raw),
+              !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+          result(false)
+          return
+        }
+        UIApplication.shared.open(url, options: [:]) { opened in
+          result(opened)
+        }
+
       case "pickImage":
         pickImage(result: result)
 
@@ -113,6 +124,15 @@ enum DshPlatformChannels {
 
       case "shareFile":
         shareFile(arguments: call.arguments, result: result)
+
+      case "saveFile":
+        saveFile(arguments: call.arguments, result: result)
+
+      case "saveUrl":
+        saveUrl(arguments: call.arguments, result: result)
+
+      case "shareUrl":
+        shareUrl(arguments: call.arguments, result: result)
 
       default:
         result(FlutterMethodNotImplemented)

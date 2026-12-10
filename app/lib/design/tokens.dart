@@ -37,6 +37,10 @@ class DsPalette {
   static const brandLight = Color(0xFF3964FE);
   static const brandDark = Color(0xFF5686FE);
 
+  /// 品牌标记（对话气泡+闪电）：浅色青绿 / 深色提亮一档。
+  static const markLight = Color(0xFF12B8A6);
+  static const markDark = Color(0xFF2DD4BF);
+
   /// App 端正文链接实测 #426efe（1000px 采样，design-tokens.md §1）。
   static const linkLight = Color(0xFF426EFE);
 
@@ -122,8 +126,8 @@ class DsColors {
   Color get labelTertiary => dark ? DsPalette.c400 : DsPalette.c600;
   Color get brand => dark ? DsPalette.brandDark : DsPalette.brandLight;
 
-  /// 空态品牌标记主体色：官方空态鲸鱼实测 #426EFE（浅）= linkLight。
-  Color get brandMark => dark ? DsPalette.brandDark : DsPalette.linkLight;
+  /// 品牌标记主体色：对话气泡+闪电标记，浅色青绿 / 深色提亮一档。
+  Color get brandMark => dark ? DsPalette.markDark : DsPalette.markLight;
   Color get link => dark ? DsPalette.brandDark : DsPalette.linkLight;
 
   Color get userBubble => dark ? DsPalette.c850 : DsPalette.bubbleLight;

@@ -54,11 +54,14 @@ dependencies:
   crypto: ^3.0.0
   # 会话内链接跳转（真机反馈第四轮 5）：外接浏览器打开，零 UI 依赖。
   url_launcher: ^6.3.0
-
+  # 会合服务（Gitee 地址上报）解密：AES-256-GCM + HKDF，纯 Dart 实现，
+  # 三端（Android/iOS/鸿蒙）共用，不引入平台插件。
+  # 2026-12-09 随上游同步引入（bridge/rendezvous.dart / bridge/gitee_account.dart）。
+  cryptography: ^2.7.0
   # 视频内嵌播放（2026-11-27 用户要求「Android 能播放」）：Android 侧走
   # ExoPlayer，直接用 content 端点的 Range 流式播放（不整段进内存）。
-  # 鸿蒙/桌面没有对应实现，所以 ui/media_player.dart 按 Platform.isAndroid
-  # 开闸，其它平台仍是文件行。传递依赖 <10，未触发 AGENTS.md §8 的重量级登记。
+  # 鸿蒙/桌面没有对应实现，所以 ui/media_player.dart 按平台开闸，
+  # 其它平台仍是文件行。传递依赖 <10，未触发 AGENTS.md §8 的重量级登记。
   video_player: ^2.9.2
 
   # Flutter 3.50 拆包：Material/Cupertino 组件库独立发布（dart fix 自动加

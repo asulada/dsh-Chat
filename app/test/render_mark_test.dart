@@ -22,7 +22,7 @@ void main() {
             child: Transform.scale(
               scale: 8,
               child: const DsBrandMark(
-                color: Color(0xFF426EFE),
+                color: Color(0xFF12B8A6),
                 bellyColor: Color(0xFFFFFFFF),
               ),
             ),

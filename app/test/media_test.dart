@@ -1,0 +1,161 @@
+import 'package:dshchat/bridge/content.dart';
+import 'package:dshchat/bridge/media.dart';
+import 'package:dshchat/ui/media_player.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// 媒体块（桥 `media-blocks-v1`）与视频平台闸的纯函数测试。
+void main() {
+  group('ContentMediaRef', () {
+    test('from/toJson 往返：type=media 四字段', () {
+      final ref = ContentMediaRef.from({
+        'type': 'media',
+        'mediaType': 'video/mp4',
+        'path': r'D:\out\frame1s.mp4',
+        'name': 'frame1s.mp4',
+      });
+      expect(ref.mediaType, 'video/mp4');
+      expect(ref.path, r'D:\out\frame1s.mp4');
+      expect(ref.name, 'frame1s.mp4');
+      expect(ref.toJson(), {
+        'type': 'media',
+        'mediaType': 'video/mp4',
+        'path': r'D:\out\frame1s.mp4',
+        'name': 'frame1s.mp4',
+      });
+    });
+
+    test('缺 mediaType 按扩展名补；缺 name 从路径取', () {
+      final ref = ContentMediaRef.from({
+        'type': 'media',
+        'path': 'D:/x/字幕最终版.wav',
+      });
+      expect(ref.mediaType, 'audio/wav');
+      expect(ref.name, '字幕最终版.wav');
+      expect(ref.isAudio, isTrue);
+    });
+
+    test('没有 path 的块无效（不上屏）', () {
+      final ref = ContentMediaRef.from({'type': 'media', 'name': 'a.png'});
+      expect(ref.isValid, isFalse);
+    });
+
+    test('分类：图片/视频/音频/未知文件', () {
+      ContentMediaRef of(String mediaType) =>
+          ContentMediaRef(mediaType: mediaType, path: '/a', name: 'a');
+      expect(of('image/png').isImage, isTrue);
+      expect(of('video/mp4').isVideo, isTrue);
+      expect(of('audio/mpeg').isAudio, isTrue);
+      expect(of('application/pdf').kindLabel, '文件');
+      expect(of('video/mp4').kindLabel, '视频');
+    });
+  });
+
+  group('mediaRefsOf', () {
+    test('只挑 type=media，跳过文本/图片块，按 path 去重，限 8 条', () {
+      final content = <dynamic>[
+        {'type': 'text', 'text': '见 D:/x/a.png'},
+        {'type': 'image', 'attachmentId': '7f/abc'}, // image 块不是 media
+        for (var i = 0; i < 10; i++)
+          {'type': 'media', 'mediaType': 'image/png', 'path': 'D:/x/$i.png'},
+        {'type': 'media', 'mediaType': 'image/png', 'path': 'D:/x/3.png'},
+      ];
+      final refs = mediaRefsOf(content);
+      expect(refs.length, maxMediaPerMessage);
+      expect(refs.map((r) => r.path), [
+        'D:/x/0.png',
+        'D:/x/1.png',
+        'D:/x/2.png',
+        'D:/x/3.png',
+        'D:/x/4.png',
+        'D:/x/5.png',
+        'D:/x/6.png',
+        'D:/x/7.png',
+      ]);
+    });
+
+    test('content 是字符串时返回空表（纯文本消息）', () {
+      expect(mediaRefsOf('hello'), isEmpty);
+    });
+  });
+
+  group('ContentParts.parse', () {
+    test('媒体块进 ContentParts.media，且不影响正文拼接', () {
+      final parts = ContentParts.from([
+        {'type': 'text', 'text': '帧已经抽好了：'},
+        {'type': 'media', 'mediaType': 'image/png', 'path': 'D:/x/1.png'},
+        {'type': 'media', 'mediaType': 'video/mp4', 'path': 'D:/x/1.mp4'},
+      ]);
+      expect(parts.text, '帧已经抽好了：');
+      expect(parts.media.map((r) => r.name), ['1.png', '1.mp4']);
+      expect(parts.images, isEmpty);
+    });
+
+    test('未知/缺路径的媒体块被丢掉，不崩', () {
+      final parts = ContentParts.from([
+        {'type': 'media', 'mediaType': 'image/png'},
+        {'type': 'media', 'path': 'D:/x/a.unknownext'},
+      ]);
+      expect(parts.media.length, 1);
+      expect(parts.media.single.mediaType, 'application/octet-stream');
+    });
+  });
+
+  group('MIME 与路径工具', () {
+    test('mediaTypeForName 大小写不敏感，未知扩展名走 octet-stream', () {
+      expect(mediaTypeForName('A.MP4'), 'video/mp4');
+      expect(mediaTypeForName('x.docx'), 'application/octet-stream');
+      expect(mediaTypeForName('noext'), 'application/octet-stream');
+    });
+
+    test('baseNameOf 正反斜杠都认', () {
+      expect(baseNameOf(r'D:\a\b\c.png'), 'c.png');
+      expect(baseNameOf('/a/b/c.png'), 'c.png');
+      expect(baseNameOf('c.png'), 'c.png');
+    });
+
+    test('normalizeMediaPath 统一正斜杠', () {
+      expect(normalizeMediaPath(r'D:\a\b'), 'D:/a/b');
+    });
+  });
+
+  group('mediaContentUri', () {
+    test('中文/空格/rootId 都编码，不重复尾斜杠', () {
+      final uri = mediaContentUri(
+        'http://192.168.1.2:8080/',
+        'D:',
+        'D:/我的 图片/x.png',
+      );
+      expect(uri.path, '/api/v1/roots/D%3A/content');
+      expect(uri.queryParameters['path'], 'D:/我的 图片/x.png');
+    });
+  });
+
+  group('inlineVideoSupported', () {
+    // 2026-12-10 合并上游 v1.0.55 时，视频三端栈（media_video_tile /
+    // media_fullscreen / media_audio + CPF video_player_ohos）**没有并进来**：
+    // 本仓的 `media_player.dart` 仍是 Android-only 的 DsVideoTile，上游继承这套
+    // 基类的三个文件已删除。所以这里按**当前真实能力**断言 —— Android 开、
+    // iOS/鸿蒙/桌面关。等视频迁移那个独立提交落地时，改成 ios/ohos 也 isTrue。
+    test('Android 开闸（ExoPlayer）', () {
+      expect(
+        inlineVideoSupported('android', hasResolver: true),
+        isTrue,
+      );
+    });
+
+    test('iOS / 鸿蒙 / 桌面仍关（视频三端栈未并入，见文件头注释）', () {
+      expect(inlineVideoSupported('ios', hasResolver: true), isFalse);
+      expect(inlineVideoSupported('ohos', hasResolver: true), isFalse);
+      expect(inlineVideoSupported('linux', hasResolver: true), isFalse);
+      expect(inlineVideoSupported('macos', hasResolver: true), isFalse);
+    });
+
+    test('没有解析器（未配对）时任何平台都不开', () {
+      expect(
+        inlineVideoSupported('android', hasResolver: false),
+        isFalse,
+      );
+    });
+  });
+}
+

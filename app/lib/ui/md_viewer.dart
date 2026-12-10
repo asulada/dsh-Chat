@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../bridge/gateway.dart';
 import '../design/tokens.dart';
+import 'file_actions.dart';
 import 'md_view.dart';
 import 'window_class.dart';
 
@@ -35,6 +36,7 @@ class MdViewerPage extends StatefulWidget {
 
 class _MdViewerPageState extends State<MdViewerPage> {
   String? _text;
+  Uint8List? _bytes;
   String? _error;
   bool _loading = true;
   int _size = 0;
@@ -62,6 +64,7 @@ class _MdViewerPageState extends State<MdViewerPage> {
       );
       if (!mounted) return;
       setState(() {
+        _bytes = Uint8List.fromList(bytes);
         _text = utf8.decode(bytes, allowMalformed: true);
         _size = bytes.length;
         _loading = false;
@@ -96,6 +99,15 @@ class _MdViewerPageState extends State<MdViewerPage> {
       appBar: AppBar(
         backgroundColor: c.bgBase,
         elevation: 0,
+        actions: [
+          if (_bytes != null && _error == null && !_loading)
+            DshFileActions(
+              name: widget.title,
+              mime: 'text/markdown',
+              bytes: _bytes,
+              iconColor: c.labelPrimary,
+            ),
+        ],
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

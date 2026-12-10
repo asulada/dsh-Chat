@@ -7,6 +7,7 @@
 library;
 
 export 'content.dart';
+export 'media.dart';
 export 'history_page.dart';
 export 'tool_call.dart';
 

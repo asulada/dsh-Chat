@@ -48,6 +48,7 @@ class ContentParts {
   final List<ContentImageRef> images;
   /// content 数组里 type=media 的块（桥 media-blocks-v1，2026-11-27）。
   /// 只带路径不带字节：取字节在 UI 层两步走（roots/resolve → roots/{id}/content）。
+  /// 同一条消息里重复路径只留第一条，总数不超过 `maxMediaPerMessage`。
   final List<ContentMediaRef> media;
 
   factory ContentParts.from(dynamic content) {
@@ -77,10 +78,13 @@ class ContentParts {
             continue;
           }
           if (type == 'media') {
+            // media-blocks-v1：没有字节、只有服务器绝对路径（取字节在 UI 层）。
             final ref = ContentMediaRef.from(
               Map<String, dynamic>.from(block),
             );
-            if (ref.isValid) media.add(ref);
+            if (ref.isValid && media.length < maxMediaPerMessage) {
+              if (!media.any((m) => m.path == ref.path)) media.add(ref);
+            }
             continue;
           }
           final t = block['text'];
@@ -155,6 +159,17 @@ class PromptPart {
     'file' => {'type': 'file', 'receiptId': receiptId},
     _ => {'type': 'text', 'text': text_ ?? ''},
   };
+}
+
+/// 粘贴进来的长文本（客户端把它转成附件随消息上传）。
+///
+/// 只在内存里存在到消息发出：草稿仍然只存文字，切会话即丢弃
+/// （避免把 A 会话的长文悄悄带进 B 会话）。
+class TextAttachment {
+  const TextAttachment({required this.name, required this.bytes});
+
+  final String name;
+  final List<int> bytes;
 }
 
 /// WS `message` 帧的 body：`content`/`mode`/`sessionId`/`clientTimeZone`。
