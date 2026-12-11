@@ -23,6 +23,7 @@ import 'file_open.dart';
 import 'md_view.dart';
 import 'workspace_link.dart';
 import 'message_actions.dart';
+import 'message_time.dart';
 import 'process_group.dart';
 import 'work_steps.dart';
 
@@ -431,7 +432,23 @@ class MessageItem extends StatelessWidget {
               ),
             ],
           );
-    return GestureDetector(onDoubleTap: () => _copyAll(context), child: bubble);
+    final body = GestureDetector(
+      onDoubleTap: () => _copyAll(context),
+      child: bubble,
+    );
+    // 每条消息的时间戳（2026-12-12 用户反馈）：气泡/正文下方一行小字。
+    // 流式消息还没落库、时间未定，不给；过程组、错误行、文件卡在上面各分支
+    // 已经返回，这里只剩用户与助手消息。
+    final sentAt = message.startedAt ?? message.finishedAt;
+    if (message.streaming || sentAt == null) return body;
+    return Column(
+      crossAxisAlignment:
+          message.isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+      children: [
+        body,
+        MessageTimeLabel(at: sentAt, colors: colors, alignEnd: message.isUser),
+      ],
+    );
   }
 }
 

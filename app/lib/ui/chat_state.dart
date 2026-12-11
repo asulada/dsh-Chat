@@ -796,7 +796,16 @@ class ChatState extends ChangeNotifier
     final userText = trimmed.isEmpty
         ? (hasFiles ? kAttachmentOnlyPlaceholder : kImageOnlyPlaceholder)
         : trimmed;
-    messages = [...messages, ChatMessage(role: 'user', text: userText)];
+    messages = [
+      ...messages,
+      // 发出即记墙钟：气泡下方的消息时间戳用它（2026-12-12）；轮用时在缺
+      // turn/start 事件时也拿这条兜底。
+      ChatMessage(
+        role: 'user',
+        text: userText,
+        startedAt: DateTime.now().millisecondsSinceEpoch,
+      ),
+    ];
     // 抽屉顺序只认 updatedAt，而桥的会话清单有 3 秒缓存、发消息又不触发失效
     // （bridge `src/host/chat/session-cache.ts:34`）——发出去就本地把这一行顶到
     // 最上面，不等下一趟 `sessions` 帧。服务端真值由 `_scheduleSessionsRefresh`

@@ -636,6 +636,10 @@ class DsSpacing {
   /// 浮标里转圈的大小。
   static const jumpHintSpinnerSize = 14.0;
 
+  /// 消息时间戳与上方气泡/正文的间距（2026-12-12）。4dp：够与气泡 8dp 竖
+  /// 内边距区分开，又不会让每条消息的块高变松。
+  static const messageTimeGap = 4.0;
+
   /// 顶部粘性收起条的实测高度：`DsTypography.small` 行高 24 + `stickyBarPadV`
   /// × 2 + 底部 1dp 描边。跳转浮标要让位给它（见 `chat_list.dart` 的 Stack）。
   static const stickyBarHeight = 37.0;
