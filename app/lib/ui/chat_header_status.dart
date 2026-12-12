@@ -56,7 +56,16 @@ ChatHeaderStatus chatHeaderStatus({
   required bool waitingAnswer,
   required String hostLabel,
   String? spoken,
+  bool resuming = false,
 }) {
+  // 刚回前台、正在重建连接：这是几秒内的过渡，不是故障。用中性语气说「恢复连接…」，
+  // 别甩红色「已断开」——真机（2026-12-12）用户明确说那样「看着让人心急」。
+  if (resuming &&
+      (connection == GatewayState.closed ||
+          connection == GatewayState.connecting ||
+          connection == GatewayState.idle)) {
+    return const ChatHeaderStatus(ChatStatusTone.idle, '恢复连接…');
+  }
   switch (connection) {
     case GatewayState.idle:
       return const ChatHeaderStatus(ChatStatusTone.idle, '未连接');

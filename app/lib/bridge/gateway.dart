@@ -278,6 +278,13 @@ class GatewayClient {
   /// 这次 [wakeFromBackground] 的 teardown 结束后要**立刻**重连，不再等退避。
   bool _wakeAfterTeardown = false;
 
+  /// 刚回前台、还在找连接（真机 2026-12-12「切换回来要重新连接，看着让人心急」）：
+  /// 顶栏据此写「恢复连接…」而不是红色「已断开」——后者读作故障，其实只是握手。
+  bool _resuming = false;
+
+  /// 是否处于「回前台正在找连接」的瞬间（顶栏状态机用）。
+  bool get isResuming => _resuming;
+
   /// 同一次掉线只收口一次。`_sendRaw`/心跳/onDone 三处都会调 `_onDown`，
   /// 而 failAll 会同步触发调用方的失败处理（常立刻重发请求 → 又 `_onDown`），
   /// 无闸门时打成无限微任务循环：真机上 UI 线程 100%+、5s 无响应（ANR）。
@@ -418,6 +425,11 @@ class GatewayClient {
   }
 
   void _setState(GatewayState s) {
+    // 一旦落到 ready/closed/authFailed，「恢复连接」这段过渡就结束了：
+    // 成功就是连上了，失败就该老实显示「已断开」，别一直挂着「恢复中」。
+    if (s == GatewayState.ready || s == GatewayState.authFailed) {
+      _resuming = false;
+    }
     debugPrint('[dsh-gw] state $s');
     DshLog.w('gw state=$s');
     _state = s;
@@ -954,7 +966,11 @@ class GatewayClient {
     final delay = wake
         ? Duration.zero
         : Duration(seconds: min(30, 1 << _backoffIndex));
-    if (!wake) _backoffIndex = min(_backoffIndex + 1, 5);
+    if (!wake) {
+      _backoffIndex = min(_backoffIndex + 1, 5);
+      // 要开始等退避了：这一段不再是「几秒的过渡」，顶栏该老实显示连接态。
+      _resuming = false;
+    }
     _setState(GatewayState.connecting);
     _reconnectTimer?.cancel();
     _reconnectTimer = Timer(delay, () {
@@ -987,6 +1003,7 @@ class GatewayClient {
   void suspendForBackground() {
     if (_disposed) return;
     _backgrounded = true;
+    _resuming = false;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
     // 掐掉的若是「已排好但还没跑」的那次重连，界面还停在「连接中」——照实改回
@@ -1018,11 +1035,13 @@ class GatewayClient {
     }
     if (ws != null) {
       DshLog.w('gw resume: 后台静默 ${_live.silentFor(DateTime.now())}，立刻重连');
+      _resuming = true;
       _wakeAfterTeardown = true;
       _downHandled = false;
       _onDown(ws.closeCode, ws.closeReason);
       return;
     }
+    _resuming = true;
     _setState(GatewayState.connecting);
     await _attemptReconnect();
   }

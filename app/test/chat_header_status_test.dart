@@ -121,5 +121,52 @@ void main() {
       expect(spoken.label, '等待审批');
       expect(spoken.spokenLabel, '工具 bash 请求执行命令');
     });
+
+    // 2026-12-12 真机：「切换回来要重新连接，看着让人心急」——回前台那几秒是过渡，
+    // 不该甩红色「已断开」。
+    test('回前台恢复连接中：中性「恢复连接…」而不是红色已断开', () {
+      for (final state in [
+        GatewayState.closed,
+        GatewayState.connecting,
+        GatewayState.idle,
+      ]) {
+        final s = chatHeaderStatus(
+          connection: state,
+          streaming: false,
+          waitingApproval: false,
+          waitingAnswer: false,
+          hostLabel: '192.168.1.10',
+          resuming: true,
+        );
+        expect(s.tone, ChatStatusTone.idle, reason: '$state');
+        expect(s.label, '恢复连接…', reason: '$state');
+      }
+    });
+
+    test('恢复信号在已连上时不起作用', () {
+      final s = chatHeaderStatus(
+        connection: GatewayState.ready,
+        streaming: false,
+        waitingApproval: false,
+        waitingAnswer: false,
+        hostLabel: '192.168.1.10',
+        resuming: true,
+      );
+      expect(s.tone, ChatStatusTone.ok);
+      expect(s.label, '192.168.1.10');
+    });
+
+    test('鉴权失败不给「恢复连接…」（那要重新配对，不是等待）', () {
+      final s = chatHeaderStatus(
+        connection: GatewayState.authFailed,
+        streaming: false,
+        waitingApproval: false,
+        waitingAnswer: false,
+        hostLabel: '192.168.1.10',
+        resuming: true,
+      );
+      expect(s.tone, ChatStatusTone.error);
+      expect(s.label, '已断开');
+    });
   });
 }

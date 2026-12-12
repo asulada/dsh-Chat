@@ -94,6 +94,44 @@ void main() {
     unawaited(gw.wakeFromBackground());
     await Future<void>.delayed(const Duration(milliseconds: 400));
     expect(accepted, 2, reason: '回前台要立刻重连');
+
+  }, timeout: const Timeout(Duration(seconds: 20)));
+
+  // 2026-12-12 真机：「切换回来要重新连接，看着让人心急」——回前台那几秒是过渡，
+  // 顶栏该说「恢复连接…」。这个信号只在真的去重建连接时出现，落到 ready/开始等
+  // 退避就必须撤掉，别一直挂着「恢复中」骗人。
+  test('回前台重建连接期间 isResuming 为真，一落定就撤', () async {
+    var accepted = 0;
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((req) async {
+      accepted += 1;
+      final ws = await WebSocketTransformer.upgrade(req);
+      await ws.close(1000, 'bye');
+    });
+
+    final gw = GatewayClient(
+      baseUrl: 'http://127.0.0.1:${server.port}',
+      connectTimeout: const Duration(milliseconds: 300),
+      helloTimeout: const Duration(milliseconds: 300),
+    )..token = 't0k3n';
+    addTearDown(() async {
+      gw.dispose();
+      await server.close(force: true);
+    });
+
+    expect(gw.isResuming, isFalse, reason: '平时不该有这个过渡态');
+
+    await expectLater(gw.connect(), throwsA(isA<RequestException>()));
+    gw.suspendForBackground();
+    expect(gw.isResuming, isFalse, reason: '后台不连，谈不上恢复');
+
+    unawaited(gw.wakeFromBackground());
+    expect(gw.isResuming, isTrue, reason: '回前台正在重建连接：这是过渡，不是故障');
+
+    // 对端立刻关：这次重建注定失败，落回退避后过渡态必须撤掉。
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    expect(accepted, greaterThan(1), reason: '回前台要真的去连');
+    expect(gw.isResuming, isFalse, reason: '开始等退避就不是「几秒过渡」了');
   }, timeout: const Timeout(Duration(seconds: 20)));
 
   test('dispose 之后回前台不动（别再开连接）', () async {

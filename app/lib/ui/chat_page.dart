@@ -533,6 +533,7 @@ class _ChatPageState extends State<ChatPage>
     waitingApproval: st.hitl.sessionApprovals(st.sessionId).isNotEmpty,
     waitingAnswer: st.hitl.sessionQuestions(st.sessionId).isNotEmpty,
     hostLabel: st.deviceLabel,
+    resuming: st.gateway.isResuming,
   );
 
   /// 斜杠面板里的客户端功能命令（bridge/slash_commands.dart 的 appSlashCommands）。
