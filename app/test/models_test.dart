@@ -622,4 +622,58 @@ void main() {
     });
     expect(legacy.matching('目'), isEmpty);
   });
+
+  test('收尾正文前的最后一段思考并入上面的过程组（2026-12-12 真机）', () {
+    // 真机：「回答后，最后一条思考没有并入上面已调用工具，导致两个是分离的」。
+    // 形状：工具调用 → （同轮）带 reasoning + 正文的 assistant/message。
+    final page = HistoryPage.fromEvents([
+      {
+        'event': {
+          'type': 'user/message', 'seq': 1, 'time': 1000,
+          'data': {'content': '帮我改一下', 'source': {'kind': 'user'}},
+        },
+      },
+      {
+        'event': {
+          'type': 'tool/call', 'seq': 2, 'time': 1100,
+          'data': {'name': 'write', 'arguments': '{}', 'callId': 'c1'},
+        },
+      },
+      {
+        'event': {
+          'type': 'tool/result', 'seq': 3, 'time': 1200,
+          'data': {
+            'message': {
+              'toolCallId': 'c1',
+              'content': [
+                {'type': 'text', 'text': 'ok'},
+              ],
+            },
+          },
+        },
+      },
+      {
+        'event': {
+          'type': 'assistant/message', 'seq': 4, 'time': 1300,
+          'data': {
+            'message': {
+              'content': [
+                {'type': 'reasoning', 'text': '收尾前想一下怎么交代'},
+                {'type': 'text', 'text': '改好了，看看对不对。'},
+              ],
+            },
+          },
+        },
+      },
+    ]);
+    expect(page.items.map((m) => m.role), ['user', 'process', 'assistant']);
+    final group = page.items[1];
+    // 思考进了组：组的行序列尾部是一条 thinking。
+    expect(group.processRows.length, 2);
+    expect(group.processRows.last.name, 'thinking');
+    expect(group.processRows.last.resultText, '收尾前想一下怎么交代');
+    // 正文自己不再挂「思考」。
+    expect(page.items[2].text, '改好了，看看对不对。');
+    expect(page.items[2].reasoning, isEmpty);
+  });
 }

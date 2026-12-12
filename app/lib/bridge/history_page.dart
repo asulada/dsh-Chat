@@ -360,6 +360,23 @@ class HistoryPage {
       groupEnd = null;
     }
 
+    void addThought(String thought, int seq, int? time) {
+      final key = 'thought-$seq';
+      if (groupThoughts.any((g) => g.callId == key)) return;
+      groupOrder.add(key);
+      groupThoughts.add(
+        ToolCallInfo(
+          callId: key,
+          name: 'thinking',
+          phrases: const ['思考'],
+          summary: _thoughtSummary(thought),
+          resultText: thought,
+        ),
+      );
+      groupStart ??= time;
+      groupEnd = time;
+    }
+
     void flushFileCards() {
       flushGroup(); // 先收口未闭合的过程组（轮尾的工具调用排在卡前）
       if (pendingFileCards.isEmpty) return;
@@ -484,6 +501,27 @@ class HistoryPage {
               groupStart ??= event.time;
               groupEnd = event.time;
             }
+            break;
+          }
+          // 收尾正文前还挂着一组未收口的工具过程：这段思考在时间上就发生在
+          // 工具调用之后、正文之前，是**这一组过程的一部分**（2026-12-12 真机
+          // 「回答后，最后一条思考没有并入上面已调用工具，导致两个是分离的」）。
+          // 并进组里，正文自己不再单挂一条「思考」。
+          final tailThought = parts.reasoning.trim();
+          if (tailThought.isNotEmpty &&
+              (groupCalls.isNotEmpty || groupThoughts.isNotEmpty)) {
+            addThought(tailThought, event.seq, event.time);
+            flushGroup();
+            items.add(
+              ChatMessage(
+                role: 'assistant',
+                text: parts.text,
+                images: parts.images,
+                media: parts.media,
+                seq: event.seq,
+                startedAt: event.time,
+              ),
+            );
             break;
           }
           flushGroup();
