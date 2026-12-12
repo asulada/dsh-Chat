@@ -264,10 +264,19 @@ class GatewayClient {
 
   final Liveness _live = Liveness();
   Timer? _heartbeat;
+  Timer? _reconnectTimer;
   StreamSubscription<dynamic>? _sub;
   int _backoffIndex = 0;
   bool _disposed = false;
   bool _authDead = false;
+
+  /// 应用在后台：退避重连暂停（真机 2026-12-12「切到后台再回来，总是显示
+  /// 重新连接」）。厂商冻结进程后定时器本就不准，后台那几次重连毫无意义，
+  /// 只会把退避指数一路顶到 30s；回到前台由 [wakeFromBackground] 立刻重来。
+  bool _backgrounded = false;
+
+  /// 这次 [wakeFromBackground] 的 teardown 结束后要**立刻**重连，不再等退避。
+  bool _wakeAfterTeardown = false;
 
   /// 同一次掉线只收口一次。`_sendRaw`/心跳/onDone 三处都会调 `_onDown`，
   /// 而 failAll 会同步触发调用方的失败处理（常立刻重发请求 → 又 `_onDown`），
@@ -930,29 +939,92 @@ class GatewayClient {
 
   /// 退避重连 1,2,4,8,16,30s（index 封顶 5）。重连失败**不是终点**（companion 坑
   /// 「重连链提前终止」）：只有凭据/协议类收口，拒连/429/握手超时按退避接力。
+  ///
+  /// 后台期间不接力（[_backgrounded]）——等回到前台由 [wakeFromBackground] 立刻来；
+  /// [_wakeAfterTeardown] 为真时这一次零延迟（救「切回来」那一刻）。
   void _scheduleReconnect() {
     if (_disposed || _authDead) return;
-    final delay = Duration(seconds: min(30, 1 << _backoffIndex));
-    _backoffIndex = min(_backoffIndex + 1, 5);
+    final wake = _wakeAfterTeardown;
+    _wakeAfterTeardown = false;
+    if (_backgrounded && !wake) {
+      // 状态照实写「未连接」：后台根本不会连，界面别挂着「连接中」骗人。
+      _setState(GatewayState.closed);
+      return;
+    }
+    final delay = wake
+        ? Duration.zero
+        : Duration(seconds: min(30, 1 << _backoffIndex));
+    if (!wake) _backoffIndex = min(_backoffIndex + 1, 5);
     _setState(GatewayState.connecting);
-    Timer(delay, () async {
-      if (_disposed || _authDead || _ws != null) return;
-      try {
-        await connect();
-        return;
-      } catch (e) {
-        // 落到下面统一处理（凭据类收口、其余按探活/退避接力）。
-        if (e is RequestException &&
-            (e.code == 'NO_TOKEN' || e.code == 'PROTOCOL')) {
-          _authDead = true;
-          _setState(GatewayState.authFailed);
-          return;
-        }
-        // 重连失败先重新探活择优（LAN→虚拟网→隧道），挑到了就重置退避。
-        if (await reprobeEndpoints()) _backoffIndex = 0;
-        if (_ws == null) _scheduleReconnect();
-      }
+    _reconnectTimer?.cancel();
+    _reconnectTimer = Timer(delay, () {
+      _reconnectTimer = null;
+      _attemptReconnect();
     });
+  }
+
+  /// 一次重连尝试（退避定时器与 [wakeFromBackground] 共用）。
+  Future<void> _attemptReconnect() async {
+    if (_disposed || _authDead || _ws != null) return;
+    try {
+      await connect();
+      return;
+    } catch (e) {
+      // 落到下面统一处理（凭据类收口、其余按探活/退避接力）。
+      if (e is RequestException &&
+          (e.code == 'NO_TOKEN' || e.code == 'PROTOCOL')) {
+        _authDead = true;
+        _setState(GatewayState.authFailed);
+        return;
+      }
+      // 重连失败先重新探活择优（LAN→虚拟网→隧道），挑到了就重置退避。
+      if (await reprobeEndpoints()) _backoffIndex = 0;
+      if (_ws == null) _scheduleReconnect();
+    }
+  }
+
+  /// 应用退到后台：暂停退避重连（见 [_backgrounded]）。
+  void suspendForBackground() {
+    if (_disposed) return;
+    _backgrounded = true;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    // 掐掉的若是「已排好但还没跑」的那次重连，界面还停在「连接中」——照实改回
+    // 「未连接」（连接本身还在进行时不动它）。
+    if (_ws == null && _state == GatewayState.connecting) {
+      _setState(GatewayState.closed);
+    }
+  }
+
+  /// 回到前台：不再等上一次的退避，立刻确认或重建连接。
+  ///
+  /// 真机（2026-12-12）「切到后台再回来，总是显示重新连接」：后台里 socket 被冻
+  /// 结后既没关也没人写，等它自己被发现时退避指数已爬到 30s，用户看到的「重连中」
+  /// 其实是在干等那个定时器。三种情况分别处理：
+  /// ① 连接还在且 45s 内收到过帧 → 戳一帧 ping 就够（对端 pong 会续 [Liveness]）；
+  /// ② 连接还在但静默超限 → 本地判死，走 [_onDown] 收口在途请求，再零延迟重连；
+  /// ③ 连接已经没了（后台里被关掉）→ 直接连。
+  Future<void> wakeFromBackground() async {
+    if (_disposed) return;
+    _backgrounded = false;
+    if (_authDead) return;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    _backoffIndex = 0;
+    final ws = _ws;
+    if (ws != null && !_live.isStaleAt(DateTime.now())) {
+      _sendRaw(<String, dynamic>{'type': 'ping'});
+      return;
+    }
+    if (ws != null) {
+      DshLog.w('gw resume: 后台静默 ${_live.silentFor(DateTime.now())}，立刻重连');
+      _wakeAfterTeardown = true;
+      _downHandled = false;
+      _onDown(ws.closeCode, ws.closeReason);
+      return;
+    }
+    _setState(GatewayState.connecting);
+    await _attemptReconnect();
   }
 
   /// 能力位探测（`<能力>-v<主版本>`，只增不撤），如 `mobile-session-stats-v1`。
@@ -1146,6 +1218,8 @@ class GatewayClient {
 
   void dispose() {
     _disposed = true;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
     _teardown();
     _stateCtrl.close();
     _eventCtrl.close();

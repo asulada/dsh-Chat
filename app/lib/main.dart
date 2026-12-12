@@ -194,7 +194,7 @@ class _AppRoot extends StatefulWidget {
   State<_AppRoot> createState() => _AppRootState();
 }
 
-class _AppRootState extends State<_AppRoot> {
+class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
   GatewayClient? _gateway;
   DeviceToolsBinder? _deviceTools;
   ChatState? _chatState;
@@ -207,6 +207,7 @@ class _AppRootState extends State<_AppRoot> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _autoConnect();
     _initNotifications();
     // 启动即查更新（需求 2026-11-22 第 3 项）：有新版弹「是否下载」。
@@ -214,6 +215,27 @@ class _AppRootState extends State<_AppRoot> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) checkUpdateOnLaunch(context);
     });
+  }
+
+  /// 前后台切换（2026-12-12 真机「切到后台再回来，总是显示重新连接」）。
+  ///
+  /// 退到后台就不再退避重连：厂商冻结进程后定时器本就不准，后台里那几次连接
+  /// 全白费，还把退避档位顶到 30s。回到前台立刻确认/重建连接，不等定时器。
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final gateway = _gateway;
+    if (gateway == null) return;
+    switch (state) {
+      case AppLifecycleState.resumed:
+        unawaited(gateway.wakeFromBackground());
+      case AppLifecycleState.paused:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.detached:
+        gateway.suspendForBackground();
+      case AppLifecycleState.inactive:
+        // 下拉通知栏/来电话这种「半前台」不要动连接（切 App 时也会先来一次）。
+        break;
+    }
   }
 
   /// 启动即读原生时区 + 恢复凭证；有 token 就直连（一次配对，此后自动连接）。
@@ -341,6 +363,7 @@ class _AppRootState extends State<_AppRoot> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _tapSub?.cancel();
     _deviceTools?.dispose();
     _notifyWatcher?.dispose();
