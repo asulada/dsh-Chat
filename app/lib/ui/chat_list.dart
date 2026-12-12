@@ -20,6 +20,7 @@
 import 'dart:async';
 
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../bridge/capabilities.dart';
@@ -853,11 +854,29 @@ class _ChatListState extends State<ChatList> {
         _extentAtScrollStart = _scroll.hasClients
             ? _scroll.position.maxScrollExtent
             : 0;
-        if (mounted) setState(() {});
+        _markScrolling();
       }
       _restartSettleTimer();
     }
     return false;
+  }
+
+  /// 「正在滚动」标记要走帧末刷新。
+  ///
+  /// `ScrollStartNotification` 不一定从手势来：内容尺寸变化时
+  /// `ScrollPosition.applyNewDimensions` 也会 `beginActivity` 派发一次，
+  /// 而那时正处在**布局阶段**——直接 `setState` 会撞
+  /// 「Build scheduled during frame」（2026-12-12 展开思考全文 + 流式追加时实测）。
+  void _markScrolling() {
+    if (!mounted) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      });
+      return;
+    }
+    setState(() {});
   }
 
   /// 最顶再往下拽够 [kOlderAutoLoadPull] 就翻更早的一页。

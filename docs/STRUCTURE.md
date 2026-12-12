@@ -324,6 +324,7 @@
 | `chat_list_auto_older_test.dart` | 最顶下拉自动翻更早的一页（2026-12-10 用户口径「这个按钮不需要必须点击，翻到这里再往下滑一次就加载」）五例：下拉 120 翻一页 / 只拽阈值三分之一不翻 / 加载中转圈时再拽不重复请求 / 服务端没有更早历史时不翻 / 程序滚动（jumpTo 到底再回顶）不算下拉。用例先把粘性「想贴底」意图用一次小上滑手势撤掉，否则每次 pump 后列表又贴回底部、jumpTo(minScrollExtent) 白跳 |
 | `jump_hint_test.dart` | 跳转进度浮标（2026-12-11）三例：浮标文字/页数/窄盒不溢出 / 目标轮次还没加载时翻页期间浮标在、翻到就撤（用 30ms 的慢翻页抓住浮标，真网络会立刻失败退回）/ 目标已在正文里时不翻页也不挂浮标 |
 | `message_time_test.dart` | 消息时间戳（2026-12-12）七例：当天/昨天/同年/跨年文案、未来时间按当天、用户右对齐+助手左对齐、流式不给、落库后就有 | ✅ 7 例全绿 |
+| `thinking_expand_scroll_test.dart` | 展开思考后正文整块灰底（2026-12-12）一例：按真机动作顺序「展开 → 边流边追加 reasoning → 上拖 → 下拖 → 再上拖」逐段断言 `tester.takeException()` 为空；把 `_markScrolling()` 还原成裸 `setState` 与 `unregisterStickyBlock` 还原成裸 `notifyListeners` 就红（`Build scheduled during frame` / `widget tree was locked`） | ✅ 1 例全绿，含反向核验 |
 | `projections_test.dart` | `trajectoryOf()` 按 turn 分组 / 组内 seq 排序 / 丢弃过程细节 / 未知轮次垫底；`todoItems()` 只认 `{content,status}`；`agentTeamProjectionOf()` 缺省回退与空壳 null；`HistoryPage` 保留原始事件与投影 |
 | `hosts_test.dart` | `DshHost` stableId 幂等 / round-trip（token 缺省不发键）；`decodeDsh1` 宽容解码（前缀前说明文字/换行/结尾标点/大小写不敏感）与垃圾输入一律 null；**`DshHosts.remove` 存储层：删存在→true/落盘同步、删不存在→false、按非空 id 兜底匹配、删空写 `[]`** |
 | `permissions_test.dart` | 权限档位：`PermissionOption`/`PermissionCatalog` 解析与中文标签（未知回退）、`custom` 过滤、round-trip；`SessionModels`/`parseSelectModelReply`（sent 按 `data.type` 判别）/`reasoningEffortLabel` |

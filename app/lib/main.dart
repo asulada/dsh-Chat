@@ -43,6 +43,12 @@ Future<void> main() async {
   // 鸿蒙端只有原生能给出绝对路径（DshDevice.filesDir）。
   await DshDevice.init();
   DshLog.init(DshLog.resolvePath(filesDir: DshDevice.filesDir));
+  // 界面抛错的口子（2026-12-12 真机「展开思考后正文全灰、无法恢复」）：
+  // release 版默认的 ErrorWidget 是一块**没有文字的纯灰方块**——用户看不出
+  // 出了什么事、也没有恢复入口；真机上的 FlutterError 又只进 logcat（vivo
+  // 会滤掉），`dsh.log` 里一片空白，事后无从查起。所以错误要同时落日志、
+  // 坏掉的这块要换成带文字的提示条。
+  _installErrorHooks();
   // 图片磁盘缓存落在同一个私有目录下（`<filesDir>/asset_cache`）；拿不到目录就不缓存。
   AssetCache.init(filesDir: DshDevice.filesDir);
   // 偏好异步加载（失败保留默认，绝不让聊天页起不来）；load() 末尾 notifyListeners
@@ -50,6 +56,59 @@ Future<void> main() async {
   appSettings.addListener(_syncSettings);
   appSettings.load();
   runApp(const DshChatApp());
+}
+
+/// 界面抛错的两个出口：写日志 + 换掉那块无字的灰方块。
+void _installErrorHooks() {
+  final previous = FlutterError.onError;
+  FlutterError.onError = (details) {
+    try {
+      DshLog.w('flutter error: ${details.exceptionAsString()}');
+      final lib = details.library;
+      if (lib != null && lib.isNotEmpty) DshLog.w('flutter error at $lib');
+    } catch (_) {
+      // 记日志本身不能再抛（此时框架已经很脆）。
+    }
+    previous?.call(details);
+  };
+  ErrorWidget.builder = (details) {
+    var message = '界面渲染出错（切到别的会话再回来可恢复）';
+    try {
+      final text = details.exceptionAsString().trim();
+      if (text.isNotEmpty) message = '$message\n${text.split('\n').first}';
+    } catch (_) {
+      // 连异常文本都取不到就用上面那句默认文案。
+    }
+    return _ErrorPanel(message: message);
+  };
+}
+
+/// 出错占位条：替掉 release 版那块没字的纯灰方块。
+///
+/// 刻意不碰 token / 主题 / MediaQuery / Directionality 继承：它只在框架已经很
+/// 脆的时候被构造，少一个依赖就少一次二次崩溃的机会（官方对 ErrorWidget 也
+/// 是同一条口径）。
+class _ErrorPanel extends StatelessWidget {
+  const _ErrorPanel({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.ltr,
+      child: Container(
+        color: DsPalette.c75,
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+        child: Text(
+          message,
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+          style: DsTypography.caption.copyWith(color: DsPalette.c700),
+        ),
+      ),
+    );
+  }
 }
 
 void _syncSettings() {

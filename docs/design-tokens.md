@@ -930,6 +930,22 @@ dsh-Go 的「拍照」（本仓原生通道无相机 Intent）、「生成」「
   读得到但不抢正文。
 - **对齐跟气泡走**：用户消息右对齐（贴气泡右缘），助手消息左对齐（贴正文左缘）；
   换行/窄屏下仍与内容同侧，不居中。
+## 4.29 出错占位条（_ErrorPanel，2026-12-12，应急兜底，不新增 token）
+
+release 包里 `ErrorWidget` 默认是**一整块纯灰**（`Color(0xF0C0C0C0)`，Flutter
+`packages/flutter/lib/src/rendering/error.dart:112-120`），用户看到的正是「正文一片灰、
+怎么滑都不恢复」（2026-12-12 真机）。`app/lib/main.dart` 的 `ErrorWidget.builder`
+把抛错的 widget 换成一条能读的条子：
+
+| 用途 | token | 值 | 依据 |
+|---|---|---|---|
+| 底 | `DsPalette.c75` | `#F1F3F5` | 与 debug 版黄黑斜纹同一档警示底，浅而不抢眼 |
+| 字 | `DsTypography.caption` + `DsPalette.c700` | 12 | 与文件卡次要说明同档，3 行截断 |
+
+- **只用常量 token**：面板刻意不读主题、不依赖 `MediaQuery`/继承，少一个依赖就少一次二次崩溃；
+  `DsPalette`/`DsTypography` 是纯常量，仍守 §4「禁裸色/裸字号」。
+- 文案带一句自救办法（「切到别的会话再回来可恢复」），后面跟异常首行，便于用户截图报障。
+
 ## 5. 截图资产（ref/）
 - official-login-page.png 登录页（+86 152 1388 0002 / 验证码输入 / 发送验证码按钮）
 - official-welcome.png 欢迎引导页（开启对话主按钮）

@@ -13,6 +13,7 @@
 
 library;
 
+import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../design/tokens.dart';
@@ -113,13 +114,17 @@ mixin StickyCollapseState on ChangeNotifier {
   }
 
   /// 注销一个块。
+  ///
+  /// 通知一律推到帧末：`StickyHeader.dispose()` 也会走到这里，而 dispose 时
+  /// 树是**锁住**的，直接 `notifyListeners()` 会被监听方的 `setState` 撞上
+  /// 「setState() or markNeedsBuild() called when widget tree was locked」
+  /// （2026-12-12 展开思考全文后滑走、行被回收时实测）。
   void unregisterStickyBlock(String key) {
     _blocks.remove(key);
-    if (_trackedKey == key) {
-      _trackedKey = null;
-      _stickyVisible = false;
-      notifyListeners();
-    }
+    if (_trackedKey != key) return;
+    _trackedKey = null;
+    _stickyVisible = false;
+    SchedulerBinding.instance.addPostFrameCallback((_) => notifyListeners());
   }
 
   /// 跟踪某个块（同时只跟踪一个）。
