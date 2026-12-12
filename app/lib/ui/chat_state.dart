@@ -11,6 +11,7 @@ import '../bridge/dlog.dart';
 import '../bridge/device_tools_binder.dart';
 import '../bridge/gateway.dart';
 import '../bridge/gateway_upload.dart';
+import '../bridge/keepalive.dart';
 import '../bridge/mobile_frames.dart';
 import '../bridge/models.dart';
 import '../bridge/queue.dart';
@@ -259,6 +260,25 @@ class ChatState extends ChangeNotifier
     quoteJumpEpoch++;
     notifyListeners();
     return true;
+  }
+
+  /// 生成期间挂前台保活（Android 前台服务 / 鸿蒙长时任务）；流式一收尾立刻撤。
+  ///
+  /// 只在 [notifyListeners] 这一处埋钩子：`streaming` 的翻转点散在发送、收尾、
+  /// 切会话、发送失败四条路径上，逐处埋漏一条就会留下一个永不撤的服务。
+  bool _keepAliveOn = false;
+
+  @override
+  void notifyListeners() {
+    _syncKeepAlive();
+    super.notifyListeners();
+  }
+
+  void _syncKeepAlive() {
+    final want = streaming;
+    if (want == _keepAliveOn) return;
+    _keepAliveOn = want;
+    unawaited(DshKeepAlive.setActive(want, title: '正在生成回答'));
   }
 
   /// 顶层动作文件的对外通知入口（notifyListeners 是 protected）。
@@ -1392,6 +1412,11 @@ class ChatState extends ChangeNotifier
     _sub?.cancel();
     _stateSub?.cancel();
     appSettings.removeListener(notifyUi);
+    // 会话页销毁（换网关/退出）：别把前台服务留给下一个页面。
+    if (_keepAliveOn) {
+      _keepAliveOn = false;
+      unawaited(DshKeepAlive.setActive(false));
+    }
     super.dispose();
   }
 }

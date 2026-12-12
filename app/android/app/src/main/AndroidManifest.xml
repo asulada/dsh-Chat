@@ -29,6 +29,11 @@
          「允许安装未知应用」的具体授权由系统安装器页面向用户索取。 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
 
+    <!-- 生成期间的临时前台服务（KeepAliveService，dataSync 类型）：切后台
+         不掐断那一轮生成，收尾立刻撤。API 34 起前台服务类型也要单独声明。 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+
     <!-- bridge 地址由用户自填（局域网 IP 或 adb reverse 的 127.0.0.1），走 ws:// 明文，
          主机名无法预先枚举，故在 application 上放行明文流量。 -->
     <application
@@ -79,6 +84,12 @@
                 <action android:name="com.dsh.dshchat.action.DEVICE_TOOL_FIRE"/>
             </intent-filter>
         </receiver>
+        <!-- 生成期间的临时前台服务：只在一轮流式生成时挂，收尾立刻 stop。
+             实现见 KeepAliveService.kt / KeepAlive.kt（dsh/keepalive 通道）。 -->
+        <service
+            android:name=".KeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"/>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

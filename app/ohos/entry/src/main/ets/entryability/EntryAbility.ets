@@ -18,6 +18,7 @@ import { GeneratedPluginRegistrant } from '../plugins/GeneratedPluginRegistrant'
 import DshDevicePlugin from '../plugins/DshDevicePlugin';
 import DshPlatformPlugin from '../plugins/DshPlatformPlugin';
 import DshNotifyPlugin from '../plugins/DshNotifyPlugin';
+import DshKeepAlivePlugin from '../plugins/DshKeepAlivePlugin';
 import { shutdownTts } from '../platform/Tts';
 
 export default class EntryAbility extends FlutterAbility {
@@ -35,6 +36,7 @@ export default class EntryAbility extends FlutterAbility {
       registry.add(new DshDevicePlugin());
       registry.add(new DshPlatformPlugin());
       registry.add(new DshNotifyPlugin());
+      registry.add(new DshKeepAlivePlugin());
     }
   }
 

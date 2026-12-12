@@ -118,6 +118,25 @@ class MainActivity : FlutterActivity() {
         }
         // 冷启动：从通知点进来时，把载荷交给 Dart（Dart 侧 takeLaunchTap 取）。
         handleNotifyIntent(intent)
+        // 生成期间的前台保活（dsh/keepalive）：临时挂一个 dataSync 服务，
+        // 生成收尾由 Dart 侧（ChatState._syncKeepAlive）立刻撤。
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dsh/keepalive")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "setActive" -> {
+                        val active = call.argument<Boolean>("active") ?: false
+                        val title = call.argument<String>("title")
+                        result.success(KeepAlive.setActive(this, active, title))
+                    }
+                    "status" -> result.success(
+                        mapOf(
+                            "supported" to true,
+                            "active" to KeepAliveService.running,
+                        ),
+                    )
+                    else -> result.notImplemented()
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dsh/platform")
             .setMethodCallHandler { call, result ->
                 when (call.method) {

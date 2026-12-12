@@ -23,6 +23,11 @@
         "startWindowIcon": "$media:start_icon",
         "startWindowBackground": "$color:start_window_background",
         "exported": true,
+        // 生成期间挂「数据传输」长时任务（DshKeepAlivePlugin.ets）：
+        // 没有这一项 startBackgroundRunning 会直接抛，切后台就被冻结。
+        "backgroundModes": [
+          "dataTransfer"
+        ],
         "skills": [
           {
             "entities": [
@@ -37,6 +42,8 @@
     ],
     "requestPermissions": [
       {"name" :  "ohos.permission.INTERNET"},
+      // 生成期间的长时任务（配合 abilities[0].backgroundModes 的 dataTransfer）。
+      {"name" :  "ohos.permission.KEEP_BACKGROUND_RUNNING"},
     ]
   }
 }
