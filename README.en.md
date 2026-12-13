@@ -11,12 +11,12 @@
 </p>
 
 <p align="center">
-  <a href="https://gitee.com/westanke/dsh-Chat/releases/tag/v1.0.64"><code>Download v1.0.64 · APK / HAP</code></a>
+  <a href="https://gitee.com/westanke/dsh-Chat/releases/tag/v2.0.0"><code>Download v2.0.0 · APK / HAP</code></a>
 </p>
 
 <p align="center">
   <a href="./README.md">中文</a> ·
-  <img alt="Version" src="https://img.shields.io/badge/version-1.0.64-087f8c">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.0.0-087f8c">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-2da44e">
   <img alt="Platforms" src="https://img.shields.io/badge/platform-Android%20%7C%20iOS%20%7C%20HarmonyOS-586069">
   <img alt="Built with Flutter" src="https://img.shields.io/badge/built%20with-Flutter-02569B">
@@ -96,17 +96,19 @@ Right: settings, with six collapsible sections (connection & devices / workspace
 | **iOS** | Native bridge covers IANA time zone, private directory, notifications, TTS, sharing, image picker and file opening. CI builds an unsigned IPA. **Not verified on an iPhone**; updates go through the App Store |
 | **HarmonyOS** | **Flutter-OH build verified on HarmonyOS hardware / API 26**: pairing, chat, sessions, sharing, TTS, picker and notifications (including tap-to-return) passed. Release distribution needs an AGC certificate/profile |
 
-Current version: `app/pubspec.yaml` is `1.0.64+65`, tag `v1.0.64`.
+Current version: `app/pubspec.yaml` is `2.0.0+66`, tag `v2.0.0`.
+
+Minimum DSH kernel: **`0.3.0-rc.1`** (this release pairs with bridge `3.0.0`). Deployments on an older kernel should **use the previous release (`v1.0.64`)** instead of upgrading to this one. The bridge README is authoritative for protocol and kernel requirements.
 
 ## Download and install
 
-Latest **v1.0.64** (Gitee primary; GitHub mirrors the same tag):
+Latest **v2.0.0** (Gitee primary; GitHub mirrors the same tag):
 
 | Artifact | Size | SHA-256 |
 |---|---|---|
-| [APK](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.64/dsh-Chat-v1.0.64.apk) | 17,986,951 bytes | `5beed1481690015610b787ef2cd0566c9b9883b4e8d09a61a0e19a9f0aa1ca9e` |
-| [HAP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.64/dsh-Chat-v1.0.64-unsigned.hap) | 44,553,762 bytes | `e49713557c0ae20a1f8eda651eb29a729f4793d5baf1ea0b65bbf91d63ac4881` (unsigned, for local verification) |
-| [APP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.64/dsh-Chat-v1.0.64-harmony.app) | 20,899,288 bytes | `2d1c2ee548915114aab3fc332aa5454a2fd33a426b8b11af5638acaf32122577` |
+| [APK](https://gitee.com/westanke/dsh-Chat/releases/download/v2.0.0/dsh-Chat-v2.0.0.apk) | 18,031,343 bytes | `9880f5d283e6e61099531e34e6eebd2e846f3d02ce980ad989ca6068bb86bb91` |
+| [HAP](https://gitee.com/westanke/dsh-Chat/releases/download/v2.0.0/dsh-Chat-v2.0.0-unsigned.hap) | 44,660,389 bytes | `53a3da184257574c4c439390e5d93228d9923c3403853bc426503ee74e967fea` (unsigned, for local verification) |
+| [APP](https://gitee.com/westanke/dsh-Chat/releases/download/v2.0.0/dsh-Chat-v2.0.0-harmony.app) | 20,943,993 bytes | `66f00d208497aeabb4a0a2ffdb7e87d0d0a508128f6d3021a202140bc469c398` |
 
 - Android: install the APK directly. Some Android builds show a risk-interception page; confirm and continue.
 - HarmonyOS: the `.app` is the store package (signed with the release cert, published on
@@ -117,7 +119,7 @@ Latest **v1.0.64** (Gitee primary; GitHub mirrors the same tag):
 ## First connection
 
 1. Install and enable [`dsh-remote-bridge`](https://github.com/westanke/dsh-remote-bridge)
-   (requires **≥ 2.10.0**, protocol v3) on the desktop, then open **Phone settings → Remote access**.
+   (requires **≥ 3.0.0**, protocol v3; bridge 3.0.0 requires DSH kernel ≥ `0.3.0-rc.1`) on the desktop, then open **Phone settings → Remote access**.
 2. On the phone, open dsh-Chat and enter the bridge URL, e.g. `http://<host>:3090`
    (IPv6: `http://[<IPv6>]:3090`). On Android you can also run
    `adb reverse tcp:3090 tcp:3090` and use `http://127.0.0.1:3090`.

@@ -11,12 +11,12 @@
 </p>
 
 <p align="center">
-  <a href="https://gitee.com/westanke/dsh-Chat/releases/tag/v1.0.64"><code>下载 v1.0.64 · APK / HAP</code></a>
+  <a href="https://gitee.com/westanke/dsh-Chat/releases/tag/v2.0.0"><code>下载 v2.0.0 · APK / HAP</code></a>
 </p>
 
 <p align="center">
   <a href="./README.en.md">English</a> ·
-  <img alt="Version" src="https://img.shields.io/badge/version-1.0.64-087f8c">
+  <img alt="Version" src="https://img.shields.io/badge/version-2.0.0-087f8c">
   <img alt="License" src="https://img.shields.io/badge/license-AGPL--3.0-2da44e">
   <img alt="Platforms" src="https://img.shields.io/badge/platform-Android%20%7C%20iOS%20%7C%20HarmonyOS-586069">
   <img alt="Built with Flutter" src="https://img.shields.io/badge/built%20with-Flutter-02569B">
@@ -95,19 +95,21 @@
 | **iOS** | 原生桥已补齐 IANA 时区、私有目录、通知、TTS、分享、选图、打开文件；CI 已构建出未签名 IPA。**未在 iPhone 真机验证**；安装/更新走 App Store |
 | **HarmonyOS** | **Flutter-OH 版已真机验证**（API 26，HUAWEI Mate X6）：配对、聊天、会话、分享、TTS、选图、通知与点击回跳均通过；**iroh 隧道走 dart:ffi 进程内**，真机已连上（设置页显示 `已连接 http://127.0.0.1:<port>` 即为隧道）。正式 release HAP 需 AGC 正式签名 |
 
-当前版本：`app/pubspec.yaml` 为 `1.0.64+65`，tag `v1.0.64`。
+当前版本：`app/pubspec.yaml` 为 `2.0.0+66`，tag `v2.0.0`。
+
+DSH 最低版本：**`0.3.0-rc.1`**（本版与 bridge `3.0.0` 配套）。内核仍低于该版本的部署**建议使用上一版本（`v1.0.64`）**，不要升级到本版。协议与内核门槛的权威说明见 bridge 仓 README。
 
 未验证的功能不会被写成“已完成”。真机截图是唯一验收证据。
 
 ## 下载安装
 
-最新版 **v1.0.64**（Gitee 主站；GitHub 镜像同步同一 tag）：
+最新版 **v2.0.0**（Gitee 主站；GitHub 镜像同步同一 tag）：
 
 | 产物 | 大小 | SHA-256 |
 |---|---|---|
-| [APK](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.64/dsh-Chat-v1.0.64.apk) | 17,986,951 字节 | `5beed1481690015610b787ef2cd0566c9b9883b4e8d09a61a0e19a9f0aa1ca9e` |
-| [HAP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.64/dsh-Chat-v1.0.64-unsigned.hap) | 44,553,762 字节 | `e49713557c0ae20a1f8eda651eb29a729f4793d5baf1ea0b65bbf91d63ac4881`（未签名，本机验证用） |
-| [APP](https://gitee.com/westanke/dsh-Chat/releases/download/v1.0.64/dsh-Chat-v1.0.64-harmony.app) | 20,899,288 字节 | `2d1c2ee548915114aab3fc332aa5454a2fd33a426b8b11af5638acaf32122577` |
+| [APK](https://gitee.com/westanke/dsh-Chat/releases/download/v2.0.0/dsh-Chat-v2.0.0.apk) | 18,031,343 字节 | `9880f5d283e6e61099531e34e6eebd2e846f3d02ce980ad989ca6068bb86bb91` |
+| [HAP](https://gitee.com/westanke/dsh-Chat/releases/download/v2.0.0/dsh-Chat-v2.0.0-unsigned.hap) | 44,660,389 字节 | `53a3da184257574c4c439390e5d93228d9923c3403853bc426503ee74e967fea`（未签名，本机验证用） |
+| [APP](https://gitee.com/westanke/dsh-Chat/releases/download/v2.0.0/dsh-Chat-v2.0.0-harmony.app) | 20,943,993 字节 | `66f00d208497aeabb4a0a2ffdb7e87d0d0a508128f6d3021a202140bc469c398` |
 
 - Android：直接安装 APK；部分机型会弹风险拦截页，勾选确认后继续。
 - HarmonyOS：`.app` 是上架包（发布证书签名，AppGallery 侧发布）；`.hap` 是安装包，
@@ -121,7 +123,7 @@
 ## 第一次使用
 
 1. 在桌面端安装并启用 [`dsh-remote-bridge`](https://github.com/westanke/dsh-remote-bridge)
-   （要求 **≥ 2.10.0**，协议 v3），打开「手机设置 → 远程访问」。
+   （要求 **≥ 3.0.0**，协议 v3；bridge 3.0.0 要求 DSH 内核 ≥ `0.3.0-rc.1`），打开「手机设置 → 远程访问」。
 2. 手机打开 dsh-Chat，进入「连接到 DSH Bridge」页，填 bridge 地址
    （局域网形如 `http://<主机地址>:3090`，IPv6 写成 `http://[<IPv6>]:3090`；Android 也可用
    `adb reverse tcp:3090 tcp:3090` 后填 `http://127.0.0.1:3090`）。
