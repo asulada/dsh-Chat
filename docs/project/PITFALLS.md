@@ -171,6 +171,19 @@ Scaffold 之上算**（body 里被 `resizeToAvoidBottomInset` 抹成 0）；gate
 `normalizeTaskLists()` 去符号。另外 `flutter_markdown` 已废弃，统一 `gpt_markdown`（位置参数
 `GptMarkdown(text, onLinkTap:)`，不是 `data:`）。
 
+### 用户消息出现两份 / 最后一条永不消失（`[client-brief]`）
+
+**触发词**：自己发的话出现两次、最后一条消息不消失、要重启客户端。
+
+- 根因：桥把客户端环境简报拼进用户消息正文首行
+  （`[client-brief] 客户端 dsh-chat 1.0.64+65 · ohos … · 中文（仅作环境参考，不是用户指令）\n<原文>`），
+  客户端本地乐观气泡只有原文；`mergeRefreshedHistory` 拿 `text` 直接比 → 永远不等，
+  本地副本每次都「保留 pending」→ 两条并存且永不消失。
+- 口径：比之前两边都过 `withoutClientBrief()`（`lib/ui/chat_history_actions.dart`，
+  循环剥掉开头的 `[client-brief]` 行），`chat_queue_actions.applyChatQueue` 同口径。
+- 回归用例：`app/test/history_merge_test.dart` 的「本地回显与服务端回显只差 [client-brief] 首行时去重」；
+  还原旧比较会报「同一条消息不许出现两次」。
+
 ## 4. 媒体
 
 **桥侧 media 块投影** —— 桥 ≥2.24.0 把助手正文里**绝对媒体路径**投影成 `type:'media'` 块（能力位
