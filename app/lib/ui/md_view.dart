@@ -10,6 +10,7 @@ import 'package:gpt_markdown/gpt_markdown.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../design/tokens.dart';
+import 'md_cache.dart';
 import 'ai_origin_mark.dart';
 import 'md_code_block.dart';
 import 'md_image.dart';
@@ -129,6 +130,20 @@ class DsMarkdownView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // 非流式才缓存：命中时返回同一个 widget 实例，Flutter 会跳过整棵子树重建
+    // （滑进视口不再重解析 markdown）。流式文本每帧都变，不缓存。
+    final cacheKey = streaming || text.isEmpty
+        ? null
+        : [
+            colors.dark ? 'd' : 'l',
+            small ? 's' : 'b',
+            aiMark ? 'a' : '-',
+            aiMarkTail == null ? '0' : '1',
+            cwd ?? '',
+            identityHashCode(loadImageBytes).toString(),
+            text,
+          ].join('\u0001');
+
     final base = small
         ? DsTypography.small.copyWith(color: colors.labelPrimary)
         : DsTypography.base.copyWith(color: colors.labelPrimary);
@@ -211,7 +226,7 @@ class DsMarkdownView extends StatelessWidget {
       ),
     );
 
-    return GptMarkdownTheme(
+    Widget tree() => GptMarkdownTheme(
       gptThemeData: theme,
       child: GptMarkdown(
         aiMark
@@ -268,6 +283,10 @@ class DsMarkdownView extends StatelessWidget {
         ),
       ),
     );
+
+    return cacheKey == null
+        ? tree()
+        : DsMarkdownCache.instance.put(cacheKey, tree);
   }
 
   /// 链接出口：测试注入优先，否则外接浏览器（失败静默）。

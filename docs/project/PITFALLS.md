@@ -184,6 +184,16 @@ Scaffold 之上算**（body 里被 `resizeToAvoidBottomInset` 抹成 0）；gate
 - 回归用例：`app/test/history_merge_test.dart` 的「本地回显与服务端回显只差 [client-brief] 首行时去重」；
   还原旧比较会报「同一条消息不许出现两次」。
 
+### 有工具执行过程时滑动卡顿（markdown 重复解析）
+`gpt_markdown` 在 build 里把整段文本解析成部件树，`SliverList` 滚动会反复回收重建行 ——
+长回复（代码块/表格）每次滑进视口都重解析一遍，帧就掉了；工具卡展开时 `_prettyArgs()`
+还会把几十 KB 的 `rawArguments` 每帧 `jsonDecode` 一次。
+
+口径（2026-12-13）：`lib/ui/md_cache.dart` 按「文本 + 主题 + 渲染开关 + cwd + `loadImageBytes` 身份」
+缓存整棵 markdown 子树，命中返回**同一个 widget 实例**（`updateChild` 直接跳过重建）；
+只缓存非流式（流式每帧都变），LRU 32。`process_detail.dart` 的 `_prettyArgs()` 也按原文缓存
+（原文 >8KB 不进缓存，避免把几十 KB 的 JSON 当键囤住）。回归用例 `app/test/md_cache_test.dart`。
+
 ## 4. 媒体
 
 **桥侧 media 块投影** —— 桥 ≥2.24.0 把助手正文里**绝对媒体路径**投影成 `type:'media'` 块（能力位

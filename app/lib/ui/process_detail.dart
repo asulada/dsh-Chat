@@ -47,9 +47,30 @@ class _ToolDetail extends StatelessWidget {
     return '${ms ~/ 60000}m${(ms % 60000) ~/ 1000}s';
   }
 
+  /// `rawArguments` 是整段 JSON（写文件/长命令能到几十 KB），展开的卡片在滚动
+  /// 里会反复重建 —— 同一段原文只解码一次（2026-12-13 滑动卡顿）。
+  static final _argsCache = <String, String?>{}; // 键是原文，超长的不进缓存
+  static const _argsCacheMax = 32;
+  static const _argsCacheMaxChars = 8192;
+
   String? _prettyArgs() {
     final raw = call.rawArguments;
     if (raw == null || raw.trim().isEmpty) return null;
+    if (raw.length > _argsCacheMaxChars) return _prettyArgsUncached(raw);
+    if (_argsCache.containsKey(raw)) {
+      final hit = _argsCache.remove(raw);
+      _argsCache[raw] = hit; // 移到队尾
+      return hit;
+    }
+    final out = _prettyArgsUncached(raw);
+    _argsCache[raw] = out;
+    while (_argsCache.length > _argsCacheMax) {
+      _argsCache.remove(_argsCache.keys.first);
+    }
+    return out;
+  }
+
+  String? _prettyArgsUncached(String raw) {
     try {
       final parsed = jsonDecode(raw);
       if (parsed is Map) {
