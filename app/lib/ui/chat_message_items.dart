@@ -436,6 +436,8 @@ class MessageItem extends StatelessWidget {
                 colors: colors,
                 text: message.text,
                 sentAt: message.startedAt,
+                // 2026-12-13 用户口径：回复的时间挂在动作条尾（分叉图标后面）。
+                showTime: true,
                 messageSeq: message.seq,
                 onQuote: message.seq >= 0 ? state.quoteFrom : null,
                 // 只有已落库的消息才有服务端 seq；流式消息 seq=-1 不给入口。
@@ -455,10 +457,12 @@ class MessageItem extends StatelessWidget {
       onDoubleTap: () => _copyAll(context),
       child: bubble,
     );
-    // 时间戳两条消息都给（2026-12-12 口径：先只挂用户消息，用户随后要求
-    // 「给你回复的消息也加上」→ 助手回复也挂，位置同样在气泡/操作条下方）。
+    // 时间戳：用户消息挂气泡下方；助手回复的时间在动作条尾部（分叉图标后），
+    // 这里不再重复画（2026-12-13 用户口径）。
     final sentAt = message.startedAt;
-    if (message.streaming || sentAt == null) return body;
+    if (message.isUser == false || message.streaming || sentAt == null) {
+      return body;
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [

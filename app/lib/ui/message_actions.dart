@@ -13,6 +13,7 @@ import 'package:flutter/services.dart';
 import '../bridge/platform.dart';
 import '../design/tokens.dart';
 import '../design/l10n.dart';
+import 'message_time.dart';
 import 'quote_preview.dart';
 
 /// 消息操作条：复制 / 引用 / 喜欢 / 朗读 / 分享 —— 右侧重新生成。
@@ -30,6 +31,7 @@ class DsMessageActions extends StatefulWidget {
     this.messageId,
     this.onFork,
     this.onQuote,
+    this.showTime = false,
   });
 
   final DsColors colors;
@@ -56,6 +58,10 @@ class DsMessageActions extends StatefulWidget {
   /// 「从此消息分叉」：仅已落库消息（seq>=0）传入；流式消息没有
   /// 服务端序号，构造层传 null，这一项就不出现。
   final VoidCallback? onFork;
+
+  /// 时间戳是否画在本条操作条尾部（2026-12-13 用户口径：助手回复的时间
+  /// 「放在分叉图标的后面」，不另起一行）。需要 [sentAt] 同时给。
+  final bool showTime;
 
   @override
   State<DsMessageActions> createState() => _DsMessageActionsState();
@@ -166,6 +172,16 @@ class _DsMessageActionsState extends State<DsMessageActions> {
                 color: c.labelTertiary,
                 tooltip: L10n.tr('chatrender.s149'),
                 onTap: widget.onFork,
+              ),
+            // 2026-12-13 用户口径：回复的时间放在分叉图标**后面**（同一行尾部），
+            // 不再另起一行右对齐；用户消息仍走气泡下方那行。
+            if (widget.showTime && widget.sentAt != null)
+              Padding(
+                padding: const EdgeInsets.only(left: DsSpacing.actionTimeGap),
+                child: Text(
+                  messageTimeLabel(widget.sentAt!),
+                  style: DsTypography.caption.copyWith(color: c.labelTertiary),
+                ),
               ),
             // 2026-12-12 用户口径：助手回复后面的「重新生成 / 重试」图标拿掉。
             // （失败重试仍在错误条上，见 chat_rows.dart 的 ErrorRow。）

@@ -1,7 +1,10 @@
 // 用户消息时间戳（2026-12-12 用户口径）：只在用户自己发的消息下方显示，
 // 四档文案照上游 `asulada/dsh-Chat` 的 message_time.dart，不自创格式。
+import 'package:dshchat/design/tokens.dart';
+import 'package:dshchat/ui/message_actions.dart';
 import 'package:dshchat/ui/message_time.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   final now = DateTime(2026, 12, 12, 22, 30);
@@ -58,4 +61,61 @@ void main() {
       '01:30',
     );
   });
+  mainActions();
 }
+
+// 位置口径（2026-12-13 用户：「你回复的消息 消息时间 放在分叉 图标的后面」）：
+// 助手回复的时间画在操作条尾部（分叉图标之后，同一行），用户消息仍在气泡下方。
+// 这里直接测操作条：`showTime` + `sentAt` 才出时间，且同一个 Text 就在分叉图标
+// 所在的 Row 里（用 `find.descendant` 限定，防止它悄悄跑回气泡下方）。
+
+void _assertActionTime(WidgetTester tester) {
+  final label = messageTimeLabel(DateTime(2026, 12, 13, 9, 46).millisecondsSinceEpoch);
+  final text = find.text(label);
+  expect(text, findsOneWidget, reason: '动作条尾部应有时间');
+  // 必须落在同一个 Row 里（和 copy/点赞/朗读/分享/分叉并列），不是另起一行。
+  final row = find.ancestor(
+    of: find.byIcon(Icons.call_split),
+    matching: find.byType(Row),
+  );
+  expect(find.descendant(of: row.first, matching: text), findsOneWidget);
+}
+
+void mainActions() {
+  testWidgets('助手动作条尾部显示时间（分叉图标后）', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: DsMessageActions(
+            colors: const DsColors(false),
+            text: '回复正文',
+            sentAt: DateTime(2026, 12, 13, 9, 46).millisecondsSinceEpoch,
+            showTime: true,
+            onFork: () {},
+          ),
+        ),
+      ),
+    );
+    _assertActionTime(tester);
+  });
+
+  testWidgets('不给 showTime 时动作条不画时间', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: DsMessageActions(
+            colors: const DsColors(false),
+            text: '回复正文',
+            sentAt: DateTime(2026, 12, 13, 9, 46).millisecondsSinceEpoch,
+            onFork: () {},
+          ),
+        ),
+      ),
+    );
+    expect(
+      find.text(messageTimeLabel(DateTime(2026, 12, 13, 9, 46).millisecondsSinceEpoch)),
+      findsNothing,
+    );
+  });
+}
+

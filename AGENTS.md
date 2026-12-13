@@ -483,7 +483,11 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
   入列条件加 `parts.files.isNotEmpty`；气泡里画 `ui/message_attachment.dart` 的 `DsAttachmentCard`
   （图标 + 名字 + 大小，只画引用不下载）；本地乐观气泡也挂 `attachments`（`chat_state.send`），
   纯图/纯附件不再塞 `[附件]` 占位文案（那会让人以为发失败）。回归 `app/test/user_attachment_test.dart`。
-  ② 时间：`ui/message_time.dart` 的 `messageTimeLabel` 三档（同日 `HH:mm` / `昨天 HH:mm` /
+  ② 位置（2026-12-13 用户：「你回复的消息 消息时间 放在分叉 图标的后面」）：助手回复的时间画在
+  **动作条尾部**（`DsMessageActions` 的 `showTime`，跟在分叉图标后面同一行，间距 `DsSpacing.actionTimeGap`），
+  不再另起一行右对齐；用户消息仍挂气泡下方（`chat_message_items.dart` 末端 `if (!message.isUser) return body`）。
+  回归 `app/test/message_time_test.dart` 的「助手动作条尾部显示时间」。
+  ③ 文案：`ui/message_time.dart` 的 `messageTimeLabel` 三档（同日 `HH:mm` / `昨天 HH:mm` /
   同年 `M月d日 HH:mm`，跨年补年份，未来时间按今天）；**用户与助手两条消息都挂**
   （最初只挂用户消息，用户 2026-12-12 追加「给你回复的消息也加上」→ 去掉 `!message.isUser` 短路；
   流式未结束不给），数据用已有的 `startedAt`（助手取自 `assistant/message` 的 `event.time`，

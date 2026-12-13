@@ -39,6 +39,10 @@ class DsSpacing {
   /// （无官方基准，App 自定；2026-11-15 用户反馈提交按钮被推出屏幕。）
   static const hitlPanelMaxFraction = 0.5;
 
+  /// 动作条尾部时间与最后一个图标之间的间距（2026-12-13：助手消息时间
+  /// 挪到分叉图标后面，与图标同基线）。
+  static const actionTimeGap = 8.0;
+
   /// HITL 挂起卡面板最多吃 body 区高度的多少（软键盘弹出时 body 会被压矮，
   /// 必须再按实际高度收一次，否则卡片撑破 Column —— 2026-12-13 真机
   /// `BOTTOM OVERFLOWED BY 159 PIXELS`）。留出列表与输入条的余量。
