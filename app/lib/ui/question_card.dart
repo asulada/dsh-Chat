@@ -24,6 +24,7 @@ class HitlPanel extends StatelessWidget {
     required this.onDecide,
     this.approvalsEnabled = true,
     this.questionsEnabled = true,
+    this.maxHeight,
   });
 
   final HitlState state;
@@ -47,6 +48,14 @@ class HitlPanel extends StatelessWidget {
   /// 展示出来只会把输入条切成「作答」却发不出去。
   final bool questionsEnabled;
 
+  /// 调用方给的可用高度上限（body 区实际高度 × 系数）。
+  ///
+  /// 为什么不能只按屏高分一半：软键盘弹出后 `Scaffold` 会把 body 压矮，
+  /// 而本面板是 `Column` 的非 flex 子项、拿到的是**无界**约束 —— 只用
+  /// `屏幕高 × 0.5` 定上限时，它照样能长到比 body 还高，
+  /// 真机就会 `BOTTOM OVERFLOWED BY 159 PIXELS`（2026-12-13 用户截图）。
+  final double? maxHeight;
+
   @override
   Widget build(BuildContext context) {
     final questions = questionsEnabled
@@ -58,8 +67,10 @@ class HitlPanel extends StatelessWidget {
     if (questions.isEmpty && approvals.isEmpty) return const SizedBox.shrink();
     // 限高 + 整面板滚动：题目/选项过多时提交按钮会被撑出屏幕外
     // （2026-11-15 用户反馈），故面板最大占屏高一半，超出可上下滑动。
-    final maxH =
+    final screenCap =
         MediaQuery.sizeOf(context).height * DsSpacing.hitlPanelMaxFraction;
+    final given = maxHeight;
+    final maxH = given != null && given < screenCap ? given : screenCap;
     // 宽窗把卡片收在会话页可读列上（§4.16）：手机是屏宽，卡片铺满正文列；
     // 平板按 0.9 缩放，一张审批卡不会被拉成 1181dp 的横幅。
     // 宽度取实际拿到的布局宽度——抽屉打开时页面缩窄，卡片跟着收。

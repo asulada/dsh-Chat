@@ -510,27 +510,25 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
   **不允许按状态改 child 列表长度**。回归用例 `app/test/thinking_translate_test.dart` 的
   「胶囊/译文显隐不改变子项数量」。
 
-- `轮尾摘要行挂在工具组上方` —— 2026-12-13 用户口径：「已完成这行挪到工具组上面才合理」。
-  `ui/chat_rows.dart` 的 `deriveRows` 仍旧在轮末装配 `TurnEndRow`，但出列前过一个 `_liftTurnEnd()`：
-  把每条轮尾摘要挪到**该轮第一个 `ProcessRow` 之前**当抬头（改动卡/生成卡仍在轮尾，它们描述结果不是过程）。
-  原因：回复一长，摘要被顶到屏幕外，和它概括的那堆工具组隔了半屏。回归用例 `app/test/chat_rows_test.dart` 的
-  「轮尾行补在过程组之前」。
+- `轮尾摘要行挂在工具组上方` —— 2026-12-13 用户口径：「已完成这行挪到工具组上面才合理」。`deriveRows` 出列前
+  过 `_liftTurnEnd()`：把 `TurnEndRow` 挪到该轮**第一个 `ProcessRow` 之前**当抬头（改动卡/生成卡仍留轮尾）。
+  用例 `app/test/chat_rows_test.dart` 的「轮尾行补在过程组之前」。
 
-- `软键盘弹出收起底部常驻条` —— 2026-12-13 用户口径：「软键盘弹出来，『回答由 AI 生成，仅供参考』整个栏目
-  可不显示，包括会话中的状态栏等等都可以隐藏，待软键盘收缩后出来」。
-  `ChatPage._buildChatScaffold` 里算 `keyboardUp = MediaQuery.viewInsetsOf(context).bottom > 0`（**必须在
-  Scaffold 之上算**：`Scaffold.resizeToAvoidBottomInset` 会把 body 的 bottom inset 抹掉，body 里读永远 0），
-  用它收起 `QueueDockBar` / `GoalDockBar` / `ActivityStrip` / `TodoDockBar`，并通过
-  `Composer.hideDisclaimer` 传下去收起免责声明（**别在 Composer 里读 viewInsets**，理由同上）。
-  回归用例 `app/test/composer_keyboard_insets_test.dart`。
+- `软键盘弹出收起底部常驻条` —— 2026-12-13 用户口径：键盘弹出时免责声明与会话状态条都可隐藏，收起再回来。
+  `_buildChatScaffold` 里算 `keyboardUp = MediaQuery.viewInsetsOf(context).bottom > 0`（**必须在 Scaffold 之上算**，
+  body 里被 `resizeToAvoidBottomInset` 抹成 0），gate 掉队列/目标/活动/任务四条 dock，并经
+  `Composer.hideDisclaimer` 收起免责声明。用例 `app/test/composer_keyboard_insets_test.dart`。
 
-- `history 重拉风暴 = 界面发黏` —— 2026-12-13 用户报「操作很卡顿」，设备日志里 `gw -> history` 每 1–3 秒一次、
-  每次 `ui history raw≈600`。根因：`chat_state_events.dart` 的 `SessionEventReceived` 分支对**所有**
-  `chat.session.event` 都 `_scheduleToolRefresh()`（800ms 防抖），而 `assistant/chunk` 每 ~0.5s 一条 →
-  防抖永远在重排，等于每秒整份拉 600 条历史 + 重新派生行 + 整列重建。
-  口径：流式类 eventType（`assistant/chunk`、`*/chunk`、`assistant/thinking|reasoning`）**直接 return**，
-  不触发重拉（正文增量走 delta 帧）；`_silentSessionEvent()` 是唯一判定处，新流式事件往里加。
-  真机复验：改后日志里 `gw -> history` 只剩轮边界/工具事件时的零星几条。
+- `提问卡在软键盘下会溢出` —— 2026-12-13 用户截图 `BOTTOM OVERFLOWED BY 159 PIXELS`：HITL 卡是 body `Column`
+  的**非 flex** 子项（无界高约束），旧实现只按屏高 × `hitlPanelMaxFraction` 定上限，键盘一弹 body 被压到
+  <250dp 就溢出。口径：body 包 `LayoutBuilder`，把 `maxHeight: bodyBox.maxHeight × DsSpacing.hitlPanelBodyFraction`
+  传给 `HitlPanel`（与屏高上限取小，超出走面板自带滚动）。用例 `app/test/hitl_panel_keyboard_test.dart`。
+
+- `history 重拉风暴 = 界面发黏` —— 2026-12-13 用户报卡顿：日志 `gw -> history` 每 1–3 秒一次、`raw≈600`。
+  根因 `chat_state_events.dart` 对**所有** `chat.session.event` 都 `_scheduleToolRefresh()`（800ms 防抖），
+  chunk 每 ~0.5s 一条 → 永远在重排，等于每秒整份拉历史 + 重建列表。
+  口径：`_silentSessionEvent()` 命中流式事件（`*/chunk`、`assistant/thinking|reasoning`）直接 return 不重拉。
+  复验：改后 20s 窗口 `gw -> history` 0 次。
 
 - `AGC 提审备注要写名称申诉那句话` —— 2026-12-13 用户口径：DSH Chat 的应用名称相似问题**已通过企微申诉通过**，
   此后每次提审（公开测试与正式上架都算）都要在提审页「备注」栏写明

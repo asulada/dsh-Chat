@@ -494,10 +494,14 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
           teamWorking: _teamWorking,
           trailing: ChatOverflowMenu(colors: c, state: st),
         ),
-        body: Column(
+        // 用 body 的**实际**高度约束 HITL 面板：软键盘弹出时 body 被压矮，
+        // 只按屏高分一半定上限会让卡片撑破 Column（真机 OVERFLOWED BY 159 PIXELS）。
+        body: LayoutBuilder(
+          builder: (context, bodyBox) => Column(
           children: [
             // HITL 问答/审批卡（DSH 向用户提问；无挂起项时不占空间）。
             HitlPanel(
+              maxHeight: bodyBox.maxHeight * DsSpacing.hitlPanelBodyFraction,
               state: st.hitlState,
               sessionId: st.sessionId,
               colors: c,
@@ -539,6 +543,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
                     ),
             ),
           ],
+          ),
         ),
         composer: Column(
           mainAxisSize: MainAxisSize.min,

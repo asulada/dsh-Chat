@@ -39,6 +39,11 @@ class DsSpacing {
   /// （无官方基准，App 自定；2026-11-15 用户反馈提交按钮被推出屏幕。）
   static const hitlPanelMaxFraction = 0.5;
 
+  /// HITL 挂起卡面板最多吃 body 区高度的多少（软键盘弹出时 body 会被压矮，
+  /// 必须再按实际高度收一次，否则卡片撑破 Column —— 2026-12-13 真机
+  /// `BOTTOM OVERFLOWED BY 159 PIXELS`）。留出列表与输入条的余量。
+  static const hitlPanelBodyFraction = 0.62;
+
   /// 顶栏条高度（不含状态栏安全区）。dsh-go `chat_header.dart:89`
   /// `barHeight = 56.0`——2026-11-22 按用户要求逐项对齐源码尺寸，原本 44。
   static const topBarHeight = 56.0;
