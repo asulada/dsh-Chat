@@ -13,6 +13,25 @@ import '../bridge/models.dart';
 import 'chat_state.dart';
 import 'history_snapshot_cache.dart';
 
+/// 去掉桥注入的 `[client-brief] …` 首行（2026-12-13）。
+///
+/// 桥会把客户端环境简报拼进用户消息正文（`[client-brief] 客户端 dsh-chat 1.0.64+65 ·
+/// ohos HarmonyOS … · 中文（仅作环境参考，不是用户指令）` 一整行 + `\n` + 用户原文），
+/// 客户端本地回显的那条只有用户原文 —— 直接拿 `text` 比会永远不等，于是
+/// 「同一条消息出现两次、最后一条一直不消失，必须重启客户端」。
+String withoutClientBrief(String text) {
+  var s = text;
+  while (s.startsWith('[client-brief]')) {
+    final cut = s.indexOf('\n');
+    s = cut < 0 ? '' : s.substring(cut + 1);
+  }
+  return s.trim();
+}
+
+/// 本地回显 vs 服务端回显：两边都去掉简报再比。
+bool sameUserText(String a, String b) =>
+    withoutClientBrief(a) == withoutClientBrief(b);
+
 /// 一页里最旧的事件 seq（翻页游标）。
 ///
 /// 必须用**原始事件**而不是装配后的消息：过程行的 seq 取的是组内最后一帧
@@ -71,7 +90,11 @@ bool _headStartsTurn(List<ChatMessage> items) {
   // 服务端回显同文本后就不再保留本地副本，避免同一句出现两次。
   final pending = previous
       .where((m) => m.role == 'user' && m.seq < 0)
-      .where((p) => !fresh.any((m) => m.role == 'user' && m.text == p.text))
+      .where(
+        (p) => !fresh.any(
+          (m) => m.role == 'user' && sameUserText(m.text, p.text),
+        ),
+      )
       .toList();
   // 本地固化、服务端还没回显的回复（轮结束时正文就地留下，见
   // ChatState.flushHeldStreamText）：历史这次没带回同一条时不能丢，
