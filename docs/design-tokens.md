@@ -119,7 +119,8 @@ App 实测墨迹高（density 3.0）：H1 71px、H2 61px、H3 57px、正文 45px
 - 底部输入条（终版实测）：白浮层圆角容器（左右外边距 12dp、圆角 26dp、顶部 10dp、底部 0）+ 纯白底 + 柔和投影；占位文字 16sp（墨高 44px vs 官方 43px）、相对 chip 行再内缩 5dp（首墨 x83 vs 官方 82）；chip 高 29dp、chip 行左缘 x100px vs 官方 101px；选中 chip 淡蓝底 #edf3fe + 前景 #426efe；右侧加号/语音圆按钮 24dp、间距 17dp；容器下方「回答由 AI 生成，仅供参考」caption + c400。
 - 底部提示「回答由 AI 生成，仅供参考」11-12sp tertiary 居中。
 - HITL 挂起卡面板（提问/审批，无官方基准，App 自定）：整面板最大高度 = 屏高 × **0.5**（`hitlPanelMaxFraction`），超高部分面板内上下滚动（2026-11-15 用户反馈：题目/选项过多时提交按钮被推出屏幕不可见）。
-  - 再叠一层「body 实际高度 × **0.62**（`hitlPanelBodyFraction`）」：卡片是 `Column` 非 flex 子项、拿无界约束，软键盘弹出把 body 压矮时只按屏高定上限会撑破布局（2026-12-13 真机 `BOTTOM OVERFLOWED BY 159 PIXELS`），取两者较小值。
+  - 再叠一层「body 实际高度 × **0.7**（`hitlPanelBodyFraction`）」：卡片是 `Column` 非 flex 子项、拿无界约束，软键盘弹出把 body 压矮时只按屏高定上限会撑破布局（2026-12-13 真机 `BOTTOM OVERFLOWED BY 159 PIXELS`），取两者较小值。
+  - 审批卡里的命令预览（`reason`/`detail`，桥侧已截 1200 字）收起高度上限 **96**（`approvalDetailMaxHeight`），超出给「展开全文」；否则长命令把卡片撑高，「拒绝 / 允许一次」两个按钮会被面板上限裁掉（2026-12-13 用户反馈「工具审批都没显示完整」）。
 - 空态（官方 `ref/official-chat-home.png` 基准）：官方用其鲸形标记（116x88px，#426efe），本工程 2026-12-07 起换成自有「对话气泡+闪电」标记 34×34dp、青绿 `#12B8A6`（用户要求不得再用鲸形，故此项偏离官方）；标记底到问候语顶仍为 **22dp**（`brandMarkGap`）。问候语 **18sp** 墨宽 524px（我们 522px）。
 - 消息底部操作条：复制/喜欢/不喜欢/朗读/分享/重新生成 图标 40dp 间隔 20dp，颜色 tertiary。
 

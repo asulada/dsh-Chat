@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import '../bridge/questions.dart';
 import '../design/tokens.dart';
 import '../design/l10n.dart';
+import 'clamped_text.dart';
 import 'hitl_state.dart';
 import 'window_class.dart';
 
@@ -203,12 +204,14 @@ class _ApprovalCardState extends State<_ApprovalCard> {
           if (reason != null && reason.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: DsSpacing.liGap),
-              child: Text(
-                reason,
+              child: DsClampedText(
+                text: reason,
                 // 官方 detail 用代码等宽字体展示命令文本。
                 style: DsTypography.codeBlockLabel.copyWith(
                   color: c.settingsWarnFg,
                 ),
+                maxHeight: DsSpacing.approvalDetailMaxHeight,
+                actionColor: c.link,
               ),
             ),
           // detail = 关联 tool/call 的命令预览（bridge redactApprovalText 截
@@ -217,11 +220,13 @@ class _ApprovalCardState extends State<_ApprovalCard> {
           if (approval.detail != null)
             Padding(
               padding: const EdgeInsets.only(top: DsSpacing.liGap),
-              child: Text(
-                approval.detail!,
+              child: DsClampedText(
+                text: approval.detail!,
                 style: DsTypography.codeBlockLabel.copyWith(
                   color: c.settingsWarnFg,
                 ),
+                maxHeight: DsSpacing.approvalDetailMaxHeight,
+                actionColor: c.link,
               ),
             ),
           SizedBox(

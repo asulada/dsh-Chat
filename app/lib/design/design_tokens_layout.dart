@@ -46,7 +46,12 @@ class DsSpacing {
   /// HITL 挂起卡面板最多吃 body 区高度的多少（软键盘弹出时 body 会被压矮，
   /// 必须再按实际高度收一次，否则卡片撑破 Column —— 2026-12-13 真机
   /// `BOTTOM OVERFLOWED BY 159 PIXELS`）。留出列表与输入条的余量。
-  static const hitlPanelBodyFraction = 0.62;
+  static const hitlPanelBodyFraction = 0.7;
+
+  /// 审批卡里 reason/detail（工具命令预览，桥侧已截 1200 字）收起时的最大
+  /// 高度；超长给「展开全文」。2026-12-13 用户反馈「工具审批都没显示完整」：
+  /// 长命令把卡片撑到超过面板上限，底部的「拒绝/允许一次」被裁掉。
+  static const approvalDetailMaxHeight = 96.0;
 
   /// 顶栏条高度（不含状态栏安全区）。dsh-go `chat_header.dart:89`
   /// `barHeight = 56.0`——2026-11-22 按用户要求逐项对齐源码尺寸，原本 44。
