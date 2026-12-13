@@ -487,3 +487,38 @@ Future<String?> gatewaySelectAgentPreset(
   final preset = resp is Map ? resp['agentPreset'] : null;
   return preset is String ? preset : null;
 }
+
+/// REST GET /api/v1/settings/namespaces（`settings-namespaces-v1`，只读）。
+///
+/// 手机端读插件设置命名空间只能走这条 REST：桥把「列插件设置」的**帧名**
+/// `plugin-settings` 一直留给旧义（启用/停用 bundle），读侧没有新帧
+/// （bridge `src/host/ws-plugin-settings.ts` 头注释）。写侧才是帧
+/// `plugin-settings-mutate` —— 读 REST、写帧，这一对不能各走一半。
+Future<Object?> gatewaySettingsNamespaces(GatewayClient gateway) {
+  return _restJson(
+    gateway,
+    method: 'GET',
+    path: '/api/v1/settings/namespaces',
+    body: null,
+    fail: L10n.tr('bridge-net.s201'),
+    timeout: L10n.tr('bridge-net.s202'),
+    okCodes: const [200],
+  );
+}
+
+/// REST GET /api/v1/settings/plugins（`plugin-inventory-v1`，只读）。
+///
+/// 这是桥最早的插件清单面（`src/host/plugin-inventory.ts`）：只回
+/// 包名 / 版本 / 状态，没有 `installTarget`、`official` 这类目录信息。
+/// 用在**兜底**：桥没有 `plugin-catalog` 帧时，至少让用户看到装了哪些包。
+Future<Object?> gatewayPluginInventory(GatewayClient gateway) {
+  return _restJson(
+    gateway,
+    method: 'GET',
+    path: '/api/v1/settings/plugins',
+    body: null,
+    fail: L10n.tr('bridge-net.s203'),
+    timeout: L10n.tr('bridge-net.s204'),
+    okCodes: const [200],
+  );
+}

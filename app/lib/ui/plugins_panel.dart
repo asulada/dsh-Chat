@@ -11,10 +11,12 @@ import 'package:material_ui/material_ui.dart';
 import '../bridge/gateway.dart';
 import '../bridge/plugin_catalog.dart' show PluginRegistriesConfig;
 import '../bridge/plugin_center.dart';
+import '../bridge/settings_namespaces.dart';
 import '../design/tokens.dart';
 import '../design/l10n.dart';
 import 'chat_state.dart';
 import 'plugin_install_sheet.dart';
+import 'plugin_settings_page.dart';
 import 'plugin_update_sheet.dart';
 import 'plugins_exemptions_tab.dart';
 import 'plugins_market_tab.dart';
@@ -197,6 +199,22 @@ class _PluginsPanelState extends State<PluginsPanel> {
       initialSpec: initialSpec,
     );
     if (installed && mounted) await _load();
+  }
+
+  /// 「插件配置」入口是否可用：读帧的能力位 + 设置写权限都齐了才给。
+  bool get _settingsEntryAvailable {
+    final gateway = widget.state.gateway;
+    return gateway.settingsNamespacesAvailable &&
+        gateway.settingsWriteAvailable;
+  }
+
+  /// 打开插件配置页（读 REST、写 `plugin-settings-mutate`）。
+  Future<void> _openSettings() async {
+    await showPluginSettingsPage(
+      context,
+      gateway: widget.state.gateway,
+      colors: widget.colors,
+    );
   }
 
   /// 卸载前二次确认：内核的卸载不可撤销，且会立刻停掉插件提供的功能。
@@ -401,6 +419,14 @@ class _PluginsPanelState extends State<PluginsPanel> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
+        if (_center.usedInventoryFallback)
+          Padding(
+            padding: const EdgeInsets.only(bottom: DsSpacing.liGap),
+            child: Text(
+              L10n.tr('ui-plugins.s225'),
+              style: DsTypography.small.copyWith(color: c.labelTertiary),
+            ),
+          ),
         Row(
           children: <Widget>[
             Expanded(
@@ -409,11 +435,18 @@ class _PluginsPanelState extends State<PluginsPanel> {
                 style: DsTypography.small.copyWith(color: c.labelTertiary),
               ),
             ),
-            TextButton.icon(
-              onPressed: () => unawaited(_openInstall()),
-              icon: const Icon(Icons.add, size: DsSpacing.fabIconSize),
-              label: Text(L10n.tr('ui-plugins.s122')),
-            ),
+            if (_settingsEntryAvailable)
+              TextButton.icon(
+                onPressed: () => unawaited(_openSettings()),
+                icon: const Icon(Icons.tune, size: DsSpacing.fabIconSize),
+                label: Text(L10n.tr('ui-plugins.s211')),
+              ),
+            if (!_center.usedInventoryFallback)
+              TextButton.icon(
+                onPressed: () => unawaited(_openInstall()),
+                icon: const Icon(Icons.add, size: DsSpacing.fabIconSize),
+                label: Text(L10n.tr('ui-plugins.s122')),
+              ),
           ],
         ),
         for (var i = 0; i < _plugins.length; i++) ...<Widget>[
