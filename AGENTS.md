@@ -209,6 +209,13 @@ flutter build hap --debug --no-codesign    # 产物 app/build/ohos/hap/entry-def
   PAT（`~/.config/dsh-git/tokens.conf` 为空），不要改成 HTTPS —— 那会要求 token。
 - 首次配远端：`bash scripts/setup-remotes.sh`（幂等，可反复跑）。
 
+**版本号口径（2026-12-13 用户口径：学桥的 semver，认 major/minor 就够）**：
+
+- `major` = 不兼容（协议主版本跳号、对外契约改语义、本地存储/分享格式不可迁移）；
+  `minor` = 向后兼容的新能力（新页面/新设置/消费新能力位/读新字段）；`patch` = 修 bug、文案、重构。
+- 唯一真源 `app/pubspec.yaml` 的 `version: <name>+<code>`；同提交同步 `app/ohos/AppScope/app.json5`
+  的 `versionName`/`versionCode`，`versionCode` 必须比上个 Release 大。详见 `docs/project/RELEASE.md` §2.5。
+
 **推送纪律（铁律）**：
 
 - **禁止**：推送（push / release / tag / 上传产物）未经用户**明确同意**。
@@ -460,16 +467,12 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
   fork 网络里旧对象仍可能被他人 fork 保留，只能删掉自仓引用、无法回收别人的。
 
 - `展开思考 + 流式追加时布局期 setState` —— 2026-12-12 用户报「思考中展开全文、上下滑，正文整块变灰」。
-  上游 asulada/dsh-Chat `496c202` 的探针复现出两处框架违规（本仓同一份代码，已照修）：
-  ① `_ChatListState._onScrollNotification` 在内容尺寸变化引发的 `beginActivity` 里直接 `setState`
-  → `Build scheduled during frame`（`ScrollStartNotification` 不只手势会发，布局阶段也会）；
-  ② `StickyCollapseState.unregisterStickyBlock` 被 `StickyHeader.dispose()`/`didUpdateWidget` 调到，
-  树还锁着就 `notifyListeners` → `setState called when widget tree was locked`。
-  口径：列表侧统一走 `_markListDirty()`（`SchedulerPhase.persistentCallbacks` 期间转 `addPostFrameCallback`），
-  粘性注销的通知也推到帧末。**注意两条都是 `assert` 里的检查**：debug 才抛，release 编译掉——
-  所以它们能解释 debug 下的红框/日志噪音，**不能解释 release 包里的 `#C4C4C4` 灰块**
-  （灰块另见 `调查报告-偶发灰块-20261212.md`，release 版 `RenderErrorBox` + 异常被吞）。
-  回归用例 `app/test/thinking_expand_scroll_test.dart`（还原 ① 即红）。
+  上游 `496c202` 探针复现两处框架违规（已照修，本仓同一份代码）：
+  ① `_onScrollNotification` 在内容尺寸变化引发的 `beginActivity` 里直接 `setState` → `Build scheduled during frame`；
+  ② `StickyCollapseState.unregisterStickyBlock` 在树锁着时 `notifyListeners` → `setState when tree locked`。
+  口径：列表走 `_markListDirty()`（`persistentCallbacks` 期间转 `addPostFrameCallback`），粘性注销推到帧末。
+  **两条都是 `assert`**：debug 才抛、release 编译掉，只能解释 debug 红框/噪音，不能解释 release 的 `#C4C4C4` 灰块。
+  回归 `app/test/thinking_expand_scroll_test.dart`（还原 ① 即红）。
 
 - `用户发出去的附件要回显（2026-12-12）` —— 用户口径三连：「我发出去文件了，我自己看不到；
   学上游的时间戳，但只加在我发的消息里；取消你回复消息后面的重试」。

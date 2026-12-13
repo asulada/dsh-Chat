@@ -107,7 +107,16 @@ class DsProcessGroup extends StatelessWidget {
 
     // 行间距由列表行框统一给（chat_row_gap.dart），这里不再自带顶距。
     final header = InkWell(
-      onTap: canExpand ? onToggle : null,
+      // 收起整组时先把粘性条解钉（2026-12-13 用户：「工具组已收缩，工具的粘性条
+      // 还挂着」）。组内的 `DsToolRow` 会随 `open` 变 false 拆掉，它们 dispose 时
+      // 走的是 `detachStickyHeader` —— 那个函数**故意保留**跟踪中的登记（为了让
+      // 被列表回收的标题行还能钉顶），所以必须在收起这一刻显式解除。
+      onTap: canExpand
+          ? () {
+              if (open) stickyState?.untrackStickyBlock();
+              onToggle?.call();
+            }
+          : null,
       child: SizedBox(
         height: DsSpacing.processRowHeight,
         child: Row(

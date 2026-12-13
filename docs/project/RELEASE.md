@@ -86,6 +86,22 @@ hdc install app/build/ohos/hap/entry-default-unsigned.hap
 
 ---
 
+## 2.5 版本号怎么升（semver，2026-12-13 用户口径）
+
+口径与桥仓 `dsh-remote-bridge/docs/project/RELEASE.md` §0 一致，识别 **major / minor** 两个就够：
+
+| 段 | 什么时候升 | 客户端的具体判据 |
+|---|---|---|
+| **major** | 不兼容变更 | 打断对旧客户端的兼容：协议主版本（`hello.protocol`）跳号、`Accept-Language`/`X-DSH-Client` 等对外契约改语义、本地存储（`flutter_shared_preferences` 的键、缓存布局）需要无法自动迁移的改动、分享/深链格式不兼容 |
+| **minor** | 向后兼容的新能力 | 新页面/新交互/新设置项、消费桥的新能力位（如 `media-blocks-v1`、`translation-v1`）、新增协议字段的读取 |
+| **patch** | 修 bug、文案、内部重构 | 崩溃/错位/卡顿修复、性能优化、文档与注释、依赖小版本跟进 |
+
+- 版本号**唯一真源**是 `app/pubspec.yaml` 的 `version: <name>+<code>`；每次发版必须同步
+  `app/ohos/AppScope/app.json5` 的 `versionName` / `versionCode`（`scripts/harmony-release.sh` 把一致性当闸门），
+  且 `versionCode` **必须比上一个 Release 大**（应用市场拒收同号/降号）。
+- 客户端目前不分叉自己的版本线（Android / iOS / 鸿蒙同一个 `versionName`），三端一起发同一号。
+- 判定拿不准时按「对旧客户端有没有破坏」降级判断：不破坏 → minor/patch；破坏 → major。
+
 ## 3. 发版：四阶段
 
 v1.0.17 以来实测定稿，照做不出错。阶段 A/B 由 `scripts/release.sh` 承担，
