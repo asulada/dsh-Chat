@@ -139,10 +139,16 @@ void _onGatewayEvent(ChatState state, GatewayEvent event) {
       }
       state._toolBuffer.handleResult(result);
       state._notify();
-    case SessionEventReceived(:final sessionId):
+    case SessionEventReceived(:final sessionId, :final eventType):
       // 实时流只有 eventType（无事件体）：低频事件与老桥（工具调用还没有
       // 独立帧的版本）靠防抖重拉 history 拿完整明细，800ms 防抖限流。
       if (!state._isCurrent(sessionId)) return;
+      // 纯流式事件**不许**触发重拉（2026-12-13 真机卡顿实测）：
+      // `assistant/chunk` 每 0.5s 一条，重拉是「600 条历史整份 JSON 解析 +
+      // 重新派生行 + 整列表重排」，防抖 800ms 挡不住持续到来的 chunk，
+      // 结果是每秒一次全量重建 —— 设备日志里 `ui history raw≈600` 就是这么来的，
+      // 界面表现为滑动/打字都发黏。正文增量本来就走 delta 帧，重拉没有收益。
+      if (_silentSessionEvent(eventType)) return;
       state._scheduleToolRefresh();
     case QuestionRequestedEvent(:final question):
       // HITL 提问（含 replay 补推）：按 callId 去重入表（全连接）。
@@ -226,3 +232,11 @@ void _onGatewayEvent(ChatState state, GatewayEvent event) {
       state.markSubscribed(sessionId);
   }
 }
+
+/// 这些 `chat.session.event` 的 eventType 只表示「文本又流了一点」，
+/// 事件体由 delta 帧承担，**不需要**重拉历史。新增流式类事件往这里加。
+bool _silentSessionEvent(String eventType) =>
+    eventType == 'assistant/chunk' ||
+    eventType == 'assistant/thinking' ||
+    eventType == 'assistant/reasoning' ||
+    eventType.endsWith('/chunk');

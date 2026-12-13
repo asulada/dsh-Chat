@@ -510,6 +510,28 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
   **不允许按状态改 child 列表长度**。回归用例 `app/test/thinking_translate_test.dart` 的
   「胶囊/译文显隐不改变子项数量」。
 
+- `轮尾摘要行挂在工具组上方` —— 2026-12-13 用户口径：「已完成这行挪到工具组上面才合理」。
+  `ui/chat_rows.dart` 的 `deriveRows` 仍旧在轮末装配 `TurnEndRow`，但出列前过一个 `_liftTurnEnd()`：
+  把每条轮尾摘要挪到**该轮第一个 `ProcessRow` 之前**当抬头（改动卡/生成卡仍在轮尾，它们描述结果不是过程）。
+  原因：回复一长，摘要被顶到屏幕外，和它概括的那堆工具组隔了半屏。回归用例 `app/test/chat_rows_test.dart` 的
+  「轮尾行补在过程组之前」。
+
+- `软键盘弹出收起底部常驻条` —— 2026-12-13 用户口径：「软键盘弹出来，『回答由 AI 生成，仅供参考』整个栏目
+  可不显示，包括会话中的状态栏等等都可以隐藏，待软键盘收缩后出来」。
+  `ChatPage._buildChatScaffold` 里算 `keyboardUp = MediaQuery.viewInsetsOf(context).bottom > 0`（**必须在
+  Scaffold 之上算**：`Scaffold.resizeToAvoidBottomInset` 会把 body 的 bottom inset 抹掉，body 里读永远 0），
+  用它收起 `QueueDockBar` / `GoalDockBar` / `ActivityStrip` / `TodoDockBar`，并通过
+  `Composer.hideDisclaimer` 传下去收起免责声明（**别在 Composer 里读 viewInsets**，理由同上）。
+  回归用例 `app/test/composer_keyboard_insets_test.dart`。
+
+- `history 重拉风暴 = 界面发黏` —— 2026-12-13 用户报「操作很卡顿」，设备日志里 `gw -> history` 每 1–3 秒一次、
+  每次 `ui history raw≈600`。根因：`chat_state_events.dart` 的 `SessionEventReceived` 分支对**所有**
+  `chat.session.event` 都 `_scheduleToolRefresh()`（800ms 防抖），而 `assistant/chunk` 每 ~0.5s 一条 →
+  防抖永远在重排，等于每秒整份拉 600 条历史 + 重新派生行 + 整列重建。
+  口径：流式类 eventType（`assistant/chunk`、`*/chunk`、`assistant/thinking|reasoning`）**直接 return**，
+  不触发重拉（正文增量走 delta 帧）；`_silentSessionEvent()` 是唯一判定处，新流式事件往里加。
+  真机复验：改后日志里 `gw -> history` 只剩轮边界/工具事件时的零星几条。
+
 - `AGC 提审备注要写名称申诉那句话` —— 2026-12-13 用户口径：DSH Chat 的应用名称相似问题**已通过企微申诉通过**，
   此后每次提审（公开测试与正式上架都算）都要在提审页「备注」栏写明
   **「应用名称相似问题已通过企微申诉通过」**。

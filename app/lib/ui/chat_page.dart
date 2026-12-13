@@ -445,6 +445,12 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
   final GlobalKey<ComposerState> _composerKey = GlobalKey<ComposerState>();
 
   Widget _buildChatScaffold(BuildContext context) {
+    // 软键盘弹出时把底部这几条「状态栏」收起来（2026-12-13 用户口径：
+    // 「软键盘弹出来，回答由AI生成仅供参考整个栏目可不显示，包括会话中的
+    // 状态栏等等都可以隐藏，待软键盘收缩后出来」）——键盘一占就是四成屏高，
+    // 这些常驻条既不参与输入、又把可视会话区挤得更窄，打字时全让给输入框；
+    // 键盘收起自动回来（viewInsets 变化会重建这一层）。
+    final keyboardUp = MediaQuery.viewInsetsOf(context).bottom > 0;
     // 当前活动（dsh-go runActivityOf 的同口径本地版）：不在跑就是 null。
     // 流式缓冲（工具行刚下发、还没进持久历史）也要一起看，否则工具在跑的
     // 那几秒条子还停在「思考中」（2026-12-01 真机反馈）。
@@ -537,8 +543,8 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
         composer: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // 排队管理（mobile-queue-v1）：有排队项才占位。
-            if (st.queue.isNotEmpty)
+            // 排队管理（mobile-queue-v1）：有排队项才占位；键盘弹出时让位。
+            if (st.queue.isNotEmpty && !keyboardUp)
               QueueDockBar(
                 entries: st.queue,
                 colors: c,
@@ -550,7 +556,8 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
             // 目标条（dsh-go GoalBar 移植）：有未完成的目标时常驻。
             if (goal != null &&
                 goal.goal.phase != GoalPhase.complete &&
-                canGoal)
+                canGoal &&
+                !keyboardUp)
               GoalDockBar(
                 goal: goal,
                 colors: c,
@@ -559,7 +566,8 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
             // 当前活动条（dsh-go ActivityStrip 移植）：这一轮在跑时显示
             // 「思考中 / 正在调用工具 + 细节 + 实时秒表」，不跑就不占位。
             // 任务胶囊只在 job-list 可用时露出（老桥点了也没有清单）。
-            if (activity != null || (_jobs.runningCount > 0 && canJobs))
+            if (!keyboardUp &&
+                (activity != null || (_jobs.runningCount > 0 && canJobs)))
               ActivityStrip(
                 activity: activity,
                 colors: c,
@@ -567,7 +575,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
                 onOpenJobs: () => unawaited(_openJobs()),
               ),
             // 输入条上方的任务条（dsh-go TodoDock 移植）：没有清单时不占位。
-            if (todoDock != null)
+            if (todoDock != null && !keyboardUp)
               TodoDockBar(
                 summary: todoDock,
                 todos: todoItems(st.projections),
@@ -578,6 +586,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
               context: context,
               activity: activity,
               todoDock: todoDock,
+              hideDisclaimer: keyboardUp,
             ),
           ],
         ),
@@ -591,6 +600,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     required BuildContext context,
     Object? activity,
     Object? todoDock,
+    bool hideDisclaimer = false,
   }) => buildChatComposer(
     context: context,
     state: st,
@@ -602,6 +612,7 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
     onPickModel: _pickModel,
     showSchedule: scheduleEntryVisible(st),
     onOpenSchedule: () => showScheduleSheet(context, st, c),
+    hideDisclaimer: hideDisclaimer,
   );
 
   /// 智能团队里有没有人正在跑：provisioning 或对应会话 running。

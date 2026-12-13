@@ -53,11 +53,13 @@ void main() {
           _assistant('答', 3),
         ]),
       );
+      // 2026-12-13 起轮尾摘要挂在**过程组之前**（见 _liftTurnEnd）：
+      // 回复一长，摘要就被顶到屏幕外，和它概括的工具组隔了半屏。
       expect(rows.map((r) => r.runtimeType).toList(), [
         UserRow,
+        TurnEndRow,
         ProcessRow,
         AssistantRow,
-        TurnEndRow,
       ]);
     });
 
@@ -108,7 +110,7 @@ void main() {
   });
 
   group('deriveRows · 轮尾行', () {
-    test('轮内有过程组时，轮尾补一条 TurnEndRow', () {
+    test('轮内有过程组时，轮尾行补在过程组之前', () {
       final rows = deriveRows(
         _input([
           _user('问', 1),
@@ -118,11 +120,11 @@ void main() {
       );
       expect(rows.map((r) => r.runtimeType).toList(), [
         UserRow,
+        TurnEndRow,
         ProcessRow,
         AssistantRow,
-        TurnEndRow,
       ]);
-      final turnEnd = rows.last as TurnEndRow;
+      final turnEnd = rows[1] as TurnEndRow;
       expect(turnEnd.turn.start, 0);
       expect(turnEnd.turn.end, 3);
       expect(turnEnd.hasProcess, isTrue);
@@ -248,9 +250,10 @@ void main() {
         ]),
       );
       expect(rows[0].stable, isTrue);
-      expect(rows[2].stable, isTrue);
-      expect(rows[1].stable, isFalse);
-      expect(rows.last.stable, isTrue);
+      expect(rows[1].stable, isTrue); // 轮尾行
+      expect(rows[2].stable, isFalse); // 过程组
+      expect(rows[3].stable, isTrue); // 助手正文
+      expect(rows.whereType<TurnEndRow>().single.stable, isTrue);
     });
 
     test('stable：未落盘的行不是锚点', () {
@@ -267,9 +270,12 @@ void main() {
         ]),
       );
       expect(rows[0].index, 0);
-      expect(rows[1].index, 1);
-      expect(rows[2].index, 2);
+      expect(rows[1].index, -1); // 轮尾行不属于任何消息
+      expect(rows[2].index, 1);
+      expect(rows[3].index, 2);
       expect(rows.whereType<TurnEndRow>().single.index, -1);
+      // 顺序换了，行下标记仍如实指回消息
+      expect((rows[3] as AssistantRow).message.seq, 3);
     });
 
     test('cacheable：流式行不可缓存，其余可缓存', () {

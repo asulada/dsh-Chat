@@ -355,7 +355,34 @@ List<ChatRow> deriveRows(ChatRowsInput input) {
   final error = input.linkError;
   if (error != null) rows.add(LinkErrorRow(error, onRetry: input.errorRetry));
 
-  return _dedupe(rows);
+  return _dedupe(_liftTurnEnd(rows));
+}
+
+/// 轮尾摘要行（`已完成 · N 次工具调用 · M 条消息`）挪到**这一轮工具组的上方**。
+///
+/// 2026-12-13 用户口径：「已完成这行挪到工具组上面才合理」。原来它排在整轮最后一条
+/// 消息之后 —— 回复一长，摘要就被挤到屏幕外，既看不出这一轮干了多少活，也和它概括的
+/// 那堆工具组隔了半屏。挪到该轮**第一个过程组之前**当抬头用；
+/// 改动卡 / 生成卡仍留在轮尾（它们描述结果，不是过程）。
+List<ChatRow> _liftTurnEnd(List<ChatRow> rows) {
+  final out = List<ChatRow>.of(rows);
+  for (var i = 0; i < out.length; i++) {
+    final row = out[i];
+    if (row is! TurnEndRow) continue;
+    final turn = row.turn;
+    var target = -1;
+    for (var j = 0; j < i; j++) {
+      final candidate = out[j];
+      if (candidate is! ProcessRow) continue;
+      if (candidate.index < turn.start || candidate.index >= turn.end) continue;
+      target = j;
+      break;
+    }
+    if (target < 0) continue; // 没有过程组（理论上不会走到，出这行前已判过）
+    out.removeAt(i);
+    out.insert(target, row);
+  }
+  return out;
 }
 
 /// 行 key 必须唯一。

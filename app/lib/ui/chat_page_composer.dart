@@ -31,6 +31,7 @@ Widget buildChatComposer({
   required VoidCallback onPickModel,
   bool showSchedule = false,
   VoidCallback? onOpenSchedule,
+  bool hideDisclaimer = false,
 }) {
   // model-catalog-v1 缺失时模型 chip 整块不出现：点开只会弹「清单获取失败」，
   // 不如不给入口（发送仍走默认模型）。
@@ -41,6 +42,7 @@ Widget buildChatComposer({
   final composer = Composer(
     key: composerKey,
     colors: colors,
+    hideDisclaimer: hideDisclaimer,
     // 上方已有活动条/任务条时，间距收到 6（dsh-go dock 与输入条之间 6），
     // 否则保留 16 的正文间隔。
     topGap: (activity != null || todoDock != null)

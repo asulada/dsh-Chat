@@ -139,10 +139,12 @@ extension _ComposerBuild on ComposerState {
             onOpenSchedule: widget.onOpenSchedule,
           ),
           const SizedBox(height: DsSpacing.composerHintGap),
-          // 免责声明：流式思考中不显示（思考块已在消息流里滚动展示）。
+          // 免责声明：流式思考中不显示（思考块已在消息流里滚动展示）；
+          // 软键盘弹出时也收起（2026-12-13 用户口径）——打字时这一行只会
+          // 顶在键盘上方白占高度，键盘一收自己回来。
           // 提示行是输入条区最后一行，紧贴安全区上沿（不再额外留底部空白），
           // 把省下的高度让给会话列表的可视空间。
-          if (!widget.streaming)
+          if (!widget.streaming && !widget.hideDisclaimer)
             Text(
               L10n.tr('composer.s63'),
               style: DsTypography.caption.copyWith(color: c.inputHintText),

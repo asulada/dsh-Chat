@@ -81,10 +81,20 @@ class Composer extends StatefulWidget {
     this.pendingPlan,
     this.onPendingPlan,
     this.topGap = DsSpacing.blockGap,
+    this.hideDisclaimer = false,
   });
 
   /// 与上方组件（活动条 / 任务条）的间距；有 dock 时传小值，避免叠成一大块空白。
   final double topGap;
+
+  /// 收起「回答由 AI 生成，仅供参考」那行（2026-12-13 用户口径：软键盘弹出时
+  /// 整个栏目都可以不显示，键盘收起再出来）。
+  ///
+  /// 为什么由上层传、不在这里读 `MediaQuery.viewInsets`：输入条挂在 `Scaffold`
+  /// 的 body 里，`Scaffold` 会 `resizeToAvoidBottomInset` 把 body 的 bottom inset
+  /// **去掉**（它自己已经缩过高度），所以这里读到的永远是 0。判定要在 Scaffold
+  /// 之上做（`ChatPage._buildChatScaffold`）。
+  final bool hideDisclaimer;
 
   final DsColors colors;
   final ValueChanged<String> onSend;
