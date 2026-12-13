@@ -9,6 +9,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../bridge/gateway.dart';
+import '../bridge/plugin_catalog.dart' show PluginRegistriesConfig;
 import '../bridge/plugin_center.dart';
 import '../design/tokens.dart';
 import '../design/l10n.dart';
@@ -154,6 +155,11 @@ class _PluginsPanelState extends State<PluginsPanel> {
       builder: (_) => _PluginDetailSheet(
         bundle: bundle,
         detail: _center.pluginDetail(bundle.id),
+        registries: bundle.updateAvailable
+            ? _center.registries()
+            : Future<PluginRegistriesConfig>.value(
+                PluginRegistriesConfig.fromJson(const <String, dynamic>{}),
+              ),
         colors: colors,
         onEntryToggle: bundle.manageable
             ? (entry, enabled) =>
@@ -181,11 +187,14 @@ class _PluginsPanelState extends State<PluginsPanel> {
   }
 
   /// 「添加插件」：走预检 → 安装 → 轮询进度的完整流程。
-  Future<void> _openInstall() async {
+  ///
+  /// [initialSpec] 用于官方可选插件（内核给了 `installTarget`）：预填并直接预检。
+  Future<void> _openInstall({String initialSpec = ''}) async {
     final installed = await showPluginInstallSheet(
       context,
       center: _center,
       colors: widget.colors,
+      initialSpec: initialSpec,
     );
     if (installed && mounted) await _load();
   }
@@ -416,6 +425,8 @@ class _PluginsPanelState extends State<PluginsPanel> {
             onOpen: () => unawaited(_openDetail(_plugins[i])),
             onToggle: (value) => unawaited(_toggle(_plugins[i], value)),
             onRemove: () => unawaited(_confirmRemove(_plugins[i])),
+            onInstall: () =>
+                unawaited(_openInstall(initialSpec: _plugins[i].installTarget)),
           ),
         ],
       ],
@@ -463,6 +474,7 @@ class _PluginRow extends StatelessWidget {
     required this.onOpen,
     required this.onToggle,
     required this.onRemove,
+    required this.onInstall,
   });
 
   final PluginBundle bundle;
@@ -471,6 +483,9 @@ class _PluginRow extends StatelessWidget {
   final VoidCallback onOpen;
   final ValueChanged<bool> onToggle;
   final VoidCallback onRemove;
+
+  /// 官方可选插件（未安装）的安装入口。
+  final VoidCallback onInstall;
 
   @override
   Widget build(BuildContext context) {
@@ -501,6 +516,23 @@ class _PluginRow extends StatelessWidget {
             Text(
               'v${bundle.version}',
               style: DsTypography.caption.copyWith(color: c.labelTertiary),
+            ),
+          ],
+          if (bundle.official) ...<Widget>[
+            const SizedBox(width: DsSpacing.settingsChipGap),
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: DsSpacing.settingsChipGap,
+                vertical: DsSpacing.drawerItemSubtitleGap,
+              ),
+              decoration: BoxDecoration(
+                color: c.chipSelectedBg,
+                borderRadius: BorderRadius.circular(DsSpacing.settingsChipGap),
+              ),
+              child: Text(
+                L10n.tr('ui-plugins.s199'),
+                style: DsTypography.caption.copyWith(color: c.chipSelectedFg),
+              ),
             ),
           ],
         ],
@@ -537,27 +569,32 @@ class _PluginRow extends StatelessWidget {
                 ],
               ),
             ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          // 只读/需主机端管理的包不给卸载入口：内核会拒，界面不该给假承诺。
-          if (bundle.manageable)
-            IconButton(
-              tooltip: L10n.tr('ui-plugins.s109'),
-              onPressed: busy ? null : onRemove,
-              icon: Icon(
-                Icons.delete_outline,
-                size: DsSpacing.fabIconSize,
-                color: c.labelTertiary,
-              ),
+      trailing: bundle.installable
+          ? FilledButton.tonal(
+              onPressed: busy ? null : onInstall,
+              child: Text(L10n.tr('ui-plugins.s200')),
+            )
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                // 只读/需主机端管理的包不给卸载入口：内核会拒，界面不该给假承诺。
+                if (bundle.manageable)
+                  IconButton(
+                    tooltip: L10n.tr('ui-plugins.s109'),
+                    onPressed: busy ? null : onRemove,
+                    icon: Icon(
+                      Icons.delete_outline,
+                      size: DsSpacing.fabIconSize,
+                      color: c.labelTertiary,
+                    ),
+                  ),
+                Switch(
+                  value: bundle.enabled,
+                  activeThumbColor: c.brand,
+                  onChanged: busy || !bundle.manageable ? null : onToggle,
+                ),
+              ],
             ),
-          Switch(
-            value: bundle.enabled,
-            activeThumbColor: c.brand,
-            onChanged: busy || !bundle.manageable ? null : onToggle,
-          ),
-        ],
-      ),
     );
   }
 }
@@ -566,6 +603,7 @@ class _PluginDetailSheet extends StatelessWidget {
   const _PluginDetailSheet({
     required this.bundle,
     required this.detail,
+    required this.registries,
     required this.colors,
     this.onUpdate,
     this.onEntryToggle,
@@ -574,6 +612,10 @@ class _PluginDetailSheet extends StatelessWidget {
 
   final PluginBundle bundle;
   final Future<PluginDetail> detail;
+
+  /// 插件源（`plugin-registries`）：内核的 `registry` / `fallbackRegistries` /
+  /// `resolved`。只读展示 —— 改源是主机侧配置，手机上不给写。
+  final Future<PluginRegistriesConfig> registries;
   final DsColors colors;
 
   /// 只读/需主机端管理的包不给更新入口（传 null 即隐藏）。
@@ -648,6 +690,16 @@ class _PluginDetailSheet extends StatelessWidget {
                     ),
                 ],
               ),
+              if (bundle.official)
+                _field(
+                  c,
+                  L10n.tr('ui-plugins.s201'),
+                  bundle.optional
+                      ? L10n.tr('ui-plugins.s202')
+                      : L10n.tr('ui-plugins.s203'),
+                ),
+              if (bundle.updateSource.isNotEmpty)
+                _field(c, L10n.tr('ui-plugins.s204'), bundle.updateSource),
               if (bundle.description.isNotEmpty)
                 _field(c, L10n.tr('ui-plugins.s126'), bundle.description),
               if (bundle.entries.isNotEmpty) ...<Widget>[
@@ -672,6 +724,17 @@ class _PluginDetailSheet extends StatelessWidget {
                   L10n.tr('ui-plugins.s128'),
                   bundle.permissions.join('\n'),
                 ),
+              if (bundle.updateAvailable) ...<Widget>[
+                const SizedBox(height: DsSpacing.liGap),
+                Text(
+                  L10n.tr('ui-plugins.s205'),
+                  style: DsTypography.smallStrong.copyWith(
+                    color: c.labelSecondary,
+                  ),
+                ),
+                const SizedBox(height: DsSpacing.drawerItemSubtitleGap),
+                _registryList(c),
+              ],
               const SizedBox(height: DsSpacing.liGap),
               Text(
                 L10n.tr('ui-plugins.s129'),
@@ -705,6 +768,55 @@ class _PluginDetailSheet extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+
+  /// 只读插件源：显式源 + 回退源 + 最终解析到的源。
+  Widget _registryList(DsColors c) {
+    return FutureBuilder<PluginRegistriesConfig>(
+      future: registries,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return Text(
+            L10n.tr('ui-plugins.s130'),
+            style: DsTypography.small.copyWith(color: c.labelTertiary),
+          );
+        }
+        final error = snapshot.error;
+        if (error != null) {
+          return Text(
+            error is RequestException
+                ? error.message
+                : L10n.tr('ui-plugins.s206'),
+            style: DsTypography.small.copyWith(color: c.settingsWarnFg),
+          );
+        }
+        final config = snapshot.data;
+        if (config == null) {
+          return Text(
+            L10n.tr('ui-plugins.s207'),
+            style: DsTypography.small.copyWith(color: c.labelTertiary),
+          );
+        }
+        final lines = <String>[
+          if (config.registry != null)
+            L10n.tr('ui-plugins.s208', {'url': config.registry!}),
+          for (final url in config.fallbackRegistries)
+            L10n.tr('ui-plugins.s209', {'url': url}),
+          if (config.resolved != null)
+            L10n.tr('ui-plugins.s210', {'url': config.resolved!}),
+        ];
+        if (lines.isEmpty) {
+          return Text(
+            L10n.tr('ui-plugins.s207'),
+            style: DsTypography.small.copyWith(color: c.labelTertiary),
+          );
+        }
+        return Text(
+          lines.join('\n'),
+          style: DsTypography.small.copyWith(color: c.labelPrimary),
+        );
+      },
     );
   }
 

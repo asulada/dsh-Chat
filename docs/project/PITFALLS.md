@@ -97,6 +97,13 @@ text/image/media（file 整块跳过），`history_page.dart` 入列条件只看
 所以 `_translateChunk` 失败必打 `DshLog.w('translate 失败: code=… msg=…')`，真机先看这行。
 回归 `app/test/translate_block_test.dart`、`app/test/cot_translation_split_test.dart`。
 
+**插件更新进度别查 `installStatus`** —— 更新帧的 requestId 与安装 id 是两套：
+`plugin-update` 的进度由桥推 `plugin-update-state`（`{requestId, step}`，只推发起连接），
+而 `plugin-install-status` 查的是 `options.requestId`（安装 id）。旧实现自铸 `upd-*` 去查安装状态，
+查不到就一直轮询 2 分钟，把成功更新误报成超时。口径：`plugin_update_sheet.dart` 订阅
+`gateway.rawFrames` 喂 `PluginUpdateProgress`，最终结果只认 `plugin-update` 的应答；
+回归 `app/test/plugin_flow_test.dart`。
+
 ## 3. 聊天 UI
 
 **偶发灰块 = 目录跳转把行的 GlobalKey 跨 sliver 搬迁** —— 正文是上下两段 `SliverList`

@@ -25,6 +25,7 @@ Future<bool> showPluginInstallSheet(
   BuildContext context, {
   required PluginCenter center,
   required DsColors colors,
+  String initialSpec = '',
 }) async {
   final result = await showModalBottomSheet<bool>(
     context: context,
@@ -36,16 +37,24 @@ Future<bool> showPluginInstallSheet(
         top: Radius.circular(DsSpacing.settingsCardRadius),
       ),
     ),
-    builder: (_) => _InstallSheet(center: center, colors: colors),
+    builder: (_) =>
+        _InstallSheet(center: center, colors: colors, initialSpec: initialSpec),
   );
   return result ?? false;
 }
 
 class _InstallSheet extends StatefulWidget {
-  const _InstallSheet({required this.center, required this.colors});
+  const _InstallSheet({
+    required this.center,
+    required this.colors,
+    this.initialSpec = '',
+  });
 
   final PluginCenter center;
   final DsColors colors;
+
+  /// 从官方可选插件/市场条目带进来的 spec：预填并直接预检。
+  final String initialSpec;
 
   @override
   State<_InstallSheet> createState() => _InstallSheetState();
@@ -53,6 +62,18 @@ class _InstallSheet extends StatefulWidget {
 
 class _InstallSheetState extends State<_InstallSheet> {
   final TextEditingController _spec = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.initialSpec.trim();
+    if (initial.isEmpty) return;
+    _spec.text = initial;
+    // 预检是只读请求；带 spec 进来时省掉用户再点一次「预检」。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_inspect());
+    });
+  }
 
   InstallStage _stage = InstallStage.editing;
   String? _error;

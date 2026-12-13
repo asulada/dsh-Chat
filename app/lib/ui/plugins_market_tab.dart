@@ -1,8 +1,8 @@
 /// 插件面板的「发现」页：搜插件市场、看条目详情（issue #9）。
 ///
 /// 独立成库的理由是行数纪律：`plugins_panel.dart` 已经接近 500 行。
-/// 本页只读（`pluginMarket/listIndexes` / `search` / `readEntryDetail`），
-/// 安装入口留给「已安装」页已有的管理能力，避免两条路径各写一套安装逻辑。
+/// 浏览与读详情走 `pluginMarket/*`（只读）；安装复用「已安装」页同一套
+/// `showPluginInstallSheet`（预检 → 安装 → 轮询），不另写安装状态机。
 library;
 
 import 'dart:async';
@@ -10,10 +10,12 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../bridge/gateway.dart';
+import '../bridge/plugin_center.dart';
 import '../design/tokens.dart';
 import '../design/l10n.dart';
 import 'chat_state.dart';
 import 'md_view.dart';
+import 'plugin_install_sheet.dart';
 import 'window_class.dart';
 
 /// 市场「发现」页。
@@ -42,6 +44,9 @@ class PluginsMarketTab extends StatefulWidget {
 
 class _PluginsMarketTabState extends State<PluginsMarketTab> {
   late PluginMarketCenter _center;
+
+  /// 安装用（帧路径的 PluginCenter）；懒建，避免未进详情就占资源。
+  PluginCenter? _pluginCenter;
 
   final TextEditingController _search = TextEditingController();
   Timer? _debounce;
@@ -212,8 +217,33 @@ class _PluginsMarketTabState extends State<PluginsMarketTab> {
         colors: colors,
         load: () =>
             _center.readDetail(index.url, entry.name, entry.defaultVersion!),
+        install: () => _installEntry(entry),
       ),
     );
+  }
+
+  /// 从市场条目安装：`name@version` 交给安装 sheet 预检。
+  ///
+  /// 版本号来自市场条目自己的 `defaultVersion`（条目没给版本时详情入口都不开，
+  /// 这里也就不会走到）。
+  Future<bool> _installEntry(MarketEntry entry) async {
+    final version = entry.defaultVersion;
+    if (version == null) return false;
+    final center = _pluginCenter ??= PluginCenter(widget.state.gateway);
+    final installed = await showPluginInstallSheet(
+      context,
+      center: center,
+      colors: widget.colors,
+      initialSpec: '${entry.name}@$version',
+    );
+    if (installed && mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(L10n.tr('ui-plugins.s211', {'name': entry.title})),
+        ),
+      );
+    }
+    return installed;
   }
 
   @override
@@ -534,11 +564,15 @@ class _MarketDetailSheet extends StatefulWidget {
     required this.entry,
     required this.colors,
     required this.load,
+    required this.install,
   });
 
   final MarketEntry entry;
   final DsColors colors;
   final Future<String?> Function() load;
+
+  /// 打开安装 sheet；true = 装成了（详情随之关闭）。
+  final Future<bool> Function() install;
 
   @override
   State<_MarketDetailSheet> createState() => _MarketDetailSheetState();
@@ -548,6 +582,18 @@ class _MarketDetailSheetState extends State<_MarketDetailSheet> {
   String? _body;
   String? _error;
   bool _loading = true;
+  bool _installing = false;
+
+  Future<void> _install() async {
+    setState(() => _installing = true);
+    try {
+      final ok = await widget.install();
+      if (!mounted) return;
+      if (ok) Navigator.of(context).maybePop();
+    } finally {
+      if (mounted) setState(() => _installing = false);
+    }
+  }
 
   @override
   void initState() {
@@ -589,9 +635,22 @@ class _MarketDetailSheetState extends State<_MarketDetailSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            Text(
-              entry.title,
-              style: DsTypography.baseStrong.copyWith(color: c.labelPrimary),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    entry.title,
+                    style: DsTypography.baseStrong.copyWith(
+                      color: c.labelPrimary,
+                    ),
+                  ),
+                ),
+                if (entry.defaultVersion != null)
+                  FilledButton.tonal(
+                    onPressed: _installing ? null : _install,
+                    child: Text(L10n.tr('ui-plugins.s200')),
+                  ),
+              ],
             ),
             if (entry.name != entry.title) ...<Widget>[
               const SizedBox(height: DsSpacing.nestedListGap),

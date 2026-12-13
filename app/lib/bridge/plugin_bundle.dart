@@ -21,9 +21,13 @@ class PluginBundle {
     this.enabled = false,
     this.installed = false,
     this.official = false,
+    this.optional = false,
     this.availability = '',
     this.readOnlyReason = '',
     this.errorText = '',
+    this.installSpec = '',
+    this.installVersion = '',
+    this.updateSource = '',
     this.entries = const <PluginEntry>[],
     this.permissions = const <String>[],
   });
@@ -40,7 +44,12 @@ class PluginBundle {
   final String description;
   final bool enabled;
   final bool installed;
+
+  /// 官方插件（内核 `BundleInfo.official`）：列表里加徽标，提示来源可信。
   final bool official;
+
+  /// 官方**可选**插件（内核 `BundleInfo.optional`）：默认没装，可在这里装。
+  final bool optional;
 
   /// `installation` / `profile` / `missing`，未知时为空。
   final String availability;
@@ -50,6 +59,13 @@ class PluginBundle {
 
   /// 内核返回的管理错误（`ManagementError.diagnostic`），无错误时为空。
   final String errorText;
+
+  /// 内核安装目标（`installTarget.spec` / `.version`）：未安装时用它装。
+  final String installSpec;
+  final String installVersion;
+
+  /// `registry` / `git`；空串表示没有可更新来源。
+  final String updateSource;
 
   /// 插件提供的入口（内核 `rows`）。
   final List<PluginEntry> entries;
@@ -71,6 +87,17 @@ class PluginBundle {
   bool get manageable =>
       readOnlyReason.isEmpty && errorText.isEmpty && availability != 'missing';
 
+  /// 是否有更新来源可查（详情页「检查更新」的显示条件）。
+  bool get updateAvailable => updateSource.isNotEmpty;
+
+  /// 未安装但有安装目标：官方可选插件在列表里给「安装」入口。
+  bool get installable =>
+      !installed && installSpec.isNotEmpty && availability != 'missing';
+
+  /// 安装用的 spec：内核给了版本就带 `@版本`，让预检直接命中那个版本。
+  String get installTarget =>
+      installVersion.isEmpty ? installSpec : '$installSpec@$installVersion';
+
   PluginBundle copyWith({bool? enabled}) => PluginBundle(
     id: id,
     name: name,
@@ -80,9 +107,13 @@ class PluginBundle {
     enabled: enabled ?? this.enabled,
     installed: installed,
     official: official,
+    optional: optional,
     availability: availability,
     readOnlyReason: readOnlyReason,
     errorText: errorText,
+    installSpec: installSpec,
+    installVersion: installVersion,
+    updateSource: updateSource,
     entries: entries,
     permissions: permissions,
   );
@@ -102,6 +133,7 @@ class PluginBundle {
     }
 
     final readOnlyReason = _stringValue(json['readOnlyReason']);
+    final target = _mapValue(json['installTarget']);
     final error = _mapValue(json['error']);
     final permissions = <String>[
       ..._stringList(json['permissions']),
@@ -133,6 +165,7 @@ class PluginBundle {
       enabled: _boolValue(json['enabled']) ?? false,
       installed: _boolValue(json['installed']) ?? false,
       official: _boolValue(json['official']) ?? false,
+      optional: _boolValue(json['optional']) ?? false,
       availability: _stringValue(json['availability']),
       readOnlyReason: readOnlyReason,
       errorText: error == null
@@ -140,6 +173,9 @@ class PluginBundle {
           : (_stringValue(error['diagnostic']).isNotEmpty
                 ? _stringValue(error['diagnostic'])
                 : _stringValue(error['code'])),
+      installSpec: _stringValue(target?['spec']),
+      installVersion: _stringValue(target?['version']),
+      updateSource: _stringValue(json['update']),
       entries: List<PluginEntry>.unmodifiable(entries),
       permissions: List<String>.unmodifiable(permissions.toSet()),
     );

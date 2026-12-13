@@ -1,7 +1,12 @@
-/// 「更新插件」流程：列版本 → 挑版本 → 更新 → 轮询（issue #10）。
+/// 「更新插件」流程：列版本 → 挑版本 → 更新 → 跟进度帧（issue #10）。
 ///
 /// 与安装分开成库：更新是「装新版、失败回滚旧版」两段，失败文案要说清
 /// 回滚成没成，和安装的错误处理不是一回事；也守住 §7 的 500 行预算。
+///
+/// 进度来源是桥推的 `plugin-update-state`（`{requestId, step}`，只推发起连接）：
+/// 内核的 `updateBundle` 是**同步等结果**的，`installStatus` 查的是
+/// `requestId`（安装 id）而不是更新帧的 requestId，所以在更新后轮询安装状态
+/// 既查不到、还会把一次成功更新误报成 2 分钟超时。
 library;
 
 import 'dart:async';
@@ -12,6 +17,7 @@ import '../bridge/gateway.dart';
 import '../bridge/plugin_catalog.dart' show PluginVersionList;
 import '../bridge/plugin_center.dart';
 import '../bridge/plugin_models.dart';
+import '../bridge/plugin_progress.dart';
 import '../design/tokens.dart';
 import '../design/l10n.dart';
 import 'plugin_install_stage.dart';
@@ -20,8 +26,8 @@ import 'window_class.dart';
 /// 弹出「更新插件」底 sheet。
 ///
 /// 先列版本，用户挑一个再更新。返回 true 表示**更新成功**。
-/// 内核的更新是「装新版 → 失败回滚旧版」两段，所以进度同样要轮询
-/// `installStatus`，而不是只看 `update` 的返回值。
+/// 内核的更新是「装新版 → 失败回滚旧版」两段：运行中按进度帧展示当前步骤，
+/// 最终结果以 `plugin-update-result` 的应答为准。
 Future<bool> showPluginUpdateSheet(
   BuildContext context, {
   required PluginCenter center,
@@ -64,18 +70,28 @@ class _UpdateSheetState extends State<_UpdateSheet> {
   String? _error;
   PluginVersionList? _versions;
   String? _picked;
-  Timer? _poll;
+  final PluginUpdateProgress _progress = PluginUpdateProgress();
+  StreamSubscription<Map<String, dynamic>>? _frames;
 
   @override
   void initState() {
     super.initState();
+    _frames = widget.center.gateway.rawFrames.listen(_onFrame);
     unawaited(_loadVersions());
   }
 
   @override
   void dispose() {
-    _poll?.cancel();
+    _frames?.cancel();
+    _progress.dispose();
     super.dispose();
+  }
+
+  /// 进度帧只推给发起连接；同一页面可能先后更新多个包，追踪器按 requestId 过滤。
+  void _onFrame(Map<String, dynamic> frame) {
+    if (frame['kind'] != 'plugin-update-state') return;
+    _progress.onProgressFrame(frame);
+    if (mounted) setState(() {});
   }
 
   bool get _busy =>
@@ -146,12 +162,13 @@ class _UpdateSheetState extends State<_UpdateSheet> {
   Future<void> _update() async {
     final version = _picked;
     if (version == null) return;
-    final installId = 'upd-${DateTime.now().microsecondsSinceEpoch}';
+    _progress.reset();
     setState(() {
       _stage = InstallStage.submitting;
       _error = null;
     });
     try {
+      // requestId 由网关铸好并在帧里回显；追踪器以第一帧的 id 为准。
       final result = await widget.center.update(
         name: widget.bundle.id,
         version: version,
@@ -168,8 +185,15 @@ class _UpdateSheetState extends State<_UpdateSheet> {
         });
         return;
       }
-      setState(() => _stage = InstallStage.running);
-      _startPolling(installId);
+      setState(() => _stage = InstallStage.done);
+    } on PluginResultPending catch (e) {
+      // 应答的是一帧进度：更新可能仍在飞行。不轮询安装状态（id 对不上），
+      // 保留 running 让用户知道「还没结果」，并提示稍后重进列表核实。
+      if (!mounted) return;
+      setState(() {
+        _stage = InstallStage.running;
+        _error = e.message;
+      });
     } on RequestException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -183,52 +207,6 @@ class _UpdateSheetState extends State<_UpdateSheet> {
         _error = L10n.tr('ui-plugins.s185');
       });
     }
-  }
-
-  void _startPolling(String installId) {
-    _poll?.cancel();
-    var elapsed = Duration.zero;
-    const tick = Duration(milliseconds: 1500);
-    const budget = Duration(minutes: 2);
-    _poll = Timer.periodic(tick, (timer) async {
-      elapsed += tick;
-      try {
-        final change = await widget.center.installStatus(installId);
-        if (!mounted) {
-          timer.cancel();
-          return;
-        }
-        if (change == null) return;
-        if (change.application == PluginApplication.failed) {
-          timer.cancel();
-          setState(() {
-            _stage = InstallStage.failed;
-            _error = change.error?.displayText ?? L10n.tr('ui-plugins.s184');
-          });
-          return;
-        }
-        if (change.application == PluginApplication.cancelled) {
-          timer.cancel();
-          setState(() {
-            _stage = InstallStage.failed;
-            _error = L10n.tr('ui-plugins.s186');
-          });
-          return;
-        }
-        timer.cancel();
-        setState(() => _stage = InstallStage.done);
-      } catch (_) {
-        // 单次失败不打断轮询。
-      }
-      if (elapsed >= budget) {
-        timer.cancel();
-        if (!mounted) return;
-        setState(() {
-          _stage = InstallStage.failed;
-          _error = L10n.tr('ui-plugins.s187');
-        });
-      }
-    });
   }
 
   @override
@@ -267,7 +245,12 @@ class _UpdateSheetState extends State<_UpdateSheet> {
               _versionPicker(c)
             else if (_stage == InstallStage.running ||
                 _stage == InstallStage.submitting)
-              _progressRow(c, L10n.tr('ui-plugins.s191'))
+              _progressRow(
+                c,
+                _progress.hasStarted
+                    ? _progress.label
+                    : L10n.tr('ui-plugins.s191'),
+              )
             else if (_stage == InstallStage.done)
               Text(
                 L10n.tr('ui-plugins.s192', {'version': _picked}),
