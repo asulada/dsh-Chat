@@ -25,6 +25,7 @@ import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'binary_frames.dart';
+import 'capabilities.dart';
 import 'client_brief.dart';
 import 'delta_dedup.dart';
 import 'device.dart';
@@ -40,6 +41,7 @@ import 'models.dart';
 import 'mobile_channel.dart';
 import 'questions.dart';
 import 'queue.dart';
+import 'session_read.dart';
 export 'gateway_api.dart';
 export 'gateway_events.dart';
 export 'gateway_http.dart';
@@ -289,7 +291,8 @@ class GatewayClient {
   /// 用来钉「帧到了却没结算在途请求」这类协议时序回归：真机日志里能同时看到
   /// `gw <- kind=…` 与 30 秒后的「请求 … 超时」，但单测里没有真桥。
   @visibleForTesting
-  void debugIngestFrame(Map<String, dynamic> frame) => _onFrame(jsonEncode(frame));
+  void debugIngestFrame(Map<String, dynamic> frame) =>
+      _onFrame(jsonEncode(frame));
 
   /// 测试用：登记一条在途请求（不发送，只为等 [debugIngestFrame] 结算它）。
   @visibleForTesting
@@ -329,6 +332,14 @@ class GatewayClient {
   /// 走旁路流：原始帧交给 [SpeechController]，不进 [events]。
   final _speechCtrl = StreamController<Map<String, dynamic>>.broadcast();
 
+  /// 会话已读推送（能力位 `session-read-v1`）走旁路流：三条
+  /// `session-read` / `session-read-marked` / `session-read-end` 帧不进
+  /// [events] 的穷尽分派，由 [ChatState] 订阅做未读集合替换。
+  final _sessionReadCtrl = StreamController<SessionReadFrame>.broadcast();
+
+  /// 本连接是否已发过 `session-read-subscribe`（断线清掉，重连重订）。
+  bool _sessionReadSubscribed = false;
+
   /// 二进制帧（桥 src/host/binary-framing.ts）：上传/下载/图片块走旁路流，
   /// 消息增量块（kind=3）就地翻译成 [DeltaEvent] 进 [events]。
   final _binaryCtrl = StreamController<BinaryChunk>.broadcast();
@@ -344,6 +355,12 @@ class GatewayClient {
 
   /// 语音推送原始帧（kind + data），供 `SpeechController.attachPushStream`。
   Stream<Map<String, dynamic>> get speechPushes => _speechCtrl.stream;
+
+  /// 会话已读/未读帧（能力位 `session-read-v1`）。
+  Stream<SessionReadFrame> get sessionReadFrames => _sessionReadCtrl.stream;
+
+  /// 本连接是否已订阅会话阅读记录。
+  bool get sessionReadSubscribed => _sessionReadSubscribed;
 
   /// 二进制块（上传/下载/图片），供传输层按 [BinaryChunk.id] 归集。
   Stream<BinaryChunk> get binaryChunks => _binaryCtrl.stream;
@@ -539,6 +556,13 @@ class GatewayClient {
         if (resubscribe != null) {
           _sendRaw({'type': 'subscribe', 'sessionId': resubscribe});
         }
+        // 会话阅读记录是独立订阅（能力位 session-read-v1）；老桥没有这个位
+        // 就不发，未读退回纯本地 Set。桥的订阅幂等，重订阅会 abort 旧流。
+        _sessionReadSubscribed = false;
+        if (hasCapability(DsCapabilities.sessionRead)) {
+          _sendRaw({'type': 'session-read-subscribe'});
+          _sessionReadSubscribed = true;
+        }
         _backoffIndex = 0;
         _authDead = false;
         // 新连接重新观察增量通道：上一轮见过二进制不代表这一轮也会发。
@@ -638,6 +662,40 @@ class GatewayClient {
         final subSid = (data['sessionId'] ?? '') as String;
         DshLog.w('gw subscribed sid=$subSid');
         _eventCtrl.add(SubscribedEvent(subSid));
+      case 'session-read':
+        // 会话阅读记录推送（能力位 session-read-v1），**不带 requestId**。
+        // data 有两种形状：baseline/changed（带 type），或 marked 的
+        // {sessionId, mark}（桥把 `session-read-marked` 也折进这个 kind 时）。
+        if (data['mark'] is Map) {
+          DshLog.w('gw session-read-marked(alt) sid=${data['sessionId']}');
+          break;
+        }
+        final parsed = SessionReadFrame.fromData(
+          Map<String, dynamic>.from(data),
+        );
+        if (parsed == null) {
+          DshLog.w('gw session-read bad shape');
+          break;
+        }
+        DshLog.w('gw session-read ${parsed.runtimeType}');
+        _sessionReadCtrl.add(parsed);
+      case 'session-read-marked':
+        // mark 应答（同上，无需回传 UI）。
+        DshLog.w(
+          'gw session-read-marked sid=${data['sessionId']} '
+          'mark=${data['mark']}',
+        );
+      case 'session-read-end':
+        // 流结束：closed 可重订阅，unavailable 表示内核没这个服务。
+        final ended = SessionReadFrame.fromData(
+          Map<String, dynamic>.from(data),
+        );
+        DshLog.w(
+          'gw session-read-end reason=${data['reason']} '
+          'code=${data['code']}',
+        );
+        _sessionReadSubscribed = false;
+        if (ended != null) _sessionReadCtrl.add(ended);
       case 'file-upload-chunk-accepted':
         // 上传块确认（桥 src/host/ws-file-transfer.ts:715）。**不进注入层的
         // requestId 回显表**（`REQUEST_ID_ECHO_EXCLUDED`），但 handler 自己把
@@ -974,6 +1032,7 @@ class GatewayClient {
     _helloCompleter = null;
     final revoked = code == 4001;
     if (revoked) _authDead = true;
+    _sessionReadSubscribed = false;
     DshLog.w('gw down code=$code reason=$reason');
     // 在途请求立刻失败，别让它们各自干挂到 30s 超时（companion 坑
     // 「请求悬挂」：掉线后按钮一直转圈，用户以为卡死）。
@@ -1237,6 +1296,7 @@ class GatewayClient {
     _eventCtrl.close();
     _jobCtrl.close();
     _speechCtrl.close();
+    _sessionReadCtrl.close();
     _catalog.dispose();
   }
 }

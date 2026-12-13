@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 
 import '../design/l10n.dart';
 import '../bridge/device.dart';
+import '../bridge/capabilities.dart';
 import '../bridge/dlog.dart';
 import '../bridge/device_tools_binder.dart';
 import '../bridge/gateway.dart';
@@ -18,6 +19,7 @@ import '../bridge/gateway_upload.dart';
 import '../bridge/mobile_frames.dart';
 import '../bridge/models.dart';
 import '../bridge/queue.dart';
+import '../bridge/session_read.dart';
 import '../design/app_settings.dart';
 import 'hitl_state.dart';
 import 'chat_command_actions.dart';
@@ -72,6 +74,8 @@ class ChatState extends ChangeNotifier
   ChatState(this._gateway) {
     _sub = _gateway.events.listen(_handleGatewayEvent);
     _stateSub = _gateway.state.listen(_onGatewayState);
+    // 会话已读记录（能力位 session-read-v1）：老桥不发帧，行为与之前一致。
+    _readSub = _gateway.sessionReadFrames.listen(_onSessionReadFrame);
     // HITL 卡片要自己驱动重建：hitl 表变更（含 replay/REST 合流）直达 UI，
     // 不依赖 reloadHistory「碰巧」触发（2026-11-16 真机：replay 晚于 reloadHistory 时提问卡永不出现）。
     hitl.addListener(notifyUi);
@@ -123,6 +127,7 @@ class ChatState extends ChangeNotifier
   final GatewayClient _gateway;
   StreamSubscription<GatewayEvent>? _sub;
   StreamSubscription<GatewayState>? _stateSub;
+  StreamSubscription<SessionReadFrame>? _readSub;
 
   GatewayState get connectionState => _gateway.currentState;
 
@@ -479,6 +484,61 @@ class ChatState extends ChangeNotifier
   bool isSessionUnread(String sessionId) =>
       unreadSessionIds.contains(sessionId);
 
+  /// 宿主是否提供阅读记录（能力位 `session-read-v1`）；老桥为 false，
+  /// 未读继续用本地 [unreadSessionIds]。
+  bool get sessionReadSupported =>
+      _gateway.hasCapability(DsCapabilities.sessionRead);
+
+  void _onSessionReadFrame(SessionReadFrame frame) {
+    switch (frame) {
+      case SessionReadBaseline(:final items):
+        // 订阅首帧是宿主真值：整体替换本地集合（老桥从不发这一帧）。
+        final unread = <String>{
+          for (final s in items)
+            if (s.isUnread) s.sessionId,
+        };
+        if (setEquals(unread, unreadSessionIds)) return;
+        unreadSessionIds
+          ..clear()
+          ..addAll(unread);
+        notifyListeners();
+      case SessionReadChanged(:final state):
+        final changed = state.isUnread
+            ? unreadSessionIds.add(state.sessionId)
+            : unreadSessionIds.remove(state.sessionId);
+        if (changed) notifyListeners();
+      case SessionReadEnded(:final reason):
+        // closed 等 WS 重连时由 hello 重新订阅；unavailable 表示内核没这服务。
+        DshLog.w('ui session-read end reason=$reason');
+    }
+  }
+
+  /// 最后一条用户消息的轮次（`data.turn`）；拿不到返回 null，调用方跳过。
+  int? latestUserTurn() {
+    for (var i = rawEvents.length - 1; i >= 0; i--) {
+      final e = rawEvents[i];
+      if (e['type'] != 'user/message') continue;
+      final data = e['data'];
+      if (data is! Map) continue;
+      final turn = data['turn'];
+      if (turn is int) return turn;
+      if (turn is num) return turn.toInt();
+    }
+    return null;
+  }
+
+  /// 通知宿主「已读到最后一条用户消息的轮次」；能力位缺席或无轮次则不发。
+  void _markSessionRead(String sid) {
+    if (!sessionReadSupported) return;
+    final turn = latestUserTurn();
+    if (turn == null) return;
+    _gateway.sendRawFrame({
+      'type': 'session-read-mark',
+      'sessionId': sid,
+      'mark': {'type': 'read', 'throughTurn': turn},
+    });
+  }
+
   /// 标记未读：已读/重复标记都直接返回，避免无意义重建。
   void markSessionUnread(String sessionId) {
     if (sessionId.isEmpty || !unreadSessionIds.add(sessionId)) return;
@@ -487,7 +547,10 @@ class ChatState extends ChangeNotifier
 
   /// 清除未读（打开会话、用户回来看到内容时调用）。
   void clearSessionUnread(String sessionId) {
-    if (unreadSessionIds.remove(sessionId)) notifyListeners();
+    final removed = unreadSessionIds.remove(sessionId);
+    // 只有当前会话能算出轮次；别的会话跳过 mark（不瞎猜）。
+    if (sessionId == this.sessionId) _markSessionRead(sessionId);
+    if (removed) notifyListeners();
   }
 
   /// 从 workspace 清单拉一次置顶集合（内核真值）。
@@ -649,6 +712,9 @@ class ChatState extends ChangeNotifier
         notifyListeners();
       }
     }
+    // 历史已经落库，能拿到最后一条用户消息的轮次：把宿主阅读记录推到最新。
+    // 拿不到轮次就不发（不瞎猜），本地清未读已经生效。
+    if (sessionId == s.id) _markSessionRead(s.id);
     unawaited(loadChatQueue(this));
     // 模型 chip 的文案跟着会话走（服务端 models 帧的 current.model）。
     // 不 await：它只是 chip 文案，别挡在「已经能读历史」之后。
@@ -1446,6 +1512,7 @@ class ChatState extends ChangeNotifier
     _sessionsRefreshTimer?.cancel();
     _sub?.cancel();
     _stateSub?.cancel();
+    _readSub?.cancel();
     appSettings.removeListener(notifyUi);
     super.dispose();
   }

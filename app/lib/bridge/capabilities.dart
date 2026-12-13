@@ -31,6 +31,7 @@ class DsCapabilities {
   static const String history = 'history-v1';
   static const String historyByteBudget = 'history-byte-budget-v1';
   static const String historyCompact = 'history-compact-v1';
+  static const String sessionRead = 'session-read-v1';
 
   // ── 工作区 ──
   static const String workspaceList = 'workspace-list-v1';
