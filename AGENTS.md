@@ -297,12 +297,9 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
 - `WS 帧要带 locale` —— WebSocket 没有请求头，桥侧的图片交接文案与客户端环境简报都靠
   `message` 帧里的 `locale`（`messageFrameBody` 里从 `L10n.acceptLanguage` 取，2026-12-12 起）。
   别只补 `Accept-Language`：那只覆盖 REST 与握手，漏了帧内这一份，WS 路径会一直回中文。
-- `客户端环境简报（X-DSH-Client）` —— 2026-12-12 用户口径：客户端把「谁在驱动这一轮」申报给桥
-  （名称/版本/平台/系统/屏幕/语言/主题/字号），桥可据此注入一行 client-brief 做窄屏与语言适配。
-  口径：`bridge/client_brief.dart` 的 `ClientBrief.headers()` 只管**申报**，字段固定顺序、缺省省略、
-  值裁剪、整包缓存；WS 握手与全部 REST 共用；设置页可关（关掉后一个字节都不带）；**组装失败一律
-  降级为不带头**，绝不能因为它让连接失败（纯 Dart 单测没有 binding 走的就是这条路）。
-  注意别每轮重写 system prompt 去注入（会毁前缀缓存）：桥侧只在「驱动客户端变化」时注一行。
+- `客户端环境简报（X-DSH-Client）` —— 2026-12-12 用户口径：客户端把「谁在驱动这一轮」申报给桥。
+  `bridge/client_brief.dart` 的 `ClientBrief.headers()` 只管**申报**（固定顺序、缺省省略、值裁剪、整包缓存），
+  WS 与全部 REST 共用，设置页可关，**组装失败一律降级为不带头**。桥侧别每轮重写 system prompt（毁前缀缓存）。
 
 - `自动配对不走 iroh` —— 连接页的会合路径先拿桥上报的直连地址逐条 `auto-pair`；桥只开了 iroh
   （局域网/公网入口都不可达）时全部失败，界面停在「地址拿到了，但自动配对失败（已试 N 条）」。
@@ -492,9 +489,9 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
   （最初只挂用户消息，用户 2026-12-12 追加「给你回复的消息也加上」→ 去掉 `!message.isUser` 短路；
   流式未结束不给），数据用已有的 `startedAt`（助手取自 `assistant/message` 的 `event.time`，
   本地回声发出时补 `DateTime.now()`）。回归 `app/test/message_time_test.dart`。
-  ③ 助手操作条右侧的「重新生成」图标已删（`ui/message_actions.dart` 的 `onRegenerate` 一并摘除，
+  ④ 助手操作条右侧的「重新生成」图标已删（`ui/message_actions.dart` 的 `onRegenerate` 一并摘除，
   失败重试仍在错误条），`quote_preview_test.dart` 守着 `find.byTooltip('重新生成') findsNothing`。
-  ④ 顺带修输入条 footer 溢出（真机 `OVERFLOWED BY 18 PIXELS`）：`composer_bar.dart` 的 `_footer`
+  ⑤ 顺带修输入条 footer 溢出（真机 `OVERFLOWED BY 18 PIXELS`）：`composer_bar.dart` 的 `_footer`
   套 `LayoutBuilder`，chip 上限收到 `min(composerModelChipMaxWidth, box.maxWidth - 出口键宽)` ——
   346dp 屏且右侧多出「定时」键时 footer 只剩 ~118dp，140 的固定上限必然溢出。
 
@@ -587,10 +584,9 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
   `Duplicate GlobalKey detected in widget tree.`（`while finalizing the widget tree`），
   之后每帧撞 `_InactiveElements.remove … '_elements.contains(element)'` 与
   `Cannot get renderObject of inactive element`。
-  机制：`ChatList` 用**行级 GlobalKey** 做目录跳转（`chat_list.dart` 的 `_rowKeys.putIfAbsent(row.key, GlobalKey.new)`），
-  而行 key 由 anchor 拼出来（`'ch$anchorSeq'` / `'ar$anchorSeq'` / `'te${turn.start}'`）；
-  过渡期「本地回声 + 历史快照」里同一条 user 消息出现两份（同 seq）→ `turnsOf` 切出两个 anchor 相同的轮
-  → 两张卡同 key → 同一个 GlobalKey 挂到两处 → 元素停用登记错乱 → 那块画不出来。
+  机制：行 key 由 anchor 拼（`'ch$anchorSeq'`/`'ar$anchorSeq'`/`'te${turn.start}'`）；过渡期「本地回声 + 历史」
+  里同一条 user 消息出现两份（同 seq）→ 两个 anchor 相同的轮 → 两张卡同 key → 同一个 GlobalKey 挂两处
+  → 元素停用登记错乱 → 那块画不出来。
   口径（两层）：
   ① `ui/chat_rows.dart` 的 `deriveRows` 末尾必须过 `_dedupe(rows)`（保首条 + `DshLog.w`），
   `ui/chat_list.dart` 建 `_index` 后核对 `_index.length == rows.length` 否则打日志——**新增行类型必须带唯一 key**，
