@@ -338,6 +338,25 @@ bash scripts/harmony-release.sh --upload --submit   # 打包 + 上传 + 提交�
 `openTestInfo.{startTime,endTime,testTaskInfo.publicTestInstallLimit}`，
 否则会依次撞上上面这些报错。
 
+**提审备注（2026-12-13 用户口径，每次提审都要写）**：`extInfo.appRemark` 就是审核页的「备注」栏。
+应用名称相似问题的申诉已通过企微走通，所以公开测试与正式提审的备注一律写
+**「应用名称相似问题已通过企微申诉通过」**（脚本默认值，可用 `HARMONY_APP_REMARK` 覆盖）。
+
+证件类型口径（`VersionExtInfo`）：**1=企业（统一社会信用代码） 2=个人（身份证） 3=机构（机构代码）**。
+本账号是个人开发者，默认取 `2`；填成 `1` 等于把身份证号当信用代码报上去，审核必退。
+
+**已知阻塞（2026-12-13 实测，待解决）**：公开测试 `version-submit` 还会校验
+`registeredEntity` / `registeredEntityName`，但这两个字段：
+
+- 不在测试版本的 `VersionExtInfo`（官方数据模型里只有 `registeredIdType/Number`、`appRemark` 等）；
+- 挂到 `version-update` 的 `appInfo` / 顶层 / `extInfo` 都不生效（接口回 0，submit 仍报空）；
+- 应用级 `publish app-info-update`（v3 与 v2 回读都确认已存 `registeredEntity=1`、
+  `registeredEntityName=王轲`、`registeredDclType=0`）也不被 submit 采纳。
+
+所以这一步目前只能在 AGC 控制台点「提交」（版本已建好、包已绑、时间窗/配额/实名/备注都配好），
+或等 AGC 开放对应的版本级字段。报错原文：
+`[AppGalleryConnectAppMetaInfoService]registeredEntity and registeredEntityName can not be empty.`
+
 AGC 上架注意：
 
 - 上架用 **`.app` 不是 `.hap`**；

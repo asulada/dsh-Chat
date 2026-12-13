@@ -266,10 +266,15 @@ if [ "$RELEASE_STATE" = "4" ]; then
   TEST_DESC="${HARMONY_TEST_DESC:-${TAG} 公开测试}"
   TEST_LIMIT="${HARMONY_TEST_LIMIT:-100}"
   # 公开测试表单要实名信息（AGC 校验用），可用环境变量覆盖。
-  REG_ID_TYPE="${HARMONY_REG_ID_TYPE:-1}"
+  # 证件类型口径（AGC VersionExtInfo）：1=企业（统一社会信用代码） 2=个人（身份证） 3=机构（机构代码）。
+  # 本账号是个人开发者，默认 2；填成 1 会把身份证号当信用代码，审核必被退回。
+  REG_ID_TYPE="${HARMONY_REG_ID_TYPE:-2}"
   REG_ID_NUMBER="${HARMONY_REG_ID_NUMBER:-}"
+  # 主办单位：1=与开发者账号主体一致，2=不一致（不一致时必须给名称）。
+  REG_ENTITY="${HARMONY_REG_ENTITY:-1}"
+  REG_ENTITY_NAME="${HARMONY_REG_ENTITY_NAME:-}"
   if [ -z "$REG_ID_NUMBER" ]; then
-    bad "公开测试需要实名信息：请设置 HARMONY_REG_ID_NUMBER（身份证/证件号）与 HARMONY_REG_ID_TYPE（1=身份证）"
+    bad "公开测试需要实名信息：请设置 HARMONY_REG_ID_NUMBER（身份证/证件号）与 HARMONY_REG_ID_TYPE（1=企业信用代码 2=个人身份证 3=机构代码，默认 2）"
     exit 1
   fi
   say "5b) 创建测试版本（testType=$TEST_TYPE）"
@@ -285,11 +290,12 @@ if [ "$RELEASE_STATE" = "4" ]; then
   say "5d) 设置公开测试时间窗/配额（PUT test/app/version）"
   BODY_FILE="$(mktemp "$HOME/.harmony-release.XXXXXX.json")"
   trap 'rm -f "$BODY_FILE"' EXIT
-  python3 - "$BODY_FILE" "$NEWV" "$PKGID" "$REG_ID_TYPE" "$REG_ID_NUMBER" "$TEST_DESC" "$TEST_LIMIT" <<'PY'
-import json, sys, time
+  python3 - "$BODY_FILE" "$NEWV" "$PKGID" "$REG_ID_TYPE" "$REG_ID_NUMBER" "$TEST_DESC" "$TEST_LIMIT" "$REG_ENTITY" "$REG_ENTITY_NAME" <<'PY'
+import json, os, sys, time
 path, vid, pkg = sys.argv[1], sys.argv[2], sys.argv[3]
 reg_type, reg_number = sys.argv[4], sys.argv[5]
 desc, limit = sys.argv[6], int(sys.argv[7])
+reg_entity, reg_entity_name = int(sys.argv[8]), sys.argv[9]
 now = int(time.time() * 1000)
 end = now + 20 * 24 * 3600 * 1000
 body = {
@@ -299,6 +305,7 @@ body = {
     "appInfo": {
         "registeredIdType": int(reg_type),
         "registeredIdNumber": reg_number,
+        "registeredEntity": reg_entity,
     },
     "openTestInfo": {
         "startTime": now,
@@ -314,6 +321,11 @@ body = {
         },
     },
 }
+if reg_entity_name:
+    body["appInfo"]["registeredEntityName"] = reg_entity_name
+# 提审备注（审核页「备注」栏）：2026-12-13 口径，应用名称相似问题已企微申诉通过。
+body["extInfo"] = {"appRemark": os.environ.get(
+    "HARMONY_APP_REMARK", "应用名称相似问题已通过企微申诉通过")}
 json.dump(body, open(path, "w"), ensure_ascii=False)
 PY
   "${CLI[@]}" test version-update -a "$APP_ID" --body "$BODY_FILE" >/dev/null 2>&1 || true
