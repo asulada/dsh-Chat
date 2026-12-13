@@ -14,6 +14,7 @@ import '../design/app_settings.dart';
 import '../design/tokens.dart';
 import 'ai_origin_mark.dart';
 import 'chat_expand_state.dart';
+import 'chat_history_actions.dart';
 import 'chat_image.dart';
 import 'chat_media.dart';
 import 'chat_state.dart';
@@ -280,6 +281,9 @@ class MessageItem extends StatelessWidget {
     // 用户气泡宽度随可见页面宽度缩放（issue #1：固定 280dp 不随屏宽走）。
     // LayoutBuilder 取父级可用宽 × userBubbleMaxFraction，自动涵盖列表
     // padding 与平板分栏；360dp 屏 ≈ 279dp 与官方基准一致。
+    // 桥会给用户消息首行拼一段 `[client-brief] …` 环境简报（2026-12-13 实测）；
+    // 那是元信息，气泡里只显示用户真正打的字。
+    final userShownText = withoutClientBrief(message.text);
     final bubble = message.role == 'user'
         ? LayoutBuilder(
             builder: (context, box) {
@@ -337,9 +341,9 @@ class MessageItem extends StatelessWidget {
                             ),
                           ),
                         ),
-                      if (message.text.isNotEmpty)
+                      if (userShownText.isNotEmpty)
                         Text(
-                          message.text,
+                          userShownText,
                           style: DsTypography.base.copyWith(
                             color: colors.userBubbleText,
                             height: 24 / 16,
