@@ -2022,5 +2022,7 @@
  "settings.s228": "工作区",
  "settings.s229": "工作目录、读写权限与切换",
  "chatrender.s194": "展开全文",
- "chatrender.s195": "收起全文"
+ "chatrender.s195": "收起全文",
+ "settings.s230": "这台主机的 DSH 内核是 {kernel}，低于桥 {bridge} 要求的 0.3.0-rc.1；",
+ "settings.s231": "请在主机端把 dsh-remote-bridge 退到 {fallback}，或先升级 DSH 再升级桥。"
 }

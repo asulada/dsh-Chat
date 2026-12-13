@@ -47,7 +47,7 @@ class _ConnectionSection extends StatelessWidget {
             title: deviceName.isEmpty ? 'DSH Bridge' : deviceName,
             subtitle: deviceId.isEmpty ? L10n.tr('settings.s6') : deviceId,
           ),
-          _BridgeVersionRow(colors: c, baseUrl: base),
+          _BridgeVersionRow(colors: c, baseUrl: base, gateway: gw),
           _SwitchRow(
             colors: c,
             title: L10n.tr('settings.s216'),

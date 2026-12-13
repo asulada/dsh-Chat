@@ -2022,5 +2022,7 @@
  "settings.s228": "Workspaces",
  "settings.s229": "Work directories, read/write scopes and switching",
  "chatrender.s194": "Show all",
- "chatrender.s195": "Collapse"
+ "chatrender.s195": "Collapse",
+ "settings.s230": "The DSH kernel on this host is {kernel}, below the 0.3.0-rc.1 required by bridge {bridge};",
+ "settings.s231": "Roll dsh-remote-bridge back to {fallback} on the host, or upgrade DSH before the bridge."
 }

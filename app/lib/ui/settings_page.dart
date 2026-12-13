@@ -21,7 +21,9 @@ import 'dart:async';
 
 import '../bridge/asset_cache.dart';
 import '../bridge/bridge_version.dart';
+import '../bridge/command_frames.dart' show GatewayCommandFrames;
 import '../bridge/credentials.dart';
+import '../bridge/kernel_compat.dart';
 import '../design/l10n.dart';
 import '../bridge/dlog.dart';
 import '../bridge/gateway.dart';
