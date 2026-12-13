@@ -149,3 +149,25 @@ int _intOf(dynamic raw) {
   if (raw is num) return raw.toInt();
   return 0;
 }
+
+/// 事件流里最新的轮次号（`turn/start` / `turn/end` 的 `data.turn`）。
+///
+/// 为什么不在 `user/message` 上找：真机实测（2026-12-13，客户端 1.0.64 +
+/// 内核 0.3.0-rc.1）`user/message` 的 `data` 是 `{role, id, source, content}`，
+/// **没有 `turn`**；带轮次的是 `turn/start` 与 `turn/end`。早先按
+/// `user/message` 取轮次的写法恒为 null，导致 `session-read-mark` 一帧都没发过
+/// ——宿主侧一直记着未读，表现是「点开能清、重启 App 又全变未读」。
+///
+/// 从尾部往前找：历史页是追加式的，最后出现的 `turn/*` 就是最新一轮。
+///
+/// 回归用例在 `app/test/session_read_test.dart`（issue IL2FHP 的后续修复）。
+int? latestTurnOf(List<Map<String, dynamic>> events) {
+  for (var i = events.length - 1; i >= 0; i--) {
+    final data = events[i]['data'];
+    if (data is! Map) continue;
+    final turn = data['turn'];
+    if (turn is int) return turn;
+    if (turn is num) return turn.toInt();
+  }
+  return null;
+}

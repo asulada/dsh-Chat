@@ -513,24 +513,20 @@ class ChatState extends ChangeNotifier
     }
   }
 
-  /// 最后一条用户消息的轮次（`data.turn`）；拿不到返回 null，调用方跳过。
-  int? latestUserTurn() {
-    for (var i = rawEvents.length - 1; i >= 0; i--) {
-      final e = rawEvents[i];
-      if (e['type'] != 'user/message') continue;
-      final data = e['data'];
-      if (data is! Map) continue;
-      final turn = data['turn'];
-      if (turn is int) return turn;
-      if (turn is num) return turn.toInt();
-    }
-    return null;
-  }
+  /// 事件流里最新的轮次；拿不到返回 null，调用方跳过。
+  ///
+  /// **不能找 `user/message`**：真机实测（2026-12-13，客户端 1.0.64 + 内核
+  /// 0.3.0-rc.1）它的 `data` 是 `{role, id, source, content}`，**没有 `turn`**
+  /// （`[mark] userEvent=... data: {role: user, id: vision-router-projection-...}`）。
+  /// 带轮次的是 `turn/start` / `turn/end`（`data: {turn: 1}`）。照 `user/message`
+  /// 找的写法恒为 null，于是「打开会话」永远不发 mark，宿主侧一直记着未读 ——
+  /// 表现为「点开能清、重启 App 又全变未读」。见 [latestTurnOf] 的用例。
+  int? latestTurn() => latestTurnOf(rawEvents);
 
   /// 通知宿主「已读到最后一条用户消息的轮次」；能力位缺席或无轮次则不发。
   void _markSessionRead(String sid) {
     if (!sessionReadSupported) return;
-    final turn = latestUserTurn();
+    final turn = latestTurn();
     if (turn == null) return;
     _gateway.sendRawFrame({
       'type': 'session-read-mark',

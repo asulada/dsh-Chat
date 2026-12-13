@@ -195,4 +195,70 @@ void _dispatchTests() {
     await sub.cancel();
     gw.dispose();
   });
+
+  group('latestTurnOf（已读标记的轮次来源）', () {
+    test('user/message 没有 turn，不能当成轮次来源', () {
+      // 真机形状（2026-12-13，内核 0.3.0-rc.1）：user/message 的 data 里没有 turn。
+      // 早先按这里取轮次的写法恒为 null，session-read-mark 一帧都没发出去。
+      final events = <Map<String, dynamic>>[
+        {
+          'type': 'user/message',
+          'seq': 8,
+          'data': {
+            'role': 'user',
+            'id': 'vision-router-projection-stable-v2-x',
+            'source': {'kind': 'plugin:dsh-vision-router'},
+            'content': [
+              {'type': 'text', 'text': '[DVR image-history format: stable-v2]'},
+            ],
+          },
+        },
+      ];
+      expect(latestTurnOf(events), isNull);
+    });
+
+    test('取 turn/start 的 data.turn', () {
+      final events = <Map<String, dynamic>>[
+        {
+          'type': 'turn/start',
+          'seq': 4,
+          'data': {'turn': 1},
+        },
+      ];
+      expect(latestTurnOf(events), 1);
+    });
+
+    test('多轮取最后一个 turn/*', () {
+      final events = <Map<String, dynamic>>[
+        {
+          'type': 'turn/start',
+          'data': {'turn': 1},
+        },
+        {
+          'type': 'turn/end',
+          'data': {'turn': 1},
+        },
+        {
+          'type': 'turn/start',
+          'data': {'turn': 2},
+        },
+      ];
+      expect(latestTurnOf(events), 2);
+    });
+
+    test('data 不是 Map 时跳过，不抛异常', () {
+      final events = <Map<String, dynamic>>[
+        {'type': 'weird', 'data': 'oops'},
+        {
+          'type': 'turn/end',
+          'data': {'turn': 3},
+        },
+      ];
+      expect(latestTurnOf(events), 3);
+    });
+
+    test('空列表返回 null', () {
+      expect(latestTurnOf(const []), isNull);
+    });
+  });
 }
