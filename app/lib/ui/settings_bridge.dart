@@ -129,6 +129,7 @@ class _BridgeVersionRowState extends State<_BridgeVersionRow> {
         if (_kernelTooOld)
           _WarningBanner(
             colors: c,
+            title: L10n.tr('settings.s232'),
             text:
                 L10n.tr('settings.s230', {'kernel': _kernel!, 'bridge': running}) +
                 L10n.tr('settings.s231', {'fallback': lastBridgeForKernel02}),

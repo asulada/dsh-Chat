@@ -398,10 +398,14 @@ class _ScopeChip extends StatelessWidget {
 }
 
 class _WarningBanner extends StatelessWidget {
-  const _WarningBanner({required this.colors, required this.text});
+  const _WarningBanner({required this.colors, required this.text, this.title});
 
   final DsColors colors;
   final String text;
+
+  /// 可选标题行（2026-12-13 加）：来源类提示（如「内核版本过低」）要有抬头，
+  /// 不然一段长文案看不出是警告什么。不传就还是单段文案，行为不变。
+  final String? title;
 
   @override
   Widget build(BuildContext context) {
@@ -417,10 +421,28 @@ class _WarningBanner extends StatelessWidget {
           color: c.settingsWarnBg,
           borderRadius: BorderRadius.circular(DsSpacing.inlineCodeRadius),
         ),
-        child: Text(
-          text,
-          style: DsTypography.small.copyWith(color: c.settingsWarnFg),
-        ),
+        child: title == null
+            ? Text(
+                text,
+                style: DsTypography.small.copyWith(color: c.settingsWarnFg),
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    title!,
+                    style: DsTypography.small.copyWith(
+                      color: c.settingsWarnFg,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    text,
+                    style: DsTypography.small.copyWith(color: c.settingsWarnFg),
+                  ),
+                ],
+              ),
       ),
     );
   }
