@@ -73,6 +73,36 @@ class StickyAnchor {
   final double height;
 }
 
+/// 安全取 [context] 对应的 RenderBox；拿不到就返回 null，**绝不抛异常**。
+///
+/// 为什么不直接 `context.findRenderObject()`：调用点大多在帧回调里（滚动监听、
+/// `ChatState` 通知后的 post-frame 重算粘性条）。列表容器可能刚好处于
+/// 「已停用/构建失败」的状态——会话切换、空态↔列表互换、某一帧构建中途抛错后
+/// 框架留下一棵 failed 子树——此时 `findRenderObject()` 在 debug 下直接抛
+/// `Cannot get renderObject of inactive element.`，release 下则返回一个已 detach
+/// 的 RenderBox。两种都得挡：
+/// - `context.mounted == false`（已 unmount）；
+/// - 元素停用但仍挂着（`mounted` 仍为 true，这个坑最容易漏）；
+/// - 取到的 box 没挂在树上 / 还没 layout（`attached`、`hasSize`）。
+///
+/// 2026-12-13 真机红屏（`_elements.contains(element)` + 每帧刷
+/// `Cannot get renderObject of inactive element`）就是这条链：异常从帧回调抛进
+/// `SchedulerBinding._invokeFrameCallback`，每次 notify 再排一次回调，于是刷屏。
+RenderBox? liveRenderBox(BuildContext? context) {
+  if (context == null) return null;
+  if (context is Element && !context.mounted) return null;
+  final RenderObject? object;
+  try {
+    object = context.findRenderObject();
+  } catch (_) {
+    // inactive/failed 元素：debug 断言抛在这里，吞掉当作「没有容器」。
+    return null;
+  }
+  if (object is! RenderBox) return null;
+  if (!object.attached || !object.hasSize) return null;
+  return object;
+}
+
 /// 一个已登记的可钉顶展开块。
 class StickyBlockEntry {
   StickyBlockEntry({

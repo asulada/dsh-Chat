@@ -89,12 +89,26 @@ class ChatList extends StatefulWidget {
 class _ChatListState extends State<ChatList> {
   final _scroll = ScrollController();
 
-  /// before 段的 sliver key（center 段要指向它，见 CustomScrollView.center）。
-  final _beforeKey = GlobalKey();
-  final _centerKey = GlobalKey();
+  /// center 段的定位键。
+  ///
+  /// **必须是 `ValueKey`，不能是 `GlobalKey`**：`ScrollView.center` 的类型就是
+  /// `Key?`，viewport 只拿它跟 sliver 的 `widget.key` 做 `==` 比较找一个 sliver
+  /// 当零滚动线（`RenderViewportBase._updateCenter`），不需要 GlobalKey 的
+  /// 元素身份。而 GlobalKey 一旦跨 sliver 搬迁（`_split` 随会话切换/prepend 变，
+  /// 同一行换段）就会走框架的 retake 路径，旧 sliver 当帧没重建时直接撞
+  /// `Duplicate GlobalKey` / `_elements.contains(element)`——2026-12-12 灰块、
+  /// 2026-12-13 红屏都是这条线（AGENTS.md §11 红线 1）。
+  static const _centerKey = ValueKey<String>('chat-list-center');
 
-  /// 列表容器（量粘性条与标题行的相对位置用）。
-  final _stackKey = GlobalKey();
+  /// 列表容器（Stack 那层）的 BuildContext：量粘性条与标题行的相对位置用。
+  ///
+  /// 以前这里是 `GlobalKey`。GlobalKey 的唯一好处是「跨 rebuild 拿到同一个元素」，
+  /// 但代价是它参与了框架的身份判定：容器一旦在某一帧构建/挂载中途失败，
+  /// 元素被标成 failed 却仍留在 GlobalKey 注册表里（只有 unmount 才注销），
+  /// 下一帧同 key 重挂就从 inactive 列表里 remove 一个不在集合里的元素，
+  /// 直接红屏（2026-12-13 真机）。这里用 `Builder` 每帧把 context 记下来，
+  /// 拿到的还是 Stack 的 RenderBox，几何完全等价，但零 GlobalKey。
+  BuildContext? _stackContext;
 
   /// 粘性「想贴底」意图：只有用户真拖拽才撤销，滚回底部才恢复。
   /// 对照 companion ChatScrollDiag.kt:254-273：不用瞬时 isAtBottom 当跟随守卫，
@@ -102,6 +116,13 @@ class _ChatListState extends State<ChatList> {
   bool _wantsBottom = kInitialWantsBottom;
   bool _atBottom = true;
   bool _scrolling = false;
+
+  /// 已经排了一帧「帧末重算粘性条」的标记。
+  ///
+  /// 流式期间 `ChatState` 每帧 notify 多次，每次都排一个 post-frame 回调就是
+  /// 一帧算好几遍（2026-12-13 红屏时还叠成每帧刷一条 FlutterError）。合并成
+  /// 每帧最多一次。
+  bool _stickyScheduled = false;
 
   /// 本轮滚动开始时的可滚动长度：解冻后只在「内容真的长高了」时才补滚底，
   /// 免得把输入框为了露出光标而做的自滚拽回底部（见 shouldRepinAfterSettle）。
@@ -135,7 +156,7 @@ class _ChatListState extends State<ChatList> {
   /// 现在改成按需遍历元素树找行：值 key 不参与框架的身份判定，搬来搬去无害。
   Map<String, BuildContext> _mountedRows() {
     final out = <String, BuildContext>{};
-    final root = _stackKey.currentContext;
+    final root = _stackContext;
     if (root == null) return out;
     void visit(Element e) {
       try {
@@ -149,6 +170,7 @@ class _ChatListState extends State<ChatList> {
         // 停用/失效元素（重建中途）直接跳过：跳转下一轮再说。
       }
     }
+
     visit(root as Element);
     return out;
   }
@@ -245,6 +267,7 @@ class _ChatListState extends State<ChatList> {
 
   /// ScrollController 监听：程序滚动与用户滚动都会触发，用同一口径算 atBottom。
   void _onScrollPosition() {
+    if (!mounted) return;
     if (!_scroll.hasClients) return;
     final pos = _scroll.position;
     final atBottom = computeAtBottom(
@@ -267,13 +290,23 @@ class _ChatListState extends State<ChatList> {
   ///
   /// 只跟一个块（用户 2026-11-30 拍板）：展开新块时旧的解除锁定但保持展开。
   void _updateSticky() {
+    try {
+      _recomputeSticky();
+    } catch (_) {
+      // 兜底：粘性条只是视觉装饰，任何取值异常都不许抛进帧回调
+      // （2026-12-13 红屏就是帧回调里抛 FlutterError 每帧复发）。
+      if (widget.state.stickyVisible) widget.state.setStickyVisible(false);
+    }
+  }
+
+  void _recomputeSticky() {
     final state = widget.state;
     final entry = state.trackedEntry;
     if (entry == null) {
       if (state.stickyVisible) state.setStickyVisible(false);
       return;
     }
-    final stackBox = _stackKey.currentContext?.findRenderObject() as RenderBox?;
+    final stackBox = liveRenderBox(_stackContext);
     if (stackBox == null) {
       if (state.stickyVisible) state.setStickyVisible(false);
       return;
@@ -314,8 +347,8 @@ class _ChatListState extends State<ChatList> {
   ///
   /// 遍历只发生在用户点「收起」时，不在滚动帧里，代价可忽略。
   RenderBox? _renderBoxByKey(Key key) {
-    final root = _stackKey.currentContext as Element?;
-    if (root == null) return null;
+    final root = _stackContext;
+    if (root is! Element) return null;
     Element? hit;
     void visit(Element e) {
       if (hit != null) return;
@@ -339,7 +372,7 @@ class _ChatListState extends State<ChatList> {
     if (entry == null) return;
     // 被折叠掉、且位于视口顶以上的高度 = 折叠后要把滚动位置补回去的量。
     var delta = 0.0;
-    final stackBox = _stackKey.currentContext?.findRenderObject() as RenderBox?;
+    final stackBox = liveRenderBox(_stackContext);
     final bodyBox = _renderBoxByKey(entry.bodyKey);
     if (stackBox != null && bodyBox != null && bodyBox.hasSize) {
       final top = bodyBox.localToGlobal(Offset.zero, ancestor: stackBox).dy;
@@ -438,6 +471,9 @@ class _ChatListState extends State<ChatList> {
 
   /// ChatState 每次 notifyListeners（流式 delta / 提交 / 会话切换）都到这里。
   void _onStateChanged() {
+    // 停用/卸载期间还可能有通知在飞（会话切换、页面退场）：越过它，
+    // 否则下面排的帧回调会对着已失效的元素找 renderObject。
+    if (!mounted) return;
     final sid = widget.state.sessionId;
     if (sid != _sessionId) _resetForSession();
     // 用户自己刚发了消息：把「想贴底」重新点起来，并直接滚过去。
@@ -458,7 +494,11 @@ class _ChatListState extends State<ChatList> {
     }
     _followBottom();
     // 展开/收起会改块的高度与位置，粘性条的可见性要跟着重算。
+    // 同帧多次通知只排一次（见 `_stickyScheduled`）。
+    if (_stickyScheduled) return;
+    _stickyScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _stickyScheduled = false;
       if (!mounted) return;
       _updateSticky();
     });
@@ -607,118 +647,122 @@ class _ChatListState extends State<ChatList> {
             ? 1.0
             : ((_viewport - bottomPad) / _viewport).clamp(0.0, 1.0);
 
-        return KeyedSubtree(
-          key: _stackKey,
-          child: Stack(
-            children: [
-              NotificationListener<ScrollNotification>(
-                onNotification: _onScrollNotification,
-                // SelectionArea（第二轮反馈 E）：长按可选字复制，assistant 的
-                // gpt_markdown 内部 SelectableAdapter 注册到最近的 SelectionContainer。
-                child: SelectionArea(
-                  contextMenuBuilder: _buildSelectionMenu,
-                  onSelectionChanged: (content) {
-                    final text = content?.plainText ?? '';
-                    if (text.isNotEmpty) _selectedText = text;
-                  },
-                  child: CustomScrollView(
-                    controller: _scroll,
-                    center: _centerKey,
-                    anchor: anchor,
-                    keyboardDismissBehavior:
-                        ScrollViewKeyboardDismissBehavior.manual,
-                    slivers: [
-                      // 顶部呼吸空间：正文与顶栏下沿留一点空
-                      // （dsh-go 的 topInset + AppSpace.sm；这里顶栏已吃安全区，
-                      // 只留间距本身）。
-                      const SliverToBoxAdapter(
-                        child: SizedBox(height: DsSpacing.chatListTopGap),
-                      ),
-                      // before 段：反向生长。delegate 下标 i → rows[split-1-i]。
-                      SliverList(
-                        key: _beforeKey,
-                        delegate: SliverChildBuilderDelegate(
-                          (context, i) =>
-                              _buildRow(_split - 1 - i, state, columnMax),
-                          childCount: _split,
+        return Builder(
+          builder: (stackContext) {
+            // 记下容器的 context（下帧及帧回调里量粘性条用），零 GlobalKey。
+            _stackContext = stackContext;
+            return Stack(
+              children: [
+                NotificationListener<ScrollNotification>(
+                  onNotification: _onScrollNotification,
+                  // SelectionArea（第二轮反馈 E）：长按可选字复制，assistant 的
+                  // gpt_markdown 内部 SelectableAdapter 注册到最近的 SelectionContainer。
+                  child: SelectionArea(
+                    contextMenuBuilder: _buildSelectionMenu,
+                    onSelectionChanged: (content) {
+                      final text = content?.plainText ?? '';
+                      if (text.isNotEmpty) _selectedText = text;
+                    },
+                    child: CustomScrollView(
+                      controller: _scroll,
+                      center: _centerKey,
+                      anchor: anchor,
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.manual,
+                      slivers: [
+                        // 顶部呼吸空间：正文与顶栏下沿留一点空
+                        // （dsh-go 的 topInset + AppSpace.sm；这里顶栏已吃安全区，
+                        // 只留间距本身）。
+                        const SliverToBoxAdapter(
+                          child: SizedBox(height: DsSpacing.chatListTopGap),
                         ),
-                      ),
-                      // center 段：正向生长，从零滚动线往下长。
-                      SliverList(
-                        key: _centerKey,
-                        delegate: SliverChildBuilderDelegate(
-                          (context, i) =>
-                              _buildRow(_split + i, state, columnMax),
-                          childCount: _rows.length - _split,
+                        // before 段：反向生长。delegate 下标 i → rows[split-1-i]。
+                        // 不挂任何 key：这段会在会话切换/prepend 时整段插入删除，
+                        // 挂 GlobalKey 就是「跨 sliver retake」那条红线的入口。
+                        SliverList(
+                          delegate: SliverChildBuilderDelegate(
+                            (context, i) =>
+                                _buildRow(_split - 1 - i, state, columnMax),
+                            childCount: _split,
+                          ),
                         ),
-                      ),
-                      // 尾部留白：滚到底时最后一条消息停在渐隐带之上，不贴着
-                      // 输入条上沿被吃掉一截（dsh-go 的
-                      // `SliverToBoxAdapter(SizedBox(height: bottomPad))`；
-                      // 与 anchor 用同一个数，两处几何就自洽）。
-                      SliverToBoxAdapter(child: SizedBox(height: bottomPad)),
-                    ],
-                  ),
-                ),
-              ),
-              // 右侧把手：点一下弹「正文目录」（按轮次列出、点一条跳过去）。
-              // 2026-12-02 用户反馈「右侧完全没有提示」——原来只有一条透明的
-              // 命中区，等于没有入口；现在挂一颗看得见的小胶囊，命中区覆盖
-              // 整条右缘（translucent 让拖动照旧落到下层滚动视图）。
-              if (_rows.length > 1)
-                Positioned(
-                  right: 0,
-                  top: 0,
-                  bottom: 0,
-                  width: DsSpacing.chatDirectoryStripWidth,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.translucent,
-                    onTap: _openDirectory,
-                    child: Align(
-                      alignment: Alignment.centerRight,
-                      child: ChatDirectoryHandle(colors: colors),
+                        // center 段：正向生长，从零滚动线往下长。
+                        SliverList(
+                          key: _centerKey,
+                          delegate: SliverChildBuilderDelegate(
+                            (context, i) =>
+                                _buildRow(_split + i, state, columnMax),
+                            childCount: _rows.length - _split,
+                          ),
+                        ),
+                        // 尾部留白：滚到底时最后一条消息停在渐隐带之上，不贴着
+                        // 输入条上沿被吃掉一截（dsh-go 的
+                        // `SliverToBoxAdapter(SizedBox(height: bottomPad))`；
+                        // 与 anchor 用同一个数，两处几何就自洽）。
+                        SliverToBoxAdapter(child: SizedBox(height: bottomPad)),
+                      ],
                     ),
                   ),
                 ),
-              // 顶部粘性收起条：被跟踪块的标题行滑出视口顶后接管「收起」。
-              ListenableBuilder(
-                listenable: state,
-                builder: (context, _) {
-                  final entry = state.trackedEntry;
-                  if (!state.stickyVisible || entry == null) {
-                    return const SizedBox.shrink();
-                  }
-                  return Positioned(
-                    top: 0,
-                    left: 0,
+                // 右侧把手：点一下弹「正文目录」（按轮次列出、点一条跳过去）。
+                // 2026-12-02 用户反馈「右侧完全没有提示」——原来只有一条透明的
+                // 命中区，等于没有入口；现在挂一颗看得见的小胶囊，命中区覆盖
+                // 整条右缘（translucent 让拖动照旧落到下层滚动视图）。
+                if (_rows.length > 1)
+                  Positioned(
                     right: 0,
-                    child: StickyCollapseBar(
-                      colors: colors,
-                      title: entry.title,
-                      onCollapse: _collapseSticky,
-                      onTapTitle: _jumpToSticky,
+                    top: 0,
+                    bottom: 0,
+                    width: DsSpacing.chatDirectoryStripWidth,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onTap: _openDirectory,
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: ChatDirectoryHandle(colors: colors),
+                      ),
                     ),
-                  );
-                },
-              ),
-              // 跳转最新 FAB：!atBottom && !scrolling 时渐显，点击只滚到底。
-              Positioned(
-                right: DsSpacing.fabMargin,
-                bottom: DsSpacing.fabMargin,
-                child: IgnorePointer(
-                  ignoring: !showFab,
-                  child: AnimatedOpacity(
-                    opacity: showFab ? DsMotion.fabOpacity : 0.0,
-                    duration: DsMotion.fabFade,
-                    child: _JumpToLatestFab(
-                      colors: colors,
-                      onTap: () => _scrollToBottom(animated: true),
+                  ),
+                // 顶部粘性收起条：被跟踪块的标题行滑出视口顶后接管「收起」。
+                ListenableBuilder(
+                  listenable: state,
+                  builder: (context, _) {
+                    final entry = state.trackedEntry;
+                    if (!state.stickyVisible || entry == null) {
+                      return const SizedBox.shrink();
+                    }
+                    return Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: StickyCollapseBar(
+                        colors: colors,
+                        title: entry.title,
+                        onCollapse: _collapseSticky,
+                        onTapTitle: _jumpToSticky,
+                      ),
+                    );
+                  },
+                ),
+                // 跳转最新 FAB：!atBottom && !scrolling 时渐显，点击只滚到底。
+                Positioned(
+                  right: DsSpacing.fabMargin,
+                  bottom: DsSpacing.fabMargin,
+                  child: IgnorePointer(
+                    ignoring: !showFab,
+                    child: AnimatedOpacity(
+                      opacity: showFab ? DsMotion.fabOpacity : 0.0,
+                      duration: DsMotion.fabFade,
+                      child: _JumpToLatestFab(
+                        colors: colors,
+                        onTap: () => _scrollToBottom(animated: true),
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            );
+          },
         );
       },
     );
@@ -903,8 +947,8 @@ class _ChatListState extends State<ChatList> {
       final row = _index[key];
       if (row == null) return; // 这一行没了（会话被清空/被折叠）
 
-      final box = _mountedRows()[key]?.findRenderObject();
-      if (box is RenderBox && box.attached) {
+      final box = liveRenderBox(_mountedRows()[key]);
+      if (box != null) {
         // 目标行上沿离视口上沿还有多远：正数 = 在下方（要往下滚），负数反之。
         final viewport = RenderAbstractViewport.of(box);
         final gap = box.localToGlobal(Offset.zero, ancestor: viewport).dy;
@@ -923,8 +967,8 @@ class _ChatListState extends State<ChatList> {
       final live = _mountedRows();
       final nearest = _nearestBuiltIndex(row, mounted: live);
       if (nearest == null) return;
-      final nearBox = live[_rows[nearest].key]?.findRenderObject();
-      if (nearBox is! RenderBox || !nearBox.attached) return;
+      final nearBox = liveRenderBox(live[_rows[nearest].key]);
+      if (nearBox == null) return;
       final nearOffset = RenderAbstractViewport.of(nearBox)
           .getOffsetToReveal(nearBox, 0.0)
           .offset;

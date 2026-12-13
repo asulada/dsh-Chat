@@ -113,8 +113,22 @@ text/image/media（file 整块跳过），`history_page.dart` 入列条件只看
 被搬的元素进 `failed` 状态 → 那块画不出来：**release 是 `#C4C4C4` 灰块，debug 是「渲染出错」红块**；
 紧接着 `findRenderObject()` 抛 `Cannot get renderObject of inactive element`。
 口径：**行上不许挂 GlobalKey**，只用 `ValueKey<String>(row.key)`；要量某行就按需遍历元素树
-（`_mountedRows()` 从 `_stackKey` 收 `KeyedSubtree`+`ValueKey`，停用元素 try/catch 跳过）。
+（`_mountedRows()` 从 `_stackContext` 收 `Builder`+`ValueKey`，停用元素 try/catch 跳过）。
 同类：任何跨 sliver 会换父的 widget 都别用 GlobalKey。
+
+**红屏 `_elements.contains(element)` = 列表容器根/ sliver 上挂 GlobalKey**（2026-12-13 真机）——
+同一类坑上升到容器层：`_ChatListState` 曾在 LayoutBuilder 子树里给 Stack 包
+`KeyedSubtree(key: _stackKey)`、给两段 `SliverList` 各挂 `GlobalKey`，并用 `center: _centerKey`。
+`LayoutBuilder` 的子是在**布局回调里** inflate 的，构建期任何一次瞬时异常都会让带 GlobalKey 的元素
+被标成 `failed`：`failed` 元素**仍留在 GlobalKey 注册表**（只有 unmount 注销），下一帧同 key 重挂时
+`_InactiveElements.remove` 直接断言 `_elements.contains(element)` → 整屏红块；
+随后 `_updateSticky` 的 post-frame 对 inactive 元素 `findRenderObject()`，每帧再刷一条
+`Cannot get renderObject of inactive element`。
+口径：**`ScrollView.center` 只要 `Key`，给 `ValueKey<String>('chat-list-center')` 就够**（viewport 只做
+`==` 比较找零滚动线，不要元素身份）；容器要 BuildContext 就用 `Builder` 每帧记 `_stackContext`
+（其 renderObject 就是 Stack 的 RenderStack）；会整段插删的 sliver 一个 key 都不挂；
+取几何一律走 `liveRenderBox()`（`chat_sticky_collapse.dart`：挡 unmounted / inactive / detach / 无 size，
+异常吞成 null）。回归 `app/test/chat_list_global_key_recovery_test.dart`（旧实现必红）。
 
 **行 key 撞车（数据侧）** —— 过渡期「本地回声 + 历史快照」里同一条 user 消息出现两份（同 seq）→
 两个 anchor 相同的轮 → 两张卡同 key → 同一个 GlobalKey 挂两处 → 停用登记错乱 → 那块画不出来。
