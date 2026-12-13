@@ -32,6 +32,7 @@ import 'bridge/rendezvous.dart';
 import 'bridge/notify.dart';
 import 'design/app_settings.dart';
 import 'design/tokens.dart';
+import 'ui/perf_probe.dart';
 import 'ui/chat_page.dart';
 import 'ui/chat_state.dart';
 import 'ui/connect_page.dart';
@@ -73,6 +74,7 @@ Future<void> main() async {
   await LocaleController.instance.load();
   await L10n.init();
   runApp(const DshChatApp());
+  DsPerfProbe.start();
 }
 
 void _syncDiagLog() => DshLog.enabled = appSettings.diagLog;

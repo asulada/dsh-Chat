@@ -184,6 +184,17 @@ Scaffold 之上算**（body 里被 `resizeToAvoidBottomInset` 抹成 0）；gate
 - 回归用例：`app/test/history_merge_test.dart` 的「本地回显与服务端回显只差 [client-brief] 首行时去重」；
   还原旧比较会报「同一条消息不许出现两次」。
 
+### 卡顿定位：先量 build 还是 raster
+`lib/ui/perf_probe.dart` 用 `SchedulerBinding.addTimingsCallback` 每 3s 落一行
+`[perf] frames=… build p50/p95/max … raster p50/p95/max …`（只在出现 ≥17ms 慢帧时写），
+真机滑动后 `grep '\[perf\]' dsh.log` 就能分清「Dart 侧重排」还是「光栅化」。
+2026-12-13 实测（Mate X6，长会话连续上下滑）：修前 build p50=4 p95=40–55 max=80–100；
+md 缓存 + 收起态只排前缀后 p50=0–2 p95=2–10，raster 全程 5–9ms（raster 不是瓶颈）。
+
+剩下一类尖峰（单帧 200–400ms）不是某个部件自己慢：**一次滑动里十几行首次进视口**，
+每行 markdown 解析 3–5ms（单行都不超阈值），累到一帧就爆。要继续压只有两条路：
+要么把行内容换成「折叠态纯文本预览」，要么按块惰性解析。
+
 ### 有工具执行过程时滑动卡顿（markdown 重复解析）
 `gpt_markdown` 在 build 里把整段文本解析成部件树，`SliverList` 滚动会反复回收重建行 ——
 长回复（代码块/表格）每次滑进视口都重解析一遍，帧就掉了；工具卡展开时 `_prettyArgs()`

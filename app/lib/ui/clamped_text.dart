@@ -36,6 +36,45 @@ class DsClampedText extends StatefulWidget {
 class _DsClampedTextState extends State<DsClampedText> {
   bool _open = false;
 
+  /// 「这段文字会不会超出 maxLines」的测量结果缓存（2026-12-13 滑动卡顿）。
+  ///
+  /// `TextPainter.layout(maxWidth)` 会把**整段文字**都排一遍，工具输出动辄几十 KB；
+  /// 列表滚动时行反复重建，等于每帧重排一次。同一段文字在同一宽度下的答案不会变，
+  /// 缓存后滚动就是纯命中。
+  static final _measured = <int, bool>{};
+  static const _measuredMax = 512;
+
+  bool _exceeds(String text, int maxLines, double width) {
+    if (text.length > 65536) return _measure(text, maxLines, width);
+    final key = Object.hash(
+      text.hashCode,
+      text.length,
+      widget.style.hashCode,
+      width.round(),
+      maxLines,
+    );
+    final hit = _measured.remove(key);
+    if (hit != null) {
+      _measured[key] = hit; // 移到队尾
+      return hit;
+    }
+    final value = _measure(text, maxLines, width);
+    _measured[key] = value;
+    while (_measured.length > _measuredMax) {
+      _measured.remove(_measured.keys.first);
+    }
+    return value;
+  }
+
+  bool _measure(String text, int maxLines, double width) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: widget.style),
+      maxLines: maxLines,
+      textDirection: Directionality.of(context),
+    )..layout(maxWidth: width);
+    return painter.didExceedMaxLines;
+  }
+
   int _maxLines() {
     final h = widget.style.height ?? 1.2;
     final size = widget.style.fontSize ?? 14;
@@ -50,14 +89,17 @@ class _DsClampedTextState extends State<DsClampedText> {
     return LayoutBuilder(
       builder: (context, box) {
         final maxLines = _maxLines();
-        final painter = TextPainter(
-          text: TextSpan(text: text, style: widget.style),
-          maxLines: maxLines,
-          textDirection: Directionality.of(context),
-        )..layout(maxWidth: box.maxWidth);
-        final clipped = painter.didExceedMaxLines;
+        // 收起态只拿前 `maxLines * 200` 个字符参与测量与排版：工具输出动辄几十 KB，
+        // 引擎对整串做 shaping 会直接吃掉几十毫秒（2026-12-13 实测 build 尖峰 80–100ms）。
+        // 这段前缀远多于 maxLines 能容纳的字符数，判定「是否超出」不受影响；
+        // 展开时（用户主动点）才排全文。
+        final clampChars = maxLines * 200;
+        final shown = !_open && text.length > clampChars
+            ? '${text.substring(0, clampChars)}…'
+            : text;
+        final clipped = _exceeds(shown, maxLines, box.maxWidth);
         final body = Text(
-          text,
+          shown,
           style: widget.style,
           maxLines: _open ? null : maxLines,
           overflow: _open ? TextOverflow.clip : TextOverflow.fade,
