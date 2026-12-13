@@ -40,7 +40,7 @@ HAP_APP=/media/wangke/OFFICE/workspace/dsh-Chat/agc/dist/dsh-Chat-v1.0.64-harmon
 
 # ① 只传 OBS（-r 6 = 鸿蒙测试通道）
 $CONNECT_API_CLI upload file -a $APP -f "$HAP_APP" -r 6      # → objectId
-# ② 建测试版本
+# ② 建测试版本（**主办单位两项必须在这一步一起给**，见 §4）
 $CONNECT_API_CLI test version-create -a $APP --test-type 4 --test-desc "v1.0.64 公开测试"   # → versionId
 # ③ 绑包
 $CONNECT_API_CLI test pkg-add -a $APP --file-name dsh-Chat-v1.0.64-harmony.app --object-id <objectId>  # → pkgId
@@ -56,6 +56,8 @@ $CONNECT_API_CLI test version-submit -a $APP -v <versionId>
 {
   "versionId": "<versionId>",
   "pkgId": "<pkgId>",
+  "testUserName": "测试账号（写明两步操作路径）",
+  "testUserPassword": "<测试口令>",
   "extInfo": {
     "registeredIdType": 2,
     "registeredIdNumber": "<HARMONY_REG_ID_NUMBER>",
@@ -64,6 +66,7 @@ $CONNECT_API_CLI test version-submit -a $APP -v <versionId>
   "openTestInfo": {
     "startTime": 1765000000000, "endTime": 1766700000000, "expiredTimeLength": 7,
     "testDesc": "v1.0.64 公开测试",
+    "testUserName": "测试账号（同上）", "testUserPassword": "<同 extInfo>",
     "testTaskInfo": {
       "groupInfos": [], "needShareLink": 1, "displayArea": "1",
       "needNotify": 1, "publicTestInstallLimit": 100
@@ -82,7 +85,8 @@ $CONNECT_API_CLI test version-submit -a $APP -v <versionId>
 | `registeredIdType` / `registeredIdNumber` | 测试版本 `appInfo`（来自 `extInfo`） | ✅ `version-update` 的 `extInfo` |
 | `appRemark`（提审备注） | 同上 | ✅ `extInfo.appRemark` |
 | `publicTestInstallLimit` / `displayArea` / 时间窗 | `openTestInfo` | ✅ `version-update` / `test version-opentest` |
-| `registeredEntity` / `registeredEntityName`（主办单位） | 测试版本 app meta | ❌ **没有可用写入入口** |
+| `testUserName` / `testUserPassword`（测试账号） | 测试版本 app meta | ✅ 根、`extInfo`、`openTestInfo` 都试过，实测三处一起给最稳 |
+| `registeredEntity` / `registeredEntityName`（主办单位） | 测试版本 app meta | ⚠️ 只能**创建版本时**给（见下） |
 
 - 回读命令：`$CONNECT_API_CLI publish app-info -a $APP -r 6 -v <versionId>`
   （等价 `GET /api/publish/v3/app-info?appId=&releaseType=6&versionId=`）。
@@ -93,8 +97,17 @@ $CONNECT_API_CLI test version-submit -a $APP -v <versionId>
   `[AppGalleryConnectAppMetaInfoService]registeredEntity and registeredEntityName can not be empty.`
   应用级 `publish app-info`（正式通道）里这两项是有值的（`registeredEntity=1`、`registeredEntityName=王轲`），
   **但不会下沉到测试版本记录**。
-- 结论：这两项目前只能在 **AGC 控制台** 的「公开测试」表单里保存一次（主办单位 = 与开发者主体一致）；
-  控制台写过后再走 §3 的 API 流程即可。真要全自动化，得继续探控制台的内部端点（未找到公开文档）。
+- **正确做法（2026-12-13 v1.0.64 实跑通了）**：`test version-create` 时把主办单位放进**嵌套的 `appInfo`**：
+  ```json
+  {"releaseType":6,"testType":4,"testDesc":"...",
+   "appInfo":{"registeredEntity":1,"registeredEntityName":"<开发者主体名>",
+              "registeredIdType":2,"registeredIdNumber":"<证件号>"}}
+  ```
+  建完立刻回读可能还是空（服务端异步补写），**等绑包/更新之后再看就有值**；
+  值齐了 `version-submit` 直接 `code 0`。v1.0.64 的测试版本 `2104364120223558400` 就是这样提交成功的（`releaseState` 7→12 审核中）。
+- 早先「控制台补一次」的说法已作废：**不需要点控制台**，只需要把主办单位放进 `version-create` 的 `appInfo`。
+- 注意：走 `test version-create` 建 A 版时若用「平铺」字段（不放 `appInfo` 里），这两项会一直空、submit 必被
+  `204144692 ... registeredEntity and registeredEntityName can not be empty` 挡住。
 
 ## 5. 直连调试工具（可选）
 
