@@ -86,6 +86,9 @@ class DsCapabilities {
   // ── 内核调用面 / 传输 ──
   static const String kernelCall = 'kernel-call-v1';
   static const String kernelEndpointCatalog = 'kernel-endpoint-catalog-v1';
+  // ── DS Bot ──
+  static const String dsBot = 'ds-bot-v1';
+  static const String dsBotWrite = 'ds-bot-write-v1';
   /// 思考与回复翻译（issue #33）。比 [kernelCall] 更严：翻译 bundle 是内核可选
   /// 插件，没装它时 kernelCall 仍为真 —— 翻译入口只认这一位。
   static const String translation = 'translation-v1';
