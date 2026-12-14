@@ -12,6 +12,7 @@
 | `assets/screenshots/{chat,sessions,settings}.png` | 实际效果截图（2026-11-25 鸿蒙真机，设备 ID 已隐去） |
 | `assets/l10n/zh.json` / `assets/l10n/en.json` | 界面文案字典（键 → 文本）：中文原文即 zh 表，`L10n.tr(key)` 取值；插值用 `{name}` 占位（2026-12-12 中英双语） |
 | `screenshots.json` | README/市场取图清单 |
+| `reports/` | 客户端调查报告集中目录（审核/排查/升级复盘，`调查报告-<主题>-<日期>.md`）；**整目录不入库**（`.gitignore` 的 `/reports/`） |
 
 ## docs/（平铺）
 

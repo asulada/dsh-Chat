@@ -66,6 +66,7 @@ dsh-Chat/
       hvigor/          ← hvigor 工程配置（json5/ts）
     vendor/            ← 本仓打补丁的第三方包（gpt_markdown，见 README.dsh.md）
   harmony/signing/     ← 仅本机保留的鸿蒙签名材料（.gitignore 已拉黑，不入库；2026-11-27 起）
+  reports/             ← 客户端调查报告集中目录（.gitignore 已拉黑，不入库；2026-12-14 起）
 ```
 
 铁律：
@@ -73,6 +74,7 @@ dsh-Chat/
 - **平台豁免（用户已批，2026-11-25）**：`app/ohos/` 的 ArkTS 工程结构由 DevEco/hvigor 约定死，豁免嵌套限制
   （`AppScope/`、`entry/src/main/ets/{entryability,pages,plugins,platform}`、`hvigor/`）。
 - 严禁 `/tmp`（用户长期规矩）；临时文件进 `app/build/` 或用户家目录。
+- **调查报告统一放 `reports/`**（2026-12-14 用户口径）：新写的审核/排查/复盘报告不散落仓库根目录，整目录不入库。
 - `ref/` 只进参考材料，**绝不**被 `app/` 的 Dart/gradle 或 `app/ohos/` 的 ets/hvigor 引用。
 
 ## 4. 设计 token 纪律（「严格对称」怎么落地）
