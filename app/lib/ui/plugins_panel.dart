@@ -587,64 +587,68 @@ class _PluginRow extends StatelessWidget {
           ],
         ],
       ),
-      subtitle: (bundle.description.isEmpty && note == null)
-          ? null
-          : Padding(
-              padding: const EdgeInsets.only(
-                top: DsSpacing.drawerItemSubtitleGap,
+      // 开关 / 删除 / 安装按钮下沉到名称与描述下方的独立一行（真机反馈
+      // 2026-12-16：右侧 trailing 占宽把长包名挤成「D…」「真…」）。名称与
+      // 描述拿到整行宽度，操作自成一行、右对齐，窄侧栏也不挤压正文。
+      subtitle: Padding(
+        padding: const EdgeInsets.only(
+          top: DsSpacing.drawerItemSubtitleGap,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            if (bundle.description.isNotEmpty)
+              Text(
+                bundle.description,
+                // 描述完整显示（真机反馈 2026-12-15「介绍不全」）：
+                // 不再截成两行带省略号；给宽松上限防异常超长元数据。
+                maxLines: 12,
+                style: DsTypography.small.copyWith(
+                  color: c.labelTertiary,
+                ),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  if (bundle.description.isNotEmpty)
-                    Text(
-                      bundle.description,
-                      // 描述完整显示（真机反馈 2026-12-15「介绍不全」）：
-                      // 不再截成两行带省略号；给宽松上限防异常超长元数据。
-                      maxLines: 12,
-                      style: DsTypography.small.copyWith(
+            if (note != null)
+              Text(
+                note,
+                maxLines: 8,
+                style: DsTypography.caption.copyWith(
+                  color: bundle.errorText.isEmpty
+                      ? c.labelTertiary
+                      : c.danger,
+                ),
+              ),
+            const SizedBox(height: DsSpacing.liGap),
+            Row(
+              children: <Widget>[
+                const Spacer(),
+                if (bundle.installable)
+                  FilledButton.tonal(
+                    onPressed: busy ? null : onInstall,
+                    child: Text(L10n.tr('ui-plugins.s200')),
+                  )
+                else ...<Widget>[
+                  // 只读/需主机端管理的包不给卸载入口：内核会拒，界面不该给假承诺。
+                  if (bundle.manageable)
+                    IconButton(
+                      tooltip: L10n.tr('ui-plugins.s109'),
+                      onPressed: busy ? null : onRemove,
+                      icon: Icon(
+                        Icons.delete_outline,
+                        size: DsSpacing.fabIconSize,
                         color: c.labelTertiary,
                       ),
                     ),
-                  if (note != null)
-                    Text(
-                      note,
-                      maxLines: 8,
-                      style: DsTypography.caption.copyWith(
-                        color: bundle.errorText.isEmpty
-                            ? c.labelTertiary
-                            : c.danger,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-      trailing: bundle.installable
-          ? FilledButton.tonal(
-              onPressed: busy ? null : onInstall,
-              child: Text(L10n.tr('ui-plugins.s200')),
-            )
-          : Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                // 只读/需主机端管理的包不给卸载入口：内核会拒，界面不该给假承诺。
-                if (bundle.manageable)
-                  IconButton(
-                    tooltip: L10n.tr('ui-plugins.s109'),
-                    onPressed: busy ? null : onRemove,
-                    icon: Icon(
-                      Icons.delete_outline,
-                      size: DsSpacing.fabIconSize,
-                      color: c.labelTertiary,
-                    ),
+                  Switch(
+                    value: bundle.enabled,
+                    activeThumbColor: c.brand,
+                    onChanged: busy || !bundle.manageable ? null : onToggle,
                   ),
-                Switch(
-                  value: bundle.enabled,
-                  activeThumbColor: c.brand,
-                  onChanged: busy || !bundle.manageable ? null : onToggle,
-                ),
+                ],
               ],
             ),
+          ],
+        ),
+      ),
     );
   }
 }
