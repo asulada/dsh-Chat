@@ -16,6 +16,7 @@ import 'package:dshchat/ui/ds_bot_widgets.dart';
 import 'package:dshchat/ui/ds_bot_notices.dart';
 import 'package:dshchat/ui/ds_bot_page.dart';
 import 'package:dshchat/ui/ds_bot_pending.dart';
+import 'package:dshchat/ui/ds_bot_pending_groups.dart';
 import 'package:dshchat/ui/ds_bot_room_menu.dart';
 import 'package:dshchat/ui/ds_bot_work_panel.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -792,6 +793,7 @@ void main() {
             body: DsBotPendingList(
               colors: const DsColors(false),
               state: state,
+              client: DsBotClient(_RecordingGateway()),
               writable: true,
               onWrite: (endpoint, payload) =>
                   writes.add(<String, dynamic>{'endpoint': endpoint, ...payload}),
@@ -822,6 +824,7 @@ void main() {
             body: DsBotPendingList(
               colors: const DsColors(false),
               state: state,
+              client: DsBotClient(_RecordingGateway()),
               writable: true,
               onWrite: (endpoint, _) => writes.add(endpoint),
               onRefresh: () async {},
@@ -861,6 +864,7 @@ void main() {
             body: DsBotPendingList(
               colors: const DsColors(false),
               state: state,
+              client: DsBotClient(_RecordingGateway()),
               writable: true,
               onWrite: (endpoint, payload) =>
                   writes.add(<String, dynamic>{'endpoint': endpoint, ...payload}),
@@ -983,6 +987,84 @@ void main() {
       // 骨架屏是循环动画，pump 一帧即可，不能 pumpAndSettle（永不静止）。
       await tester.pump(const Duration(milliseconds: 100));
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('待处理语义分组（2026-12-16）', () {
+    test('三组齐全，顺序 decide→fix→suggest，decide 收 approval/question/view', () {
+      final sections = groupDsBotPending(DsBotState.fromJson(_stateJson()));
+      expect(sections.map((s) => s.group).toList(), <DsBotPendingGroup>[
+        DsBotPendingGroup.decide,
+        DsBotPendingGroup.fix,
+        DsBotPendingGroup.suggest,
+      ]);
+      expect(sections[0].entries.length, 3);
+      expect(sections[0].entries.map((e) => e.card!.kind).toList(),
+          <String>['approval', 'question', 'view']);
+      // work.approvals 的三张卡都在 decide 组且可作答
+      expect(sections[0].entries.every((e) => e.isCard), isTrue);
+    });
+
+    test('fix 组收暂停的群聊与暂停派活，去重', () {
+      final json = _stateJson();
+      // 加一条暂停的派活（work.paused 数组，id 与房间 id 不同）
+      (json['work'] as Map<String, dynamic>)['paused'] = <dynamic>[
+        <String, dynamic>{'id': 'w1', 'question': '跑测试', 'to': 'b1'},
+        <String, dynamic>{'id': 'w1', 'question': '重复项'}, // 同 id 去重
+      ];
+      final sections = groupDsBotPending(DsBotState.fromJson(json));
+      final fix = sections[1].entries;
+      // 1 个暂停派活（去重后）+ 1 个暂停房间
+      expect(fix.length, 2);
+      expect(fix.map((e) => e.key).toList(),
+          <String>['work:w1', 'room:r1']);
+      expect(fix.first.title, '跑测试');
+      expect(fix.first.detail, '指派给 b1');
+      expect(fix.last.title, '项目组');
+      expect(fix.every((e) => !e.isCard), isTrue);
+    });
+
+    test('suggest 组当前为空（桥未暴露 learning 提案，不臆造）', () {
+      final sections = groupDsBotPending(DsBotState.fromJson(_stateJson()));
+      expect(sections[2].group, DsBotPendingGroup.suggest);
+      expect(sections[2].entries, isEmpty);
+    });
+
+    testWidgets('待处理页 widget 渲染三组分组头（fix/suggest 由数据决定显隐）', (tester) async {
+      final json = _stateJson();
+      (json['work'] as Map<String, dynamic>)['paused'] = <dynamic>[
+        <String, dynamic>{'id': 'w1', 'question': '跑测试'},
+      ];
+      final state = DsBotState.fromJson(json);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            // ListView.builder 懒加载：加大视口让分组头与修复卡都进入构建范围。
+            body: SizedBox(
+              height: 3000,
+              child: DsBotPendingList(
+                colors: const DsColors(false),
+                state: state,
+                client: DsBotClient(_RecordingGateway()),
+                writable: true,
+                onWrite: (String endpoint, Map<String, dynamic> payload) {},
+                onRefresh: () async {},
+              ),
+            ),
+          ),
+        ),
+      );
+      // decide 组头先可见（列表顶部）
+      expect(find.text(L10n.tr('ds-bot.s116')), findsOneWidget); // 等你决定
+      // fix 组在三张大卡之后，滚动到可见再断言；suggest 空组始终不渲染
+      await tester.scrollUntilVisible(
+        find.text(L10n.tr('ds-bot.s117')),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text(L10n.tr('ds-bot.s117')), findsOneWidget); // 需要修复
+      expect(find.text(L10n.tr('ds-bot.s118')), findsNothing); // Bot 建议（空）
+      expect(find.text(L10n.tr('ds-bot.s120')), findsWidgets); // 去处理
     });
   });
 }

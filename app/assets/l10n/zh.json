@@ -2197,5 +2197,10 @@
   "ui-timeline.status.active": "进行中",
   "ui-timeline.status.blocked": "受阻",
   "ui-timeline.status.paused": "已暂停",
-  "ui-timeline.status.pending": "待处理"
+  "ui-timeline.status.pending": "待处理",
+  "ds-bot.s116": "等你决定",
+  "ds-bot.s117": "需要修复",
+  "ds-bot.s118": "Bot 的建议",
+  "ds-bot.s119": "没有更多待处理",
+  "ds-bot.s120": "去处理"
 }

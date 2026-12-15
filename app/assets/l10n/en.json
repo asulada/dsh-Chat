@@ -2197,5 +2197,10 @@
   "ui-timeline.status.active": "Active",
   "ui-timeline.status.blocked": "Blocked",
   "ui-timeline.status.paused": "Paused",
-  "ui-timeline.status.pending": "Pending"
+  "ui-timeline.status.pending": "Pending",
+  "ds-bot.s116": "Your call",
+  "ds-bot.s117": "Needs a fix",
+  "ds-bot.s118": "Suggestions",
+  "ds-bot.s119": "All caught up",
+  "ds-bot.s120": "Open"
 }

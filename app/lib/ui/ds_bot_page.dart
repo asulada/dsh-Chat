@@ -284,6 +284,7 @@ class _DsBotPageState extends State<DsBotPage> {
               DsBotPendingList(
                 colors: c,
                 state: state,
+                client: widget.client,
                 writable: _writable,
                 onWrite: _write,
                 onRefresh: () => _load(silent: true),

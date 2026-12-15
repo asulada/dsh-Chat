@@ -11,12 +11,15 @@ import 'package:material_ui/material_ui.dart';
 import '../bridge/ds_bot.dart';
 import '../design/l10n.dart';
 import '../design/tokens.dart';
+import 'ds_bot_pending_groups.dart';
+import 'ds_bot_work_panel.dart';
 
 class DsBotPendingList extends StatelessWidget {
   const DsBotPendingList({
     super.key,
     required this.colors,
     required this.state,
+    required this.client,
     required this.writable,
     required this.onWrite,
     required this.onRefresh,
@@ -24,15 +27,29 @@ class DsBotPendingList extends StatelessWidget {
 
   final DsColors colors;
   final DsBotState state;
+  final DsBotClient client;
   final bool writable;
   final void Function(String endpoint, Map<String, dynamic> payload) onWrite;
   final Future<void> Function() onRefresh;
 
+  /// 构建分组后的扁平行列表：分组头 + 条目。空组按官方做法不渲染。
+  List<({DsBotPendingSection? section, DsBotPendingEntry? entry})> _rows() {
+    final rows = <({DsBotPendingSection? section, DsBotPendingEntry? entry})>[];
+    for (final section in groupDsBotPending(state)) {
+      if (section.entries.isEmpty) continue;
+      rows.add((section: section, entry: null));
+      for (final entry in section.entries) {
+        rows.add((section: null, entry: entry));
+      }
+    }
+    return rows;
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = colors;
-    final items = state.pending;
-    if (items.isEmpty) {
+    final rows = _rows();
+    if (rows.isEmpty) {
       return Center(
         child: Text(
           L10n.tr('ds-bot.s12'),
@@ -42,11 +59,111 @@ class DsBotPendingList extends StatelessWidget {
     }
     return RefreshIndicator(
       onRefresh: onRefresh,
-      child: ListView.separated(
+      child: ListView.builder(
         padding: const EdgeInsets.all(12),
-        itemCount: items.length,
-        separatorBuilder: (_, _) => const SizedBox(height: 8),
-        itemBuilder: (_, index) => _card(c, items[index]),
+        itemCount: rows.length,
+        itemBuilder: (_, index) {
+          final row = rows[index];
+          if (row.section != null) return _sectionHeader(c, row.section!);
+          final entry = row.entry!;
+          return Padding(
+            padding: const EdgeInsets.only(bottom: DsSpacing.dsBotCardGap),
+            child: entry.isCard
+                ? _card(c, entry.card!)
+                : _workCard(c, entry, context),
+          );
+        },
+      ),
+    );
+  }
+
+  /// 分组头：语义色点 + 标题 + 剩余计数（对齐官方 NeedsYou 的 sectionHead）。
+  Widget _sectionHeader(DsColors c, DsBotPendingSection section) {
+    final (label, color) = switch (section.group) {
+      DsBotPendingGroup.decide => (
+          L10n.tr('ds-bot.s116'),
+          c.chatStatusWarn,
+        ),
+      DsBotPendingGroup.fix => (L10n.tr('ds-bot.s117'), c.danger),
+      DsBotPendingGroup.suggest => (
+          L10n.tr('ds-bot.s118'),
+          c.labelTertiary,
+        ),
+    };
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(2, DsSpacing.settingsSectionGap, 2, 8),
+      child: Row(
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: BorderRadius.circular(3),
+            ),
+          ),
+          const SizedBox(width: 7),
+          Text(
+            label,
+            style: DsTypography.smallStrong.copyWith(color: c.labelSecondary),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            '${section.entries.length}',
+            style: DsTypography.caption.copyWith(color: c.labelTertiary),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 需要修复的暂停项：摘要 + 「去处理」跳已有工作面板（不动协议）。
+  Widget _workCard(DsColors c, DsBotPendingEntry entry, BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: c.bgLayer1,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: c.borderL1),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.pause_circle_outline, size: 20, color: c.danger),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  entry.title,
+                  style: DsTypography.smallStrong.copyWith(
+                    color: c.labelPrimary,
+                  ),
+                ),
+                if (entry.detail.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    entry.detail,
+                    style: DsTypography.caption.copyWith(
+                      color: c.labelTertiary,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          TextButton(
+            onPressed: () => showDsBotWorkPanel(
+              context,
+              colors: c,
+              state: state,
+              client: client,
+              onWrite: onWrite,
+              onRefresh: onRefresh,
+            ),
+            child: Text(L10n.tr('ds-bot.s120')),
+          ),
+        ],
       ),
     );
   }
