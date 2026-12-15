@@ -6,7 +6,12 @@
 /// - 推送：`ds-bot-feed {event,data}` / `ds-bot-feed-end`
 library;
 
+export 'ds_bot_feed.dart' show DsBotFeedFrame, DsBotFeedKind;
+export 'ds_bot_work.dart'
+    show DsBotWork, DsBotGoal, DsBotTodo, DsBotWorkSnapshot;
+
 import 'gateway.dart';
+import 'ds_bot_work.dart';
 
 String _str(Object? v) => v is String ? v : '';
 
@@ -136,6 +141,37 @@ class DsBotPendingCard {
   final String title;
   final String detail;
   final Map<String, dynamic> raw;
+
+  /// 提问卡的选项（`options` 的字符串或 `{label,description}`）。
+  List<Map<String, dynamic>> get options {
+    final source = raw['options'];
+    if (source is! List) return const <Map<String, dynamic>>[];
+    return source.map((item) {
+      if (item is String) {
+        return <String, dynamic>{'label': item, 'description': ''};
+      }
+      if (item is Map) {
+        final o = Map<String, dynamic>.from(item);
+        final label = _str(o['label']).isNotEmpty
+            ? _str(o['label'])
+            : _str(o['text']).isNotEmpty
+                ? _str(o['text'])
+                : _str(o['value']);
+        return <String, dynamic>{
+          'label': label,
+          'description': _str(o['description']),
+        };
+      }
+      return <String, dynamic>{'label': '', 'description': ''};
+    }).where((o) => (o['label'] as String).isNotEmpty).toList();
+  }
+
+  bool get multiSelect => raw['multiSelect'] == true;
+  bool get allowCustom => raw['allowCustom'] == true || options.isEmpty;
+  String get questionText => _str(raw['question']).isNotEmpty
+      ? _str(raw['question'])
+      : _str(raw['header']);
+  String get detailText => _str(raw['detail']);
 }
 
 /// DS Bot 顶层状态（已由桥按设备授权过滤）。
@@ -164,6 +200,9 @@ class DsBotState {
 
   List<DsBotPendingCard> get pending =>
       <DsBotPendingCard>[...approvals, ...questions, ...views];
+
+  /// 工作 / 目标 / 待办投影（A9/A10）：work.paused、room.goal、room.todos。
+  DsBotWorkSnapshot get workSnapshot => DsBotWorkSnapshot.fromState(raw);
 
   DsBotInfo? botById(String id) {
     for (final bot in bots) {
@@ -407,6 +446,91 @@ class DsBotClient {
     return DsBotChatSlice.fromJson(value);
   }
 
+  /// `hello` 握手：`{revision,api,apiMin,...}`，用于诊断能力/协议版本。
+  Future<Map<String, dynamic>> hello() => _call('hello');
+
+  /// `notices`：`boot` / `since` 两种游标，用于待处理通知的增量拉取。
+  Future<Map<String, dynamic>> notices({Object? boot, Object? since}) =>
+      _call('notices', <String, dynamic>{
+        'boot': ?boot,
+        'since': ?since,
+      });
+
+  /// 头像字节/引用。桥在 state 里用 `avatars:'ref'` 注入引用，这里按需取单个。
+  Future<Map<String, dynamic>> avatar({String? botId, String? roomId}) =>
+      _call('avatar', <String, dynamic>{
+        'botId': ?botId,
+        'roomId': ?roomId,
+      });
+
+  /// 群聊进度 / 群聊行 / 群聊搜索 / 群聊旁聊回复 / 模型列表（桥只读白名单的其他端点）。
+  Future<Map<String, dynamic>> roomProgress(String roomId) =>
+      _call('room-progress', <String, dynamic>{'roomId': roomId});
+
+  Future<Map<String, dynamic>> groupRows(
+    String roomId, {
+    Object? from,
+    Object? to,
+    Object? anchor,
+  }) =>
+      _call('group-rows', <String, dynamic>{
+        'roomId': roomId,
+        'from': ?from,
+        'to': ?to,
+        'anchor': ?anchor,
+      });
+
+  Future<Map<String, dynamic>> groupSearch(
+    String roomId,
+    String query, {
+    Object? before,
+    Object? offset,
+  }) =>
+      _call('group-search', <String, dynamic>{
+        'roomId': roomId,
+        'query': query,
+        'before': ?before,
+        'offset': ?offset,
+      });
+
+  Future<Map<String, dynamic>> groupRelayReplies(String sessionId, {bool preview = false}) =>
+      _call('group-relay-replies', <String, dynamic>{
+        'sessionId': sessionId,
+        'preview': preview,
+      });
+
+  Future<Map<String, dynamic>> models() => _call('models');
+
+  /// 提问卡作答：选中项与可选自定义文本。
+  Future<void> answerQuestion(
+    String sessionId,
+    String questionId, {
+    List<String> selected = const <String>[],
+    String? custom,
+  }) =>
+      write('answer-question', <String, dynamic>{
+        'sessionId': sessionId,
+        'questionId': questionId,
+        'answer': <String, dynamic>{
+          'selected': selected,
+          'custom': ?((custom != null && custom.isNotEmpty) ? custom : null),
+        },
+      });
+
+  /// 视图卡回复：action + values。
+  Future<void> viewReply(
+    String sessionId,
+    String viewId,
+    String action, [
+    Map<String, dynamic>? values,
+  ]) =>
+      write('view-reply', <String, dynamic>{
+        'sessionId': sessionId,
+        'viewId': viewId,
+        'action': action,
+        'values': ?values,
+      });
+
   Future<void> send(
     String sessionId,
     String text, {
@@ -416,5 +540,239 @@ class DsBotClient {
         'sessionId': sessionId,
         'text': text,
         'mode': mode,
+      });
+
+  // ---- 团队协作写端点：按桥 src/host/ds-bot-write.ts 的字段白名单封装 ----
+
+  /// 审批卡答复：`allow` / `reject`（桥拒绝 always）。
+  Future<void> approvalAnswer(String id, String choice) =>
+      write('approval-answer', <String, dynamic>{'id': id, 'choice': choice});
+
+  Future<void> dismissQuestion(String sessionId) =>
+      write('dismiss-question', <String, dynamic>{'sessionId': sessionId});
+
+  Future<void> dismissView(String sessionId) =>
+      write('dismiss-view', <String, dynamic>{'sessionId': sessionId});
+
+  Future<void> stopRoomWork(String roomId) =>
+      write('stop-room-work', <String, dynamic>{'roomId': roomId});
+
+  Future<void> resumeRoomPause(String roomId) =>
+      write('resume-room-pause', <String, dynamic>{'roomId': roomId});
+
+  Future<void> stopMemberWork(String roomId, String botId) =>
+      write('stop-member-work', <String, dynamic>{
+        'roomId': roomId,
+        'botId': botId,
+      });
+
+  Future<void> stopChat(String botId) =>
+      write('stop-chat', <String, dynamic>{'botId': botId});
+
+  Future<void> stopSubagent(String sessionId, {String? parentSessionId}) =>
+      write('stop-subagent', <String, dynamic>{
+        'sessionId': sessionId,
+        'parentSessionId': ?parentSessionId,
+      });
+
+  Future<void> stopAgent(String agentId, {String? sessionId}) =>
+      write('stop-agent', <String, dynamic>{
+        'agentId': agentId,
+        'sessionId': ?sessionId,
+      });
+
+  Future<void> resume(
+    String botId, {
+    String? sessionId,
+    String? roomId,
+  }) =>
+      write('resume', <String, dynamic>{
+        'botId': botId,
+        'sessionId': ?sessionId,
+        'roomId': ?roomId,
+      });
+
+  Future<void> resumeWork(String id) =>
+      write('resume-work', <String, dynamic>{'id': id});
+
+  Future<void> abandonWork(String id) =>
+      write('abandon-work', <String, dynamic>{'id': id});
+
+  Future<void> cancelWork(String id, {String? reason}) =>
+      write('cancel-work', <String, dynamic>{
+        'id': id,
+        'reason': ?reason,
+      });
+
+  Future<void> groupNewPart(String roomId, {List<String>? botIds}) =>
+      write('group-new-part', <String, dynamic>{
+        'roomId': roomId,
+        'botIds': ?botIds,
+      });
+
+  Future<void> goalDraft(String roomId, String text) =>
+      write('goal-draft', <String, dynamic>{'roomId': roomId, 'text': text});
+
+  /// `action`: pause / resume / stop / clear。
+  Future<void> goalControl(
+    String roomId,
+    String goalId,
+    String action, {
+    bool? stopWork,
+  }) =>
+      write('goal-control', <String, dynamic>{
+        'roomId': roomId,
+        'goalId': goalId,
+        'action': action,
+        'stopWork': ?stopWork,
+      });
+
+  Future<void> taskNote(String roomId, String id, String text) =>
+      write('task-note', <String, dynamic>{
+        'roomId': roomId,
+        'id': id,
+        'text': text,
+      });
+
+  Future<void> taskCancel(String roomId, String id) =>
+      write('task-cancel', <String, dynamic>{'roomId': roomId, 'id': id});
+
+  /// `action`: clear / remove / done；remove/done 需 id。
+  Future<void> roomTodo(
+    String roomId, {
+    String? action,
+    String? id,
+    bool? done,
+  }) =>
+      write('room-todo', <String, dynamic>{
+        'roomId': roomId,
+        'action': ?action,
+        'id': ?id,
+        'done': ?done,
+      });
+
+  Future<void> createRoom(
+    List<String> members, {
+    String? name,
+    String? admin,
+    bool? greet,
+  }) =>
+      write('create-room', <String, dynamic>{
+        'members': members,
+        'name': ?name,
+        'admin': ?admin,
+        'greet': ?greet,
+      });
+
+  Future<void> updateRoom(
+    String id, {
+    String? name,
+    String? notice,
+    String? mode,
+    String? admin,
+    List<String>? members,
+    List<String>? add,
+    List<String>? remove,
+    String? section,
+    Object? sectionId,
+  }) =>
+      write('update-room', <String, dynamic>{
+        'id': id,
+        'name': ?name,
+        'notice': ?notice,
+        'mode': ?mode,
+        'admin': ?admin,
+        'members': ?members,
+        'add': ?add,
+        'remove': ?remove,
+        'section': ?section,
+        'sectionId': ?sectionId,
+      });
+
+  Future<void> deleteRoom(String id) =>
+      write('delete-room', <String, dynamic>{'id': id});
+
+  Future<void> createBot(
+    String name, {
+    String? role,
+    String? color,
+    String? instructions,
+    String? brief,
+    String? model,
+    String? effort,
+    String? agentPreset,
+    String? section,
+    Object? sectionId,
+  }) =>
+      write('create-bot', <String, dynamic>{
+        'name': name,
+        'role': ?role,
+        'color': ?color,
+        'instructions': ?instructions,
+        'brief': ?brief,
+        'model': ?model,
+        'effort': ?effort,
+        'agentPreset': ?agentPreset,
+        'section': ?section,
+        'sectionId': ?sectionId,
+      });
+
+  Future<void> updateBot(
+    String id, {
+    String? name,
+    String? role,
+    String? color,
+    String? instructions,
+    String? brief,
+    String? model,
+    String? effort,
+    String? agentPreset,
+    String? section,
+    Object? sectionId,
+  }) =>
+      write('update-bot', <String, dynamic>{
+        'id': id,
+        'name': ?name,
+        'role': ?role,
+        'color': ?color,
+        'instructions': ?instructions,
+        'brief': ?brief,
+        'model': ?model,
+        'effort': ?effort,
+        'agentPreset': ?agentPreset,
+        'section': ?section,
+        'sectionId': ?sectionId,
+      });
+
+  Future<void> duplicateBot(String id) =>
+      write('duplicate-bot', <String, dynamic>{'id': id});
+
+  Future<void> deleteBot(String id) =>
+      write('delete-bot', <String, dynamic>{'id': id});
+
+  Future<void> setMain(
+    String id, {
+    bool? main,
+    bool? primary,
+    String? replace,
+  }) =>
+      write('set-main', <String, dynamic>{
+        'id': id,
+        'main': ?main,
+        'primary': ?primary,
+        'replace': ?replace,
+      });
+
+  Future<void> setFlags(
+    String id, {
+    bool? pinned,
+    bool? hidden,
+    Object? sectionId,
+  }) =>
+      write('set-flags', <String, dynamic>{
+        'id': id,
+        'pinned': ?pinned,
+        'hidden': ?hidden,
+        'sectionId': ?sectionId,
       });
 }

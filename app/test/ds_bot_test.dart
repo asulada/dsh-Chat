@@ -6,7 +6,18 @@ library;
 
 import 'package:dshchat/bridge/capabilities.dart';
 import 'package:dshchat/bridge/ds_bot.dart';
+import 'package:dshchat/bridge/gateway.dart';
+import 'package:dshchat/design/l10n.dart';
+import 'package:dshchat/design/tokens.dart';
+import 'package:dshchat/ui/ds_bot_chat_page.dart';
+import 'package:dshchat/ui/ds_bot_avatar.dart';
+import 'package:dshchat/ui/ds_bot_group_panel.dart';
+import 'package:dshchat/ui/ds_bot_page.dart';
+import 'package:dshchat/ui/ds_bot_pending.dart';
+import 'package:dshchat/ui/ds_bot_room_menu.dart';
+import 'package:dshchat/ui/ds_bot_work_panel.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 Map<String, dynamic> _stateJson() => <String, dynamic>{
   'revision': 7,
@@ -68,6 +79,82 @@ void main() {
     });
   });
 
+  group('DsBotFeedFrame 事件分派', () {
+    test('8 类事件齐全，聊天级事件不触发团队页重拉', () {
+      expect(DsBotFeedKind.all, hasLength(8));
+      for (final event in <String>[
+        'message', 'stream', 'send-confirmed', 'room',
+      ]) {
+        final feed = DsBotFeedFrame.fromData(<String, dynamic>{
+          'event': event,
+          'data': <String, dynamic>{'sessionId': 's1'},
+        });
+        expect(feed.shouldRefreshTeam(), isFalse, reason: event);
+      }
+      for (final event in <String>['hello', 'revision', 'live', 'notice']) {
+        final feed = DsBotFeedFrame.fromData(<String, dynamic>{
+          'event': event,
+          'data': <String, dynamic>{},
+        });
+        expect(feed.shouldRefreshTeam(), isTrue, reason: event);
+      }
+    });
+
+    test('聊天页只重拉会话/房间匹配的事件，别房间的消息被忽略', () {
+      // 当前会话 s1 / 房间 r1。
+      final sameSession = DsBotFeedFrame.fromData(<String, dynamic>{
+        'event': 'message',
+        'data': <String, dynamic>{'sessionId': 's1'},
+      });
+      expect(
+        sameSession.shouldRefreshChat(sessionId: 's1', roomId: null),
+        isTrue,
+      );
+      final otherSession = DsBotFeedFrame.fromData(<String, dynamic>{
+        'event': 'message',
+        'data': <String, dynamic>{'sessionId': 's-other'},
+      });
+      expect(
+        otherSession.shouldRefreshChat(sessionId: 's1', roomId: null),
+        isFalse,
+      );
+      // room 事件带房间 id：只有房间匹配才重拉。
+      final otherRoom = DsBotFeedFrame.fromData(<String, dynamic>{
+        'event': 'room',
+        'data': <String, dynamic>{'roomId': 'r-other'},
+      });
+      expect(
+        otherRoom.shouldRefreshChat(sessionId: 's-room', roomId: 'r1'),
+        isFalse,
+      );
+      final sameRoom = DsBotFeedFrame.fromData(<String, dynamic>{
+        'event': 'room',
+        'data': <String, dynamic>{'roomId': 'r1'},
+      });
+      expect(
+        sameRoom.shouldRefreshChat(sessionId: 's-room', roomId: 'r1'),
+        isTrue,
+      );
+    });
+
+    test('结束帧与未知事件：结束帧永不触发，未知事件保守全量刷新', () {
+      final ended = DsBotFeedFrame.fromData(<String, dynamic>{
+        'event': 'message',
+        'ended': true,
+        'data': <String, dynamic>{'sessionId': 's1'},
+      });
+      expect(ended.shouldRefreshTeam(), isFalse);
+      expect(ended.shouldRefreshChat(sessionId: 's1'), isFalse);
+      final unknown = DsBotFeedFrame.fromData(<String, dynamic>{
+        'event': 'future-event',
+        'data': <String, dynamic>{},
+      });
+      expect(unknown.isKnown, isFalse);
+      expect(unknown.shouldRefreshTeam(), isTrue);
+      expect(unknown.shouldRefreshChat(sessionId: 's1'), isTrue);
+    });
+  });
+
   group('DsBotState', () {
     test('解析 Bot / 群聊 / 待处理卡片', () {
       final state = DsBotState.fromJson(_stateJson());
@@ -117,6 +204,124 @@ void main() {
       expect(state.bots, isEmpty);
       expect(state.rooms, isEmpty);
       expect(state.pending, isEmpty);
+    });
+  });
+
+  group('DsBotWorkSnapshot 工作/目标/待办解析', () {
+    test('头像内联 data URI 解析，外部 URL 与非图格式拒绝', () {
+      final png = dsBotAvatarBytes(<String, dynamic>{
+        'image': 'data:image/png;base64,iVBORw0KGgo=',
+      });
+      expect(png, isNotNull);
+      expect(png!.isNotEmpty, isTrue);
+      expect(
+        dsBotAvatarBytes(<String, dynamic>{'image': 'https://evil/x.png'}),
+        isNull,
+      );
+      expect(
+        dsBotAvatarBytes(<String, dynamic>{'image': 'data:text/html;base64,eA=='}),
+        isNull,
+      );
+      expect(
+        dsBotAvatarRef(<String, dynamic>{'imageRef': 'ref-1'}),
+        'ref-1',
+      );
+      expect(
+        dsBotAvatarRef(<String, dynamic>{
+          'imageRef': 'ref-1',
+          'image': 'data:image/png;base64,AA==',
+        }),
+        isNull,
+      );
+    });
+
+    test('解析 work.paused 数组、room.goal、room.todos，缺字段回空', () {
+      final state = DsBotState.fromJson(<String, dynamic>{
+        'work': <String, dynamic>{
+          'paused': <dynamic>[
+            <String, dynamic>{
+              'id': 'w1',
+              'question': '等审批',
+              'to': 'b1',
+              'roomId': 'r1',
+            },
+          ],
+        },
+        'rooms': <dynamic>[
+          <String, dynamic>{
+            'id': 'r1',
+            'name': '项目组',
+            'goal': <String, dynamic>{
+              'id': 'g1',
+              'title': '完成重构',
+              'status': 'active',
+            },
+            'todos': <dynamic>[
+              <String, dynamic>{'id': 't1', 'text': '写代码', 'done': false},
+            ],
+          },
+        ],
+      });
+      final snap = state.workSnapshot;
+      expect(snap.paused, hasLength(1));
+      expect(snap.paused.single.id, 'w1');
+      expect(snap.paused.single.summary, '等审批');
+      expect(snap.goals, hasLength(1));
+      expect(snap.goals.single.isActive, isTrue);
+      expect(snap.goals.single.roomId, 'r1');
+      expect(snap.todos, hasLength(1));
+      expect(snap.todos.single.text, '写代码');
+
+      final empty = DsBotState.fromJson(<String, dynamic>{}).workSnapshot;
+      expect(empty.isEmpty, isTrue);
+    });
+
+    test('work.paused 为 legacy map 时按 key 补 id', () {
+      final state = DsBotState.fromJson(<String, dynamic>{
+        'work': <String, dynamic>{
+          'paused': <String, dynamic>{
+            'w2': <String, dynamic>{'goal': '等超时'},
+          },
+        },
+      });
+      final snap = state.workSnapshot;
+      expect(snap.paused, hasLength(1));
+      expect(snap.paused.single.id, 'w2');
+      expect(snap.paused.single.summary, '等超时');
+    });
+  });
+
+  group('DsBotWorkPanel 工作控制写端点', () {
+    testWidgets('暂停工作恢复/取消发 resume-work / cancel-work', (tester) async {
+      final writes = <Map<String, dynamic>>[];
+      final state = DsBotState.fromJson(<String, dynamic>{
+        'work': <String, dynamic>{
+          'paused': <dynamic>[
+            <String, dynamic>{'id': 'w1', 'question': '等审批'},
+          ],
+        },
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DsBotWorkPanelBody(
+              colors: const DsColors(false),
+              state: state,
+              onWrite: (endpoint, payload) =>
+                  writes.add(<String, dynamic>{'endpoint': endpoint, ...payload}),
+              onRefresh: () async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(L10n.tr('ds-bot.s84'))); // 恢复
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(L10n.tr('ds-bot.s83'))); // 取消
+      await tester.pumpAndSettle();
+      expect(writes.map((w) => w['endpoint']).toList(),
+          <String>['resume-work', 'cancel-work']);
+      expect(writes.first['id'], 'w1');
     });
   });
 
@@ -173,4 +378,550 @@ void main() {
       expect(card.detail, '摘要');
     });
   });
+
+  group('DsBotChatPage 发送目标', () {
+    testWidgets('send 带 bot.id/room.id，而不是 chat 响应里的 sessionId', (tester) async {
+      // 回归：chat 响应里的 sessionId（'s1'）不是 DS Bot send 的合法目标，
+      // 桥只认 bot.id/room.id（'b1'）。此前 _send() 传了 _sessionId，
+      // 导致客户端 Bot 聊天发消息 100% 失败（ds-bot/not-found）。
+      final gateway = _RecordingGateway();
+      final client = DsBotClient(gateway);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DsBotChatPage(
+              colors: const DsColors(false),
+              client: client,
+              kind: DsBotChatKind.bot,
+              id: 'b1',
+              title: '小助手',
+              sessionId: 's1',
+              readOnly: false,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField), 'ping');
+      await tester.tap(find.byIcon(Icons.send));
+      await tester.pumpAndSettle();
+
+      final writes = gateway.calls
+          .where((c) => c.type == 'ds-bot-write')
+          .toList();
+      expect(writes, hasLength(1));
+      expect(writes.single.payload['endpoint'], 'send');
+      expect(writes.single.payload['payload']?['sessionId'], 'b1');
+    });
+
+    testWidgets('群聊成员菜单发 stop-member-work 帧（带 roomId + botId）',
+        (tester) async {
+      final gateway = _RecordingGateway();
+      final client = DsBotClient(gateway);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DsBotChatPage(
+              colors: const DsColors(false),
+              client: client,
+              kind: DsBotChatKind.room,
+              id: 'r1',
+              title: '项目组',
+              sessionId: 's-room',
+              readOnly: false,
+              members: const <String>['b1', 'b2'],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.group_off));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('停止成员 b2'));
+      await tester.pumpAndSettle();
+      final writes = gateway.calls
+          .where((c) => c.type == 'ds-bot-write')
+          .toList();
+      expect(writes, hasLength(1));
+      expect(writes.single.payload['endpoint'], 'stop-member-work');
+      expect(writes.single.payload['payload']?['roomId'], 'r1');
+      expect(writes.single.payload['payload']?['botId'], 'b2');
+    });
+  });
+
+  group('DsBotGroupPanel 群聊协作端点', () {
+    testWidgets('四个 Tab 分别发 room-progress / group-rows / group-search / group-relay-replies',
+        (tester) async {
+      final gateway = _RecordingGateway();
+      final client = DsBotClient(gateway);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DsBotGroupPanelBody(
+              colors: const DsColors(false),
+              client: client,
+              roomId: 'r1',
+              sessionId: 's-room',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // 初始 Tab：进度。
+      expect(find.byIcon(Icons.refresh), findsOneWidget);
+      await tester.tap(find.text(L10n.tr('ds-bot.s70'))); // 协作行
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(L10n.tr('ds-bot.s71'))); // 搜索
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(L10n.tr('ds-bot.s72'))); // 旁聊回复
+      await tester.pumpAndSettle();
+
+      final endpoints = gateway.calls
+          .where((c) => c.type == 'ds-bot-call')
+          .map((c) => c.payload['endpoint'] as String)
+          .toList();
+      expect(endpoints, containsAll(<String>[
+        'room-progress', 'group-rows', 'group-search', 'group-relay-replies',
+      ]));
+      final relay = gateway.calls
+          .where((c) => c.payload['endpoint'] == 'group-relay-replies')
+          .single;
+      expect(relay.payload['payload']?['sessionId'], 's-room');
+      expect(relay.payload['payload']?['preview'], isTrue);
+    });
+  });
+
+  group('提问卡选项与作答数据', () {
+    test('解析选项/多选/自定义标记', () {
+      final state = DsBotState.fromJson(<String, dynamic>{
+        'questions': <String, dynamic>{
+          's1': <dynamic>[
+            <String, dynamic>{
+              'id': 'q1',
+              'question': '选一个',
+              'detail': '详情',
+              'multiSelect': true,
+              'options': <dynamic>[
+                'A',
+                <String, dynamic>{'label': 'B', 'description': '描述B'},
+              ],
+            },
+          ],
+        },
+      });
+      final card = state.questions.single;
+      expect(card.questionText, '选一个');
+      expect(card.detailText, '详情');
+      expect(card.multiSelect, isTrue);
+      expect(card.options, hasLength(2));
+      expect(card.options[0]['label'], 'A');
+      expect(card.options[1]['label'], 'B');
+      expect(card.options[1]['description'], '描述B');
+    });
+
+    test('无选项时允许自定义回答', () {
+      final state = DsBotState.fromJson(<String, dynamic>{
+        'questions': <String, dynamic>{
+          's1': <dynamic>[<String, dynamic>{'id': 'q2', 'header': '自由输入'}],
+        },
+      });
+      final card = state.questions.single;
+      expect(card.options, isEmpty);
+      expect(card.allowCustom, isTrue);
+      expect(card.questionText, '自由输入');
+    });
+  });
+
+  group('DsBotClient 端点封装', () {
+    test('answer-question 发出正确 answer 形状', () async {
+      final gateway = _RecordingGateway();
+      final client = DsBotClient(gateway);
+      await client.answerQuestion('s1', 'q1', selected: const <String>['A'], custom: '补充');
+      final w = gateway.calls.single;
+      expect(w.type, 'ds-bot-write');
+      expect(w.payload['endpoint'], 'answer-question');
+      expect(w.payload['payload']?['sessionId'], 's1');
+      expect(w.payload['payload']?['questionId'], 'q1');
+      expect(w.payload['payload']?['answer']?['selected'], <String>['A']);
+      expect(w.payload['payload']?['answer']?['custom'], '补充');
+    });
+
+    test('view-reply 发出 action/values', () async {
+      final gateway = _RecordingGateway();
+      final client = DsBotClient(gateway);
+      await client.viewReply('s1', 'v1', 'confirm', <String, dynamic>{'field': 'x'});
+      final w = gateway.calls.single;
+      expect(w.payload['endpoint'], 'view-reply');
+      expect(w.payload['payload']?['viewId'], 'v1');
+      expect(w.payload['payload']?['action'], 'confirm');
+      expect(w.payload['payload']?['values']?['field'], 'x');
+    });
+
+    test('其余只读端点封装正确传递 endpoint 与 payload', () async {
+      final gateway = _RecordingGateway();
+      final client = DsBotClient(gateway);
+      await client.roomProgress('r1');
+      await client.models();
+      await client.notices(boot: 0);
+      final calls = gateway.calls.where((c) => c.type == 'ds-bot-call').toList();
+      expect(calls.map((c) => c.payload['endpoint']).toList(),
+          <String>['room-progress', 'models', 'notices']);
+      expect(calls.first.payload['payload']?['roomId'], 'r1');
+      expect(calls.last.payload['payload']?['boot'], 0);
+      expect(calls.last.payload.containsKey('since'), isFalse);
+    });
+
+    test('团队写端点封装全部命中 DS_BOT_WRITE_ENDPOINTS 的 native 字段', () async {
+      final gateway = _RecordingGateway();
+      final c = DsBotClient(gateway);
+      await c.approvalAnswer('a1', 'allow');
+      await c.dismissQuestion('s1');
+      await c.dismissView('s1');
+      await c.stopRoomWork('r1');
+      await c.resumeRoomPause('r1');
+      await c.stopMemberWork('r1', 'b1');
+      await c.stopChat('b1');
+      await c.stopSubagent('s1', parentSessionId: 'p1');
+      await c.stopAgent('ag1', sessionId: 's1');
+      await c.resume('b1', sessionId: 's1', roomId: 'r1');
+      await c.resumeWork('w1');
+      await c.abandonWork('w1');
+      await c.cancelWork('w1', reason: 'done');
+      await c.groupNewPart('r1', botIds: const <String>['b1', 'b2']);
+      await c.goalDraft('r1', 'goal text');
+      await c.goalControl('r1', 'g1', 'pause', stopWork: true);
+      await c.taskNote('r1', 't1', 'note');
+      await c.taskCancel('r1', 't1');
+      await c.roomTodo('r1', action: 'done', id: 't1', done: true);
+      await c.createRoom(const <String>['b1', 'b2'], name: 'room', admin: 'b1', greet: true);
+      await c.updateRoom('r1', name: 'room2', members: const <String>['b1', 'b2'], sectionId: null);
+      await c.deleteRoom('r1');
+      await c.createBot('bot', instructions: 'do');
+      await c.updateBot('b1', brief: 'b');
+      await c.duplicateBot('b1');
+      await c.deleteBot('b1');
+      await c.setMain('b1', main: true);
+      await c.setFlags('b1', pinned: true, sectionId: 'sec1');
+
+      final endpoints = gateway.calls
+          .where((x) => x.type == 'ds-bot-write')
+          .map((x) => x.payload['endpoint'] as String)
+          .toList();
+      const expected = <String>[
+        'approval-answer', 'dismiss-question', 'dismiss-view', 'stop-room-work',
+        'resume-room-pause', 'stop-member-work', 'stop-chat', 'stop-subagent',
+        'stop-agent', 'resume', 'resume-work', 'abandon-work', 'cancel-work',
+        'group-new-part', 'goal-draft', 'goal-control', 'task-note', 'task-cancel',
+        'room-todo', 'create-room', 'update-room', 'delete-room', 'create-bot',
+        'update-bot', 'duplicate-bot', 'delete-bot', 'set-main', 'set-flags',
+      ];
+      expect(endpoints, expected);
+      // 字段白名单：set-flags 只发 id/pinned/sectionId，不夹带其它
+      final flags = gateway.calls
+          .where((x) => x.payload['endpoint'] == 'set-flags')
+          .single
+          .payload['payload'] as Map<String, dynamic>;
+      expect(flags.keys.toSet(), <String>{'id', 'pinned', 'sectionId'});
+      expect(flags['sectionId'], 'sec1');
+    });
+  });
+
+  group('DsBotPage 暂停房间恢复', () {
+    testWidgets('暂停房间菜单里有「恢复当前工作」，点击发 resume-room-pause 帧',
+        (tester) async {
+      final gateway = _RecordingGateway()
+        ..capabilities = const <String>[
+          DsCapabilities.dsBot,
+          DsCapabilities.dsBotWrite,
+        ];
+      final client = DsBotClient(gateway);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DefaultTabController(
+              length: 3,
+              child: DsBotPage(colors: const DsColors(false), client: client),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // 群聊在第二个 Tab。
+      await tester.tap(find.text(L10n.tr('ds-bot.s3')));
+      await tester.pumpAndSettle();
+
+      // 群聊卡片（name=项目组）的 trailing 菜单按钮。
+      final more = find.descendant(
+        of: find.widgetWithText(ListTile, '项目组'),
+        matching: find.byIcon(Icons.more_horiz),
+      );
+      expect(more, findsOneWidget);
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+
+      expect(find.text('恢复当前工作'), findsOneWidget);
+      await tester.tap(find.text('恢复当前工作'));
+      await tester.pumpAndSettle();
+
+      final writes = gateway.calls.where((c) => c.type == 'ds-bot-write').toList();
+      expect(writes, hasLength(1));
+      expect(writes.single.payload['endpoint'], 'resume-room-pause');
+      expect(writes.single.payload['payload']?['roomId'], 'r1');
+    });
+
+    testWidgets('群聊菜单有「编辑群聊」「新增成员」，编辑发 update-room',
+        (tester) async {
+      final gateway = _RecordingGateway()
+        ..capabilities = const <String>[
+          DsCapabilities.dsBot,
+          DsCapabilities.dsBotWrite,
+        ];
+      final client = DsBotClient(gateway);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DefaultTabController(
+              length: 3,
+              child: DsBotPage(colors: const DsColors(false), client: client),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(L10n.tr('ds-bot.s3')));
+      await tester.pumpAndSettle();
+      final more = find.descendant(
+        of: find.widgetWithText(ListTile, '项目组'),
+        matching: find.byIcon(Icons.more_horiz),
+      );
+      expect(more, findsOneWidget);
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      expect(find.text('编辑群聊'), findsOneWidget);
+      expect(find.text('新增成员'), findsOneWidget);
+
+      await tester.tap(find.text('编辑群聊'));
+      await tester.pumpAndSettle();
+      // 编辑弹窗里确认（s16=新建/保存按钮文案）。
+      await tester.tap(find.text(L10n.tr('ds-bot.s16')).last);
+      await tester.pumpAndSettle();
+      final writes = gateway.calls
+          .where((c) => c.type == 'ds-bot-write')
+          .toList();
+      final update = writes
+          .where((c) => c.payload['endpoint'] == 'update-room');
+      expect(update, hasLength(1));
+      expect(update.single.payload['payload']?['id'], 'r1');
+    });
+
+    testWidgets('新增成员走 update-room 的 add，而非 group-new-part（内核语义修复）',
+        (tester) async {
+      final writes = <Map<String, dynamic>>[];
+      final room = DsBotRoomInfo.fromJson(<String, dynamic>{
+        'id': 'r1',
+        'name': '项目组',
+        'sessionId': 's-room',
+        'members': <dynamic>['b1', 'b2'],
+        'mode': 'admin',
+        'admin': 'b1',
+      });
+      final bots = <DsBotInfo>[
+        DsBotInfo.fromJson(<String, dynamic>{'id': 'b1', 'name': '小助手'}),
+        DsBotInfo.fromJson(<String, dynamic>{'id': 'b2', 'name': '老二'}),
+        DsBotInfo.fromJson(<String, dynamic>{'id': 'b3', 'name': '候选三'}),
+      ];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DsBotRoomMenu(
+              colors: const DsColors(false),
+              client: DsBotClient(_RecordingGateway()),
+              room: room,
+              bots: bots,
+              writable: true,
+              onWrite: (endpoint, payload) =>
+                  writes.add(<String, dynamic>{'endpoint': endpoint, ...payload}),
+              onRefresh: () async {},
+              confirm: (message) async => true,
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byIcon(Icons.more_horiz));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('新增成员'));
+      await tester.pumpAndSettle();
+      // 只列不在群里的候选 b3。
+      expect(find.text('候选三'), findsOneWidget);
+      expect(find.text('小助手'), findsNothing);
+      await tester.tap(find.text('候选三'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(L10n.tr('ds-bot.s16')).last);
+      await tester.pumpAndSettle();
+      expect(writes, hasLength(1));
+      expect(writes.single['endpoint'], 'update-room');
+      expect(writes.single['id'], 'r1');
+      expect(writes.single['add'], <String>['b3']);
+      // 绝不能再用 group-new-part（内核语义是换发言段，不是加人）。
+      expect(writes.single.containsKey('botIds'), isFalse);
+    });
+  });
+
+  group('DsBotPendingList 交互', () {
+    testWidgets('点单选选项立即发 answer-question 帧', (tester) async {
+      final writes = <Map<String, dynamic>>[];
+      final state = DsBotState.fromJson(<String, dynamic>{
+        'questions': <String, dynamic>{
+          's1': <dynamic>[
+            <String, dynamic>{
+              'id': 'q1',
+              'question': '选哪个？',
+              'options': <dynamic>['A', 'B'],
+            },
+          ],
+        },
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DsBotPendingList(
+              colors: const DsColors(false),
+              state: state,
+              writable: true,
+              onWrite: (endpoint, payload) =>
+                  writes.add(<String, dynamic>{'endpoint': endpoint, ...payload}),
+              onRefresh: () async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('A'));
+      await tester.pumpAndSettle();
+      expect(writes, hasLength(1));
+      expect(writes.single['endpoint'], 'answer-question');
+      expect(writes.single['questionId'], 'q1');
+      expect((writes.single['answer'] as Map)['selected'], <String>['A']);
+    });
+
+    testWidgets('视图卡确认发 view-reply，忽略发 dismiss-view', (tester) async {
+      final writes = <String>[];
+      final state = DsBotState.fromJson(<String, dynamic>{
+        'views': <String, dynamic>{
+          's1': <String, dynamic>{'id': 'v1', 'title': '预览'},
+        },
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DsBotPendingList(
+              colors: const DsColors(false),
+              state: state,
+              writable: true,
+              onWrite: (endpoint, _) => writes.add(endpoint),
+              onRefresh: () async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(L10n.tr('ds-bot.s17'))); // 确认
+      await tester.pumpAndSettle();
+      expect(writes, contains('view-reply'));
+    });
+
+    testWidgets('视图卡用蓝图里的真实 action（submit）而非写死 confirm', (tester) async {
+      final writes = <Map<String, dynamic>>[];
+      final state = DsBotState.fromJson(<String, dynamic>{
+        'views': <String, dynamic>{
+          's1': <String, dynamic>{
+            'id': 'v2',
+            'title': '审批表单',
+            'view': <String, dynamic>{
+              'type': 'card',
+              'children': <dynamic>[
+                <String, dynamic>{
+                  'type': 'submit',
+                  'id': 'send-form',
+                  'label': '提交表单',
+                },
+              ],
+            },
+          },
+        },
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DsBotPendingList(
+              colors: const DsColors(false),
+              state: state,
+              writable: true,
+              onWrite: (endpoint, payload) =>
+                  writes.add(<String, dynamic>{'endpoint': endpoint, ...payload}),
+              onRefresh: () async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('提交表单'), findsOneWidget);
+      await tester.tap(find.text('提交表单'));
+      await tester.pumpAndSettle();
+      expect(writes, hasLength(1));
+      expect(writes.single['endpoint'], 'view-reply');
+      expect(writes.single['action'], 'send-form');
+    });
+  });
+}
+
+class _Call {
+  _Call(this.type, this.payload);
+  final String type;
+  final Map<String, dynamic> payload;
+}
+
+/// 记录所有 request 的假网关：ds-bot-call 回分页，ds-bot-write 回 ok。
+class _RecordingGateway extends GatewayClient {
+  _RecordingGateway() : super(baseUrl: 'http://127.0.0.1:1');
+
+  final List<_Call> calls = <_Call>[];
+
+  @override
+  Stream<GatewayEvent> get events => const Stream<GatewayEvent>.empty();
+
+  @override
+  Stream<GatewayState> get state => const Stream<GatewayState>.empty();
+
+  @override
+  Future<Map<String, dynamic>> request(
+    String type,
+    Map<String, dynamic> payload,
+  ) async {
+    calls.add(_Call(type, payload));
+    if (type == 'ds-bot-call' && payload['endpoint'] == 'chat') {
+      return <String, dynamic>{
+        'ok': true,
+        'value': <String, dynamic>{
+          'sessionId': 's1',
+          'items': <dynamic>[],
+        },
+      };
+    }
+    if (type == 'ds-bot-call' && payload['endpoint'] == 'state') {
+      return <String, dynamic>{'ok': true, 'value': _stateJson()};
+    }
+    return <String, dynamic>{'ok': true, 'value': <String, dynamic>{}};
+  }
+
+  @override
+  Future<Map<String, dynamic>> requestWithTimeout(
+    String type,
+    Map<String, dynamic> payload,
+    Duration timeout,
+  ) =>
+      request(type, payload);
 }

@@ -9,6 +9,8 @@ import '../bridge/ds_bot.dart';
 import '../bridge/gateway_events.dart';
 import '../design/l10n.dart';
 import '../design/tokens.dart';
+import 'ds_bot_group_panel.dart';
+import 'md_view.dart';
 import 'window_class.dart';
 
 enum DsBotChatKind { bot, room }
@@ -23,6 +25,7 @@ class DsBotChatPage extends StatefulWidget {
     required this.title,
     required this.sessionId,
     required this.readOnly,
+    this.members = const <String>[],
   });
 
   final DsColors colors;
@@ -32,6 +35,8 @@ class DsBotChatPage extends StatefulWidget {
   final String title;
   final String? sessionId;
   final bool readOnly;
+  /// 群聊成员 bot id（仅 room 分支使用，供「停止成员工作」菜单）。
+  final List<String> members;
 
   @override
   State<DsBotChatPage> createState() => _DsBotChatPageState();
@@ -69,7 +74,13 @@ class _DsBotChatPageState extends State<DsBotChatPage> {
   }
 
   void _onFeed(Map<String, dynamic> frame) {
-    if (frame['ended'] == true) return;
+    final feed = DsBotFeedFrame.fromData(frame);
+    if (!feed.shouldRefreshChat(
+      sessionId: _sessionId ?? '',
+      roomId: widget.kind == DsBotChatKind.room ? widget.id : null,
+    )) {
+      return;
+    }
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 350), () {
       if (mounted) _load(silent: true);
@@ -144,15 +155,26 @@ class _DsBotChatPageState extends State<DsBotChatPage> {
     );
   }
 
+  Future<void> _stopMember(String botId) async {
+    try {
+      await widget.client.stopMemberWork(widget.id, botId);
+      if (mounted) _toast(L10n.tr('ds-bot.s68'));
+    } on RequestException catch (error) {
+      if (mounted) _toast('${L10n.tr('ds-bot.s23')}: ${error.message}');
+    }
+  }
+
   Future<void> _send() async {
     if (_sending) return;
     final text = _input.text.trim();
-    final sessionId = _sessionId;
-    if (text.isEmpty || sessionId == null || sessionId.isEmpty) return;
+    // DS Bot 的 send 目标是 bot.id / room.id（即 widget.id），不是 chat 响应里的
+    // 会话 id（_sessionId）。传后者会被桥的 ds-bot-write 归属校验判为 not-found。
+    final targetId = widget.id;
+    if (text.isEmpty || targetId.isEmpty) return;
     setState(() => _sending = true);
     try {
       await widget.client.send(
-        sessionId,
+        targetId,
         text,
         mode: widget.kind == DsBotChatKind.bot ? _mode : 'queue',
       );
@@ -193,6 +215,33 @@ class _DsBotChatPageState extends State<DsBotChatPage> {
                   _mode == 'queue' ? 'ds-bot.s33' : 'ds-bot.s34',
                 ),
                 style: DsTypography.small.copyWith(color: c.brand),
+              ),
+            ),
+          if (widget.kind == DsBotChatKind.room &&
+              !widget.readOnly &&
+              widget.members.isNotEmpty)
+            PopupMenuButton<String>(
+              icon: Icon(Icons.group_off, color: c.labelSecondary),
+              tooltip: L10n.tr('ds-bot.s66'),
+              onSelected: (botId) => _stopMember(botId),
+              itemBuilder: (_) => <PopupMenuEntry<String>>[
+                for (final botId in widget.members)
+                  PopupMenuItem<String>(
+                    value: botId,
+                    child: Text('${L10n.tr('ds-bot.s67')} $botId'),
+                  ),
+              ],
+            ),
+          if (widget.kind == DsBotChatKind.room && !widget.readOnly)
+            IconButton(
+              icon: Icon(Icons.dashboard, color: c.labelSecondary),
+              tooltip: L10n.tr('ds-bot.s73'),
+              onPressed: () => showDsBotGroupPanel(
+                context,
+                colors: c,
+                client: widget.client,
+                roomId: widget.id,
+                sessionId: _sessionId,
               ),
             ),
         ],
@@ -334,10 +383,12 @@ class _DsBotChatPageState extends State<DsBotChatPage> {
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: c.borderL1),
             ),
-            child: SelectableText(
-              item.text,
-              style: DsTypography.base.copyWith(color: c.labelPrimary),
-            ),
+            child: item.text.contains(RegExp(r'[#*`>\-\[\]()]'))
+                ? DsMarkdownView(text: item.text, colors: c, small: true)
+                : SelectableText(
+                    item.text,
+                    style: DsTypography.base.copyWith(color: c.labelPrimary),
+                  ),
           ),
         ],
       ),

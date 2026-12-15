@@ -18,6 +18,9 @@ import 'chat_state.dart';
 import 'ds_bot_chat_page.dart';
 import 'ds_bot_dialogs.dart';
 import 'ds_bot_pending.dart';
+import 'ds_bot_avatar.dart';
+import 'ds_bot_room_menu.dart';
+import 'ds_bot_work_panel.dart';
 import 'window_class.dart';
 
 Future<void> showDsBotPage(
@@ -70,7 +73,9 @@ class _DsBotPageState extends State<DsBotPage> {
   }
 
   void _onFeed(Map<String, dynamic> frame) {
-    if (frame['ended'] == true) return;
+    final feed = DsBotFeedFrame.fromData(frame);
+    // 只有会改变团队列表的事件才触发 state() 重拉；聊天级事件交给聊天页自己处理。
+    if (!feed.shouldRefreshTeam()) return;
     _debounce?.cancel();
     _debounce = Timer(const Duration(milliseconds: 350), () {
       if (mounted) _load(silent: true);
@@ -160,8 +165,22 @@ class _DsBotPageState extends State<DsBotPage> {
                 onSelected: (value) {
                   if (value == 'bot') _createBot();
                   if (value == 'room') _createRoom();
+                  if (value == 'work') {
+                    showDsBotWorkPanel(
+                      context,
+                      colors: c,
+                      state: state,
+                      client: widget.client,
+                      onWrite: _write,
+                      onRefresh: () => _load(silent: true),
+                    );
+                  }
                 },
                 itemBuilder: (_) => <PopupMenuEntry<String>>[
+                  PopupMenuItem<String>(
+                    value: 'work',
+                    child: Text(L10n.tr('ds-bot.s81')),
+                  ),
                   PopupMenuItem<String>(
                     value: 'bot',
                     child: Text(L10n.tr('ds-bot.s6')),
@@ -257,7 +276,14 @@ class _DsBotPageState extends State<DsBotPage> {
         itemBuilder: (_, index) {
           final bot = state.bots[index];
           return ListTile(
-            leading: _avatar(c, bot.name, bot.color, bot.id == state.mainBotId),
+            leading: DsBotAvatar(
+              colors: c,
+              name: bot.name,
+              avatar: bot.raw['avatar'],
+              client: widget.client,
+              botId: bot.id,
+              main: bot.id == state.mainBotId,
+            ),
             title: Row(
               children: <Widget>[
                 Flexible(
@@ -314,6 +340,19 @@ class _DsBotPageState extends State<DsBotPage> {
         if (value == 'stop') {
           await _write('stop-chat', <String, dynamic>{'botId': bot.id});
           _toast(L10n.tr('ds-bot.s24'));
+        } else if (value == 'set-main') {
+          await widget.client.setMain(bot.id, main: true);
+          await _load(silent: true);
+          _toast(L10n.tr('ds-bot.s64'));
+        } else if (value == 'duplicate') {
+          await widget.client.duplicateBot(bot.id);
+          await _load(silent: true);
+          _toast(L10n.tr('ds-bot.s65'));
+        } else if (value == 'pin') {
+          final pinned = bot.raw['pinned'] == true;
+          await widget.client.setFlags(bot.id, pinned: !pinned);
+          await _load(silent: true);
+          _toast(L10n.tr(pinned ? 'ds-bot.s63' : 'ds-bot.s62'));
         } else if (value == 'delete') {
           final ok = await _confirm(
             L10n.tr('ds-bot.s37'),
@@ -325,6 +364,21 @@ class _DsBotPageState extends State<DsBotPage> {
         }
       },
       itemBuilder: (_) => <PopupMenuEntry<String>>[
+        if (bot.id != state.mainBotId)
+          PopupMenuItem<String>(
+            value: 'set-main',
+            child: Text(L10n.tr('ds-bot.s60')),
+          ),
+        PopupMenuItem<String>(
+          value: 'duplicate',
+          child: Text(L10n.tr('ds-bot.s61')),
+        ),
+        PopupMenuItem<String>(
+          value: 'pin',
+          child: Text(L10n.tr(
+            bot.raw['pinned'] == true ? 'ds-bot.s63' : 'ds-bot.s62',
+          )),
+        ),
         PopupMenuItem<String>(
           value: 'stop',
           child: Text(L10n.tr('ds-bot.s27')),
@@ -358,7 +412,13 @@ class _DsBotPageState extends State<DsBotPage> {
               if (state.botById(id) != null) state.botById(id)!.name else id,
           ];
           return ListTile(
-            leading: _avatar(c, room.name, '', true),
+            leading: DsBotAvatar(
+              colors: c,
+              name: room.name,
+              avatar: room.raw['avatar'],
+              client: widget.client,
+              roomId: room.id,
+            ),
             title: Text(
               room.name,
               overflow: TextOverflow.ellipsis,
@@ -375,36 +435,15 @@ class _DsBotPageState extends State<DsBotPage> {
               style: DsTypography.small.copyWith(color: c.labelSecondary),
             ),
             trailing: _writable
-                ? PopupMenuButton<String>(
-                    icon: Icon(Icons.more_horiz, color: c.labelSecondary),
-                    onSelected: (value) async {
-                      if (value == 'stop') {
-                        await _write(
-                          'stop-room-work',
-                          <String, dynamic>{'roomId': room.id},
-                        );
-                        _toast(L10n.tr('ds-bot.s24'));
-                      } else if (value == 'delete') {
-                        final ok = await _confirm(L10n.tr('ds-bot.s38'));
-                        if (ok) {
-                          await _write(
-                            'delete-room',
-                            <String, dynamic>{'id': room.id},
-                          );
-                          _toast(L10n.tr('ds-bot.s25'));
-                        }
-                      }
-                    },
-                    itemBuilder: (_) => <PopupMenuEntry<String>>[
-                      PopupMenuItem<String>(
-                        value: 'stop',
-                        child: Text(L10n.tr('ds-bot.s27')),
-                      ),
-                      PopupMenuItem<String>(
-                        value: 'delete',
-                        child: Text(L10n.tr('ds-bot.s26')),
-                      ),
-                    ],
+                ? DsBotRoomMenu(
+                    colors: c,
+                    client: widget.client,
+                    room: room,
+                    bots: state.bots,
+                    writable: true,
+                    onWrite: _write,
+                    onRefresh: () => _load(silent: true),
+                    confirm: _confirm,
                   )
                 : null,
             onTap: () async {
@@ -418,6 +457,7 @@ class _DsBotPageState extends State<DsBotPage> {
                     title: room.name,
                     sessionId: room.sessionId,
                     readOnly: !_writable,
+                    members: room.members,
                   ),
                 ),
               );
@@ -450,16 +490,4 @@ class _DsBotPageState extends State<DsBotPage> {
     return result == true;
   }
 
-  Widget _avatar(DsColors c, String name, String color, bool main) {
-    return CircleAvatar(
-      radius: 18,
-      backgroundColor: c.bgOverlay,
-      child: Text(
-        name.isEmpty
-            ? '?'
-            : name.characters.first.toUpperCase(),
-        style: DsTypography.smallStrong.copyWith(color: c.labelPrimary),
-      ),
-    );
-  }
 }

@@ -534,38 +534,55 @@ class _PluginRow extends StatelessWidget {
         horizontal: DsSpacing.settingsCardPadH,
       ),
       minVerticalPadding: DsSpacing.settingsCardPadV,
-      title: Row(
+      // 名称独占整行：窄侧栏（288dp）里版本号/徽标与名称同排会把
+      // 长包名（@deepseek-ai/... 无空格不可断行）挤成「@dee...」一个字都看不到
+      // （真机反馈 2026-12-15）。名称给满宽再折两行，版本/徽标另起一行。
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Flexible(
-            child: Text(
-              bundle.displayTitle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: DsTypography.base.copyWith(color: c.labelPrimary),
-            ),
+          Text(
+            bundle.displayTitle,
+            // 插件名称完整显示（真机反馈 2026-12-15「名称不全」）：
+            // 名称本就不长，给宽松上限只为防病态超长文本撑爆卡片。
+            maxLines: 6,
+            style: DsTypography.base.copyWith(color: c.labelPrimary),
           ),
-          if (bundle.version.isNotEmpty) ...<Widget>[
-            const SizedBox(width: DsSpacing.settingsChipGap),
-            Text(
-              'v${bundle.version}',
-              style: DsTypography.caption.copyWith(color: c.labelTertiary),
-            ),
-          ],
-          if (bundle.official) ...<Widget>[
-            const SizedBox(width: DsSpacing.settingsChipGap),
-            Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: DsSpacing.settingsChipGap,
-                vertical: DsSpacing.drawerItemSubtitleGap,
-              ),
-              decoration: BoxDecoration(
-                color: c.chipSelectedBg,
-                borderRadius: BorderRadius.circular(DsSpacing.settingsChipGap),
-              ),
-              child: Text(
-                L10n.tr('ui-plugins.s199'),
-                style: DsTypography.caption.copyWith(color: c.chipSelectedFg),
-              ),
+          if (bundle.version.isNotEmpty || bundle.official) ...<Widget>[
+            const SizedBox(height: DsSpacing.drawerItemSubtitleGap),
+            // 版本 + 官方徽标用 Wrap：窄侧栏（288dp）里「v0.3.0-rc.2」+ 徽标
+            // 总宽会略微超过 title 可用宽度，用 Row 会触发 Flutter 红色
+            // 「RIGHT OVERFLOWED BY 1.5 PIXELS」溢出条（真机 2026-12-15）。
+            // Wrap 放不下时把徽标折到下一行，彻底消除溢出。
+            Wrap(
+              spacing: DsSpacing.settingsChipGap,
+              runSpacing: DsSpacing.drawerItemSubtitleGap,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: <Widget>[
+                if (bundle.version.isNotEmpty)
+                  Text(
+                    'v${bundle.version}',
+                    style: DsTypography.caption
+                        .copyWith(color: c.labelTertiary),
+                  ),
+                if (bundle.official) ...<Widget>[
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: DsSpacing.settingsChipGap,
+                      vertical: DsSpacing.drawerItemSubtitleGap,
+                    ),
+                    decoration: BoxDecoration(
+                      color: c.chipSelectedBg,
+                      borderRadius:
+                          BorderRadius.circular(DsSpacing.settingsChipGap),
+                    ),
+                    child: Text(
+                      L10n.tr('ui-plugins.s199'),
+                      style: DsTypography.caption
+                          .copyWith(color: c.chipSelectedFg),
+                    ),
+                  ),
+                ],
+              ],
             ),
           ],
         ],
@@ -582,8 +599,9 @@ class _PluginRow extends StatelessWidget {
                   if (bundle.description.isNotEmpty)
                     Text(
                       bundle.description,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                      // 描述完整显示（真机反馈 2026-12-15「介绍不全」）：
+                      // 不再截成两行带省略号；给宽松上限防异常超长元数据。
+                      maxLines: 12,
                       style: DsTypography.small.copyWith(
                         color: c.labelTertiary,
                       ),
@@ -591,8 +609,7 @@ class _PluginRow extends StatelessWidget {
                   if (note != null)
                     Text(
                       note,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                      maxLines: 8,
                       style: DsTypography.caption.copyWith(
                         color: bundle.errorText.isEmpty
                             ? c.labelTertiary

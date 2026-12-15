@@ -28,6 +28,41 @@ Future<Map<String, dynamic>?> showCreateRoomDialog(
   );
 }
 
+/// 编辑群聊（A7）：名称 / 公告 / 模式 / 成员。回 update-room 的 payload 字段。
+Future<Map<String, dynamic>?> showUpdateRoomDialog(
+  BuildContext context,
+  DsColors colors,
+  DsBotRoomInfo room,
+  List<DsBotInfo> bots,
+) {
+  return showDialog<Map<String, dynamic>>(
+    context: context,
+    builder: (_) => _UpdateRoomDialog(colors: colors, room: room, bots: bots),
+  );
+}
+
+/// 群聊新增成员（A6）：勾选要加入的 Bot。返回待加入的 Bot id 列表，
+/// 由调用方走 update-room 的 add 字段提交（不是 group-new-part）。
+Future<List<String>?> showAddMembersDialog(
+  BuildContext context,
+  DsColors colors,
+  List<DsBotInfo> candidates,
+) async {
+  final result = await showDialog<Map<String, dynamic>>(
+    context: context,
+    builder: (_) => _CreateRoomDialog(
+      colors: colors,
+      bots: candidates,
+      titleKey: 'ds-bot.s77',
+      minSelected: 1,
+      showName: false,
+    ),
+  );
+  if (result == null) return null;
+  final ids = result['members'];
+  return ids is List ? ids.whereType<String>().toList() : null;
+}
+
 class _CreateBotDialog extends StatefulWidget {
   const _CreateBotDialog({required this.colors});
   final DsColors colors;
@@ -100,9 +135,18 @@ class _CreateBotDialogState extends State<_CreateBotDialog> {
 }
 
 class _CreateRoomDialog extends StatefulWidget {
-  const _CreateRoomDialog({required this.colors, required this.bots});
+  const _CreateRoomDialog({
+    required this.colors,
+    required this.bots,
+    this.titleKey = 'ds-bot.s7',
+    this.minSelected = 2,
+    this.showName = true,
+  });
   final DsColors colors;
   final List<DsBotInfo> bots;
+  final String titleKey;
+  final int minSelected;
+  final bool showName;
 
   @override
   State<_CreateRoomDialog> createState() => _CreateRoomDialogState();
@@ -124,8 +168,8 @@ class _CreateRoomDialogState extends State<_CreateRoomDialog> {
     final c = widget.colors;
     return AlertDialog(
       backgroundColor: c.settingsSurface,
-      title: Text(L10n.tr('ds-bot.s7'),
-          style: DsTypography.h4.copyWith(color: c.labelPrimary)),
+        title: Text(L10n.tr(widget.titleKey),
+            style: DsTypography.h4.copyWith(color: c.labelPrimary)),
       content: SizedBox(
         width: 320,
         child: SingleChildScrollView(
@@ -133,8 +177,10 @@ class _CreateRoomDialogState extends State<_CreateRoomDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              _field(_name, L10n.tr('ds-bot.s50'), c),
-              const SizedBox(height: 12),
+              if (widget.showName) ...<Widget>[
+                _field(_name, L10n.tr('ds-bot.s50'), c),
+                const SizedBox(height: 12),
+              ],
               Text(L10n.tr('ds-bot.s18'),
                   style: DsTypography.smallStrong.copyWith(
                     color: c.labelSecondary,
@@ -179,7 +225,7 @@ class _CreateRoomDialogState extends State<_CreateRoomDialog> {
           child: Text(L10n.tr('ds-bot.s17')),
         ),
         FilledButton(
-          onPressed: _selected.length < 2
+          onPressed: _selected.length < widget.minSelected
               ? null
               : () {
                   final name = _name.text.trim();
@@ -189,6 +235,114 @@ class _CreateRoomDialogState extends State<_CreateRoomDialog> {
                     'greet': false,
                   });
                 },
+          child: Text(L10n.tr('ds-bot.s16')),
+        ),
+      ],
+    );
+  }
+}
+
+class _UpdateRoomDialog extends StatefulWidget {
+  const _UpdateRoomDialog({
+    required this.colors,
+    required this.room,
+    required this.bots,
+  });
+  final DsColors colors;
+  final DsBotRoomInfo room;
+  final List<DsBotInfo> bots;
+
+  @override
+  State<_UpdateRoomDialog> createState() => _UpdateRoomDialogState();
+}
+
+class _UpdateRoomDialogState extends State<_UpdateRoomDialog> {
+  late final TextEditingController _name =
+      TextEditingController(text: widget.room.name);
+  late final TextEditingController _notice =
+      TextEditingController(text: widget.room.notice);
+  late String _mode = widget.room.mode.isEmpty ? 'admin' : widget.room.mode;
+  late final Set<String> _selected = widget.room.members.toSet();
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _notice.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.colors;
+    return AlertDialog(
+      backgroundColor: c.settingsSurface,
+      title: Text(L10n.tr('ds-bot.s78'),
+          style: DsTypography.h4.copyWith(color: c.labelPrimary)),
+      content: SizedBox(
+        width: 340,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              _field(_name, L10n.tr('ds-bot.s50'), c),
+              const SizedBox(height: 10),
+              _field(_notice, L10n.tr('ds-bot.s79'), c, maxLines: 3),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: _mode,
+                decoration: InputDecoration(
+                  labelText: L10n.tr('ds-bot.s80'),
+                  isDense: true,
+                ),
+                items: <String>['admin', 'everyone'].map((mode) {
+                  return DropdownMenuItem<String>(
+                    value: mode,
+                    child: Text(mode),
+                  );
+                }).toList(),
+                onChanged: (value) => setState(() => _mode = value ?? 'admin'),
+              ),
+              const SizedBox(height: 12),
+              Text(L10n.tr('ds-bot.s18'),
+                  style: DsTypography.smallStrong.copyWith(
+                    color: c.labelSecondary,
+                  )),
+              for (final bot in widget.bots)
+                CheckboxListTile(
+                  dense: true,
+                  value: _selected.contains(bot.id),
+                  controlAffinity: ListTileControlAffinity.leading,
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(bot.name,
+                      style: DsTypography.small.copyWith(color: c.labelPrimary)),
+                  onChanged: (checked) => setState(() {
+                    if (checked == true) {
+                      _selected.add(bot.id);
+                    } else {
+                      _selected.remove(bot.id);
+                    }
+                  }),
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(L10n.tr('ds-bot.s17')),
+        ),
+        FilledButton(
+          onPressed: _selected.length < 2
+              ? null
+              : () => Navigator.of(context).pop(<String, dynamic>{
+                    'id': widget.room.id,
+                    'name': _name.text.trim(),
+                    'notice': _notice.text.trim(),
+                    'mode': _mode,
+                    'members': _selected.toList(),
+                  }),
           child: Text(L10n.tr('ds-bot.s16')),
         ),
       ],
