@@ -1,14 +1,15 @@
 // 展开思考全文 + 流式追加 + 上下滑：不许在布局/锁树期间 setState。
 //
-// 2026-12-12 真机「在思考过程中，点击展开思考按钮，上下滑动，正文的显示区域
-// 全灰了，也无法恢复」。探针复现出两处框架违规（喷在 debug 下是断言，真机上
-// 静默吞掉后状态就留在半截）：
+// 2026-12-12 用户报「在思考过程中点击展开思考按钮、上下滑动，正文区域整块变灰，
+// 也无法恢复」。上游 asulada/dsh-Chat `496c202` 的复现探针钉住了两处框架违规
+// （本仓同一份代码，已照修）：
 //   1. `_ChatListState._onScrollNotification` 在内容尺寸变化引发的
 //      `beginActivity` 里直接 `setState` → 「Build scheduled during frame」；
 //   2. `StickyCollapseState.unregisterStickyBlock` 被 `StickyHeader.dispose()`
 //      调到，树还锁着就 `notifyListeners` → 「setState called when widget tree
 //      was locked」。
-// 这条用例把当时的动作顺序钉住：展开 → 边流边追加 → 往上滑 → 往下滑。
+// 这两条在 debug 下是断言（真机 release 静默）；用例把动作顺序钉住：展开 →
+// 边流边追加 → 往上滑 → 往下滑，还原任一修复即红。
 library;
 
 import 'package:dshchat/bridge/gateway.dart';

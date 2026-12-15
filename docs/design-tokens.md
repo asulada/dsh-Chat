@@ -198,6 +198,9 @@ App 实测墨迹高（density 3.0）：H1 71px、H2 61px、H3 57px、正文 45px
 | 行最小高度 | 52dp（仿官方 56dp 触控行） | `settingsRowMinHeight` |
 | 图标-文字 / 药丸间距 | 14dp / 7dp | `settingsIconGap` / `settingsChipGap` |
 | 药丸内边距 / 圆角 | 左右 10、上下 6 / 16dp | `settingsChipPadH` / `settingsChipPadV` / `settingsChipRadius` |
+| 分段药丸最小高度 | 40dp（四档拆两行等分，2026-12-12） | `settingsPillHeight` |
+| 分类头图标边长 | 20dp（设置页分类折叠，2026-12-12） | `settingsIconSize` |
+| 分类头与展开体间距 | 14dp（设置页分类折叠，2026-12-12） | `settingsCategoryBodyGap` |
 
 字号 / 主题 / 发送模式等行为偏好见 `lib/design/app_settings.dart`（对照 companion `AppPreferences`）：`normalizeFontScale` 夹 0.8–1.5 且 NaN/Inf→1.0，`effectiveFontScale` 与系统字号相乘（对齐 `AppFontScale.kt` 的 `base.fontScale * appScale`，Flutter 侧用自定义 `TextScaler` 包装 `MediaQuery` 平台 scaler，不覆盖系统无障碍字号）。
 
@@ -215,6 +218,7 @@ App 实测墨迹高（density 3.0）：H1 71px、H2 61px、H3 57px、正文 45px
 | 缩略图删除键直径 | `DsSpacing.composerImageRemoveSize` | 18.0 | 2026-12-03「预览不好点，一点就删除了」：缩略图点击改为看大图，删图只认这枚叉，故从 20 收小一档，把图面留给预览 |
 | 缩略图删除键命中区 | `DsSpacing.composerImageRemoveHit` | 24.0 | 原来补到 32，在 56dp 缩略图上等于盖住右上大半个方块，想点图预览却落在叉上。收成 24（Material 最小可点尺寸），只占角落一块 |
 | 「重新生成 / 失败重试」 | `ChatRetry.kt`（重发最后一条有正文用户消息） | 协议无 regenerate 帧、未接 fork → 采用「重新提问」语义；`lastUserTextBefore()` 纯函数跳过空正文，`regenerateAt(int)` / `retryLast()` |
+| 媒体块间距（图/视频/文件） | `DsSpacing.mediaGap` | 8.0 | 2026-12-08 视频内嵌批次：单条助手消息里多个媒体块（同轮抽的多帧）之间的竖向间距，与 `tabChipGap` 同档；视频控件行内间距也复用它 |
 | 停止运行 | `ChatHeader.kt` → WS `session-cancel` | `GatewayClient.cancelTurn(sessionId)` → `request('session-cancel', {'sessionId'})`；应答 `session-cancelled` 会回显 requestId（不在排除表）可 await |
 | 朗读 / 分享 | companion 无对应能力（全仓 grep 核实） | 官方 App 像素图标保留视觉，但明确 SnackBar「暂不支持」，不留 `() {}` 空实现 |
 
@@ -392,6 +396,8 @@ ioCard/轮尾行/思考行全部复用既有语义色（mdCodeBlockBg/borderL1/b
 
 ### 4.12.1 鸿蒙落点（2026-11-21 移植）
 
+> 历史：ArkTS 工程已于 2026-11-27 移除，现由 Flutter-OH 的同一套 Dart UI 承担。
+
 鸿蒙没有 Flutter 的 `CustomMultiChildLayout`，落点改为「Column + 绝对定位渐隐带」：
 `Column[TopBar, MessageList(layoutWeight 1), Composer]`，Stack 末尾叠一条
 `chatVeilFeather + chatListOverlap` 高的 `LinearGradient`（`bgBase` α0 → 实心，
@@ -428,7 +434,7 @@ ioCard/轮尾行/思考行全部复用既有语义色（mdCodeBlockBg/borderL1/b
 |---|---|---|---|
 | 图形列宽度 | `DsSpacing.thinkLeadWidth` | 24 | dsh-go `StreamRow.lead` |
 | 图形列与文字列间距 | `DsSpacing.thinkColumnGap` | 8 | dsh-go `StreamRow.gap` |
-| 展开正文左缩进 | `DsSpacing.thinkBodyIndent` | 32 | dsh-go `StreamRow.indent`（图形列 + 间距） |
+| 展开正文左缩进 | `DsSpacing.thinkBodyIndent` | 32 | 仅用来把竖线定位到图形列中线（`_Thread._railX`）；正文本身**不再**缩进，宽度跟正文列一致（2026-12-10 用户口径：思考按页面宽度比例，不要固定值） |
 | 展开正文上下留白 | `DsSpacing.thinkBodyPadTop` / `thinkBodyPadBottom` | 4 / 8 | dsh-go ThinkingPill body padding |
 | 展开内容左侧细线宽 | `DsSpacing.thinkRailWidth` | 1 | dsh-go `_RailPainter` |
 | 实时窗口行数 | `DsSpacing.thinkTickerRows` | 3 | dsh-go `ThinkingTicker.rows` |
@@ -453,7 +459,7 @@ ioCard/轮尾行/思考行全部复用既有语义色（mdCodeBlockBg/borderL1/b
 ## 4.14 会话内容搜索 · 抽屉正文命中（2026-11-20 task-8）
 
 抽屉搜索框原先只按**标题**本地过滤；本轮接上内核端点 `session/search`（走
-`dshrb-v1` 通用调用面，见 docs/protocol-conformance.md §4.1），正文命中单独成节。
+`dshrb-v1` 通用调用面，`hello.protocol` 由 hello 帧携带并在 `app/lib/bridge/gateway.dart` 校验），正文命中单独成节。
 
 | 元素 | token | 取值 | 依据 |
 |---|---|---|---|
@@ -609,10 +615,9 @@ turnChangesOf(messages, turn)
 - 「生成文件」里 markdown 相对路径按**本轮最后一次 bash 的 `meta.cwd`** 拼绝对；
   没有 cwd 就跳过，不猜路径。
 - 正在跑的轮次不出卡（`input.streaming && identical(turns.last, turn)`）。
-- 这是对 dsh-go 的对齐实现（dsh-go 的 change_card / artifact_card
-  / turn_summary），**没有**接 `.dsh-mobile` 新插件的
-  `workspace-changes-v1`（REST `/api/changes.summary`、`/api/changes.diff`）——
-  本仓桥 2.13.0 还没有那组端点，等桥升级再切。
+- 这是对 dsh-go 的对齐实现（dsh-go 的 change_card / artifact_card / turn_summary），
+  **已接** `workspace-changes-v1`（`app/lib/bridge/workspace_changes.dart`、
+  `app/lib/ui/workspace_change_source.dart`）；REST `/api/changes.*` 仅兼容回退。
 
 ## 4.18 输入条：多图 · @ 引用 · 任务条（2026-11-21 工单 1–5）
 
@@ -726,6 +731,8 @@ dsh-Go 的「拍照」（本仓原生通道无相机 Intent）、「生成」「
 | `DSpace.chatListOverlap` | 6 | 列表视口伸到输入条上沿下方 6dp（`_ChatLayout.overlap`） |
 | `DSpace.userBubbleMaxFraction` | 0.82 | 用户气泡最大宽 = 可用宽 × 0.82 |
 | `DSpace.bubbleRadius` | 20 | 用户气泡圆角（`AppShape.bubble`） |
+| `DSpace.messageTimeGap` | 4 | 用户气泡与其下方时间戳的间距（2026-12-12，只用户消息有） |
+| `DSpace.attachmentCardPad` / `attachmentCardMaxWidth` | 8 / 240 | 用户气泡里附件卡的内边距 / 最大宽（长文件名省略） |
 | `DSpace.streamLead` / `streamGap` / `streamIndent` | 24 / 8 / 32 | 过程行图形列宽 / 图形→文字 / 文字列起点 |
 | `DSpace.streamMinHeight` / `streamBleed` | 32 / 8 | 过程行最小高 / 点按高亮左右出血 |
 | `DSpace.toolGlyphSize` / `toolGlyphRadius` / `toolGlyphIconSize` | 24 / 7.68 / 14.4 | 过程行图形底块（圆角 = lead × 0.32） |
@@ -945,6 +952,24 @@ release 包里 `ErrorWidget` 默认是**一整块纯灰**（`Color(0xF0C0C0C0)`�
 - **只用常量 token**：面板刻意不读主题、不依赖 `MediaQuery`/继承，少一个依赖就少一次二次崩溃；
   `DsPalette`/`DsTypography` 是纯常量，仍守 §4「禁裸色/裸字号」。
 - 文案带一句自救办法（「切到别的会话再回来可恢复」），后面跟异常首行，便于用户截图报障。
+
+## 4.25 思考/回复「译」按钮（2026-12-11，全部复用既有 token）
+
+按需翻译的入口与译文块（`lib/ui/translate_block.dart`，协议见 bridge issue #33）。
+**没有新增任何色值/字号**：按钮用 `labelTertiary`、译文底用 `bgOverlay`、
+圆角用 `inlineCodeRadius`、内边距用 `inlineCodePadH/V`，都是既有 token。
+
+- 「译」胶囊：高约 20dp（`codeBlockLabel` 13/20 + 上下 2dp），左图标 `Icons.translate`
+  13dp，图标与文字间距 4dp。默认无底色，展开时底 `bgOverlay`（与展开态一致），
+  忙碌时图标位置换 10dp 转圈（`labelTertiary`，描边 1.5）。
+- 译文块：按钮下方 `thinkBodyPadTop` 间距，底 `bgOverlay` + `inlineCodeRadius` 圆角，
+  内边距 `inlineCodePadH`/`codeBlockPadV`；正文 `base`（思考行用 `codeBlockLabel`），
+  文字色 `labelPrimary`，`SelectableText`（可复制）。
+- 失败原因：同一行按钮右侧，`codeBlockLabel` + `labelTertiary`，不占新行。
+- 出不出按钮的判据（`shouldOfferTranslation`）：trim 后 rune 数 ≥ 8；
+  纯空白 / 一个词（`ok`）不出。
+- 位置：思考行**展开全文**下方（收起摘要时不显示，免得每行都多一颗按钮）；
+  助手正文（含流式）末尾、操作条之前。
 
 ## 5. 截图资产（ref/）
 - official-login-page.png 登录页（+86 152 1388 0002 / 验证码输入 / 发送验证码按钮）

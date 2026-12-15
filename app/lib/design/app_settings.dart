@@ -36,14 +36,10 @@ class AppFontScaler implements TextScaler {
   TextScaler clamp({
     double minScaleFactor = 0,
     double maxScaleFactor = double.infinity,
-  }) =>
-      AppFontScaler(
-        base.clamp(
-          minScaleFactor: minScaleFactor,
-          maxScaleFactor: maxScaleFactor,
-        ),
-        appScale,
-      );
+  }) => AppFontScaler(
+    base.clamp(minScaleFactor: minScaleFactor, maxScaleFactor: maxScaleFactor),
+    appScale,
+  );
 
   @override
   bool operator ==(Object other) =>
@@ -107,11 +103,8 @@ enum FoldedReplies {
 
   final String jsonName;
 
-  static FoldedReplies fromJsonName(String? v) =>
-      FoldedReplies.values.firstWhere(
-        (e) => e.jsonName == v,
-        orElse: () => FoldedReplies.all,
-      );
+  static FoldedReplies fromJsonName(String? v) => FoldedReplies.values
+      .firstWhere((e) => e.jsonName == v, orElse: () => FoldedReplies.all);
 }
 
 /// 「工作步骤展示」四档的组聚合方式（官方 Web policy 逆向）：
@@ -154,7 +147,6 @@ class AppSettings extends ChangeNotifier {
   bool _fontFollowsSystem = false;
   BusySendMode _busySendMode = BusySendMode.queue;
   bool _diagLog = true;
-  bool _imageCache = true;
   bool _autoFollow = true;
   WorkStepsDetail _workStepsDetail = WorkStepsDetail.detailed;
   CollapseTiming _collapseTiming = CollapseTiming.completion;
@@ -181,6 +173,18 @@ class AppSettings extends ChangeNotifier {
   /// 代理开关（2026-12-02 用户要求）：**填了地址不等于启用**。关着时检查
   /// 更新与下载一律直连，地址留着——下次打开开关就直接用，不用重填。
   bool _updateProxyEnabled = false;
+  /// iroh 隧道开关（实验性第二通道，默认关；关了行为与以前逐字相同）。
+  bool _irohEnabled = false;
+
+  /// 向桥申报客户端环境（名称/平台/系统/屏幕/语言，默认开）。
+  ///
+  /// 桥可据此把一行 client-brief 注入模型上下文（窄屏适配、客户端语言）；
+  /// 关掉后请求一个字节都不带，行为与未实现前一致。
+  bool _clientBrief = true;
+
+  /// iroh 中继模式：ap（公共）/ custom（自建，必填 https）/ off（不用中继）。
+  String _irohRelayMode = 'ap';
+  String _irohRelayUrl = '';
 
   AppThemeMode get themeMode => _themeMode;
   double get fontScale => _fontScale;
@@ -189,7 +193,6 @@ class AppSettings extends ChangeNotifier {
   bool get diagLog => _diagLog;
 
   /// 正文图片落盘缓存（10 分钟内重复看不再走桥）。
-  bool get imageCache => _imageCache;
 
   /// 新回复到达时自动贴底。关掉后只有自己发消息才滚到底，
   /// 往上翻历史时不会被流式正文拽走。
@@ -205,6 +208,11 @@ class AppSettings extends ChangeNotifier {
 
   /// 真正要用的代理：开关没开就是空串（各调用点只认这一个）。
   String get updateProxyInUse => _updateProxyEnabled ? _updateProxy : '';
+  bool get irohEnabled => _irohEnabled;
+
+  bool get clientBrief => _clientBrief;
+  String get irohRelayMode => _irohRelayMode;
+  String get irohRelayUrl => _irohRelayUrl;
 
   /// 与系统字号相乘的系数：跟随系统时为 1.0（即只用系统无障碍字号），
   /// 否则为应用内设定的缩放（对齐 AppPreferences.effectiveFontScale()）。
@@ -237,21 +245,30 @@ class AppSettings extends ChangeNotifier {
           ? (BusySendMode.values.asNameMap()[bm] ?? BusySendMode.queue)
           : BusySendMode.queue;
       _diagLog = j['diagLog'] != false;
-      _imageCache = j['imageCache'] != false;
+      _clientBrief = j['clientBrief'] != false;
       _autoFollow = j['autoFollow'] != false;
       final wsd = j['workStepsDetail'];
-      _workStepsDetail =
-          WorkStepsDetail.fromJsonName(wsd is String ? wsd : null);
+      _workStepsDetail = WorkStepsDetail.fromJsonName(
+        wsd is String ? wsd : null,
+      );
       final ct = j['collapseTiming'];
       _collapseTiming = CollapseTiming.fromJsonName(ct is String ? ct : null);
       final fr = j['foldedReplies'];
       _foldedReplies = FoldedReplies.fromJsonName(fr is String ? fr : null);
       _codeWorkView = j['codeWorkView'] == true;
       _inputJumpToBottom = j['inputJumpToBottom'] != false;
-      _assetDiskCache = j['assetDiskCache'] != false;
+      _assetDiskCache = (j['assetDiskCache'] ?? j['imageCache']) != false;
       final up = j['updateProxy'];
       _updateProxy = up is String ? up.trim() : '';
       _updateProxyEnabled = j['updateProxyEnabled'] == true;
+      _irohEnabled = j['irohEnabled'] == true;
+      final rm = j['irohRelayMode'];
+      _irohRelayMode =
+          rm is String && (rm == 'ap' || rm == 'custom' || rm == 'off')
+          ? rm
+          : 'ap';
+      final ru = j['irohRelayUrl'];
+      _irohRelayUrl = ru is String ? ru : '';
     }
     notifyListeners();
   }
@@ -267,7 +284,7 @@ class AppSettings extends ChangeNotifier {
           'fontFollowsSystem': _fontFollowsSystem,
           'busySendMode': _busySendMode.name,
           'diagLog': _diagLog,
-          'imageCache': _imageCache,
+          'clientBrief': _clientBrief,
           'autoFollow': _autoFollow,
           'workStepsDetail': _workStepsDetail.jsonName,
           'collapseTiming': _collapseTiming.jsonName,
@@ -277,6 +294,9 @@ class AppSettings extends ChangeNotifier {
           'assetDiskCache': _assetDiskCache,
           'updateProxy': _updateProxy,
           'updateProxyEnabled': _updateProxyEnabled,
+          'irohEnabled': _irohEnabled,
+          'irohRelayMode': _irohRelayMode,
+          'irohRelayUrl': _irohRelayUrl,
         }),
       );
     } catch (_) {
@@ -320,9 +340,9 @@ class AppSettings extends ChangeNotifier {
     _save();
   }
 
-  void setImageCache(bool v) {
-    if (_imageCache == v) return;
-    _imageCache = v;
+  void setClientBrief(bool v) {
+    if (_clientBrief == v) return;
+    _clientBrief = v;
     notifyListeners();
     _save();
   }
@@ -351,6 +371,22 @@ class AppSettings extends ChangeNotifier {
   void setFoldedReplies(FoldedReplies v) {
     if (_foldedReplies == v) return;
     _foldedReplies = v;
+    notifyListeners();
+    _save();
+  }
+
+  void setIrohEnabled(bool v) {
+    if (_irohEnabled == v) return;
+    _irohEnabled = v;
+    notifyListeners();
+    _save();
+  }
+
+  /// 中继模式；`custom` 时地址必须能通过 [validIrohRelayUrl] 才生效（调用方先校验）。
+  void setIrohRelay(String mode, String url) {
+    if (_irohRelayMode == mode && _irohRelayUrl == url) return;
+    _irohRelayMode = mode;
+    _irohRelayUrl = url;
     notifyListeners();
     _save();
   }
@@ -407,7 +443,7 @@ class AppSettings extends ChangeNotifier {
     _fontFollowsSystem = false;
     _busySendMode = BusySendMode.queue;
     _diagLog = true;
-    _imageCache = true;
+    _clientBrief = true;
     _autoFollow = true;
     _workStepsDetail = WorkStepsDetail.detailed;
     _collapseTiming = CollapseTiming.completion;

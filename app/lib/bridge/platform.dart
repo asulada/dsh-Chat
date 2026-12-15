@@ -1,6 +1,10 @@
+import 'dart:io' show File, Platform;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
+
+import '../design/l10n.dart';
 
 /// 原生平台能力通道：系统 TTS 朗读与系统分享（真机反馈 2026-11-04）。
 ///
@@ -26,13 +30,13 @@ class DshPlatform {
   static String get updateStoreName {
     switch (defaultTargetPlatform) {
       case TargetPlatform.ohos:
-        return '华为应用市场（AppGallery）';
+        return L10n.tr('bridge-net.s1');
       case TargetPlatform.iOS:
         return 'App Store';
       case TargetPlatform.android:
-        return '应用商店';
+        return L10n.tr('bridge-net.s2');
       default:
-        return '应用商店';
+        return L10n.tr('bridge-net.s2');
     }
   }
 
@@ -124,16 +128,6 @@ class DshPlatform {
     }
   }
 
-  // ── 文件分享/保存接缝（2026-12-09 随上游同步引入）─────────────────────
-  // 上游的 `ui/file_actions.dart`（DshFileActions）按 [fileSaveShareSupported]
-  // 决定是否在 md/视频/音频页渲染「分享 / 保存到本机」两个按钮；它的原生半边
-  // 是 Android `PlatformMedia.kt`（系统下载器 + FileProvider）与鸿蒙
-  // `platform/FileTransfer.ets`，本仓尚未接线（Android 的 MainActivity.kt
-  // 仍是本仓版本，没有这些 method channel 分支）。
-  // 这里先只把 **Dart 接缝**补齐：闸门关着 → 按钮不渲染，调用一律 false，
-  // 页面保持本仓原有的「打开 / 分享」行为。接原生时改这三处的实现即可，
-  // 调用方（file_actions.dart / md_viewer.dart）不用动。
-
   /// 用系统浏览器打开外部地址（Gitee 授权页 / 会合服务用）。
   ///
   /// 固定 `LaunchMode.externalApplication`：OAuth 的回环回调（127.0.0.1）只有
@@ -149,39 +143,12 @@ class DshPlatform {
     }
   }
 
-  /// 分享与「保存到本机」是否可用：当前三端都未接线 → false。
-  static bool get fileSaveShareSupported => false;
-
-  /// 直接分享远程媒体地址（原生流式下载，不进 Dart 内存）。未接线 → false。
-  static Future<bool> shareUrl({
-    required String name,
-    required String url,
-    String? mime,
-    Map<String, String>? headers,
-  }) async => false;
-
-  /// 把远程媒体保存到本机下载目录。未接线 → false。
-  static Future<bool> saveUrl({
-    required String name,
-    required String url,
-    String? mime,
-    Map<String, String>? headers,
-  }) async => false;
-
-  /// 把内存里的字节保存到本机下载目录。未接线 → false。
-  static Future<bool> saveFile({
-    required String name,
-    required List<int> bytes,
-    String? mime,
-  }) async => false;
-
   /// 调起系统相册/文件选择器选一张图（真机反馈 2026-11-04 第 2 项，
   /// 零依赖方案：Android ACTION_GET_CONTENT，vivo 拦应用内注入但不拦系统选择器）。
   ///
   /// 返回 {path, name, mediaType}（原生侧已按字节魔数定类型，并把内核不收的
   /// HEIC/HEIF/BMP/AVIF 转码成 JPEG/PNG 后复制进应用缓存目录）；
-  /// 失败返回 {error: 中文原因}（不再静默吞掉，docs/huawei-heic-upload-report.md
-  /// §4.4）；用户取消返回 null。
+  /// 失败返回 {error: 中文原因}（不再静默吞掉）；用户取消返回 null。
   static Future<Map<String, String>?> pickImage() async {
     try {
       final r = await _channel
@@ -290,5 +257,130 @@ class DshPlatform {
     } on MissingPluginException {
       return false;
     }
+  }
+
+  /// 文件打开页（md / 视频 / 音频）是否提供「保存到本机」与「分享」。
+  ///
+  /// Android：保存进系统「下载」目录，分享走系统面板（PlatformMedia.kt）。
+  /// iOS：保存走「文件」App 的导出面板，分享走 UIActivityViewController。
+  /// 鸿蒙：系统沙箱与外发都要走系统面板，这批能力尚未接入 → 不显示按钮。
+  static bool get fileSaveShareSupported {
+    switch (defaultTargetPlatform) {
+      case TargetPlatform.android:
+      case TargetPlatform.iOS:
+      case TargetPlatform.ohos:
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  /// 把已读进内存的字节保存到本机（md 等小文件）。
+  /// Android 写「下载」目录，iOS 弹「文件」导出面板。返回是否已保存。
+  static Future<bool> saveFile({
+    required String name,
+    required List<int> bytes,
+    String? mime,
+  }) async {
+    if (name.trim().isEmpty || bytes.isEmpty) return false;
+    try {
+      return await _channel.invokeMethod<bool>('saveFile', {
+            'name': name,
+            'mime': mime ?? '',
+            'bytes': Uint8List.fromList(bytes),
+          }) ??
+          false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  /// 把远程文件保存到本机（视频/音频，几十 MB 也不进 Dart 内存）。
+  ///
+  /// [url] 是可直接下载的完整地址，[headers] 带鉴权头（桥的 token）。
+  /// Android 在原生后台线程边下边写系统「下载」目录（不用 DownloadManager：
+  /// 部分 ROM 没有该服务）；iOS 用 URLSession 下载到临时目录后弹「文件」
+  /// 导出面板。**下载完成才返回**，界面期间要提示「正在保存」。
+  static Future<bool> saveUrl({
+    required String name,
+    required String url,
+    String? mime,
+    Map<String, String> headers = const {},
+  }) async {
+    if (name.trim().isEmpty || url.trim().isEmpty) return false;
+    try {
+      return await _channel.invokeMethod<bool>('saveUrl', {
+            'name': name,
+            'mime': mime ?? '',
+            'url': url,
+            'headers': headers,
+          }) ??
+          false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  /// 分享远程文件（视频/音频）：原生先流式下载到缓存，再拉起系统分享。
+  /// 大文件不会整份读进内存；下载期间本调用不返回（界面给「准备中」）。
+  static Future<bool> shareUrl({
+    required String name,
+    required String url,
+    String? mime,
+    Map<String, String> headers = const {},
+  }) async {
+    if (name.trim().isEmpty || url.trim().isEmpty) return false;
+    try {
+      return await _channel.invokeMethod<bool>('shareUrl', {
+            'name': name,
+            'mime': mime ?? '',
+            'url': url,
+            'headers': headers,
+          }) ??
+          false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  /// iroh sidecar（`libiroh_bridge.so`）的可执行路径；找不到返回 null。
+  ///
+  /// Android 走 `nativeLibraryDir`：APK 里的 `jniLibs/arm64-v8a/lib*.so` 在
+  /// `android:extractNativeLibs="true"`（gradle `useLegacyPackaging = true`）下会被
+  /// 解压到那里且是 755 —— 系统只信这个目录，`filesDir` 里的可执行文件在
+  /// targetSdk≥29 上会被 SELinux 挡住（W^X）。
+  ///
+  /// 桌面端留给调试/自测：环境变量 `DSH_IROH_BIN` 或可执行文件同目录的
+  /// `iroh-serve`。iOS/鸿蒙没有进程概念（返回 null，调用方回落旧路径）。
+  static Future<String?> irohBinaryPath() async {
+    if (Platform.isAndroid) {
+      try {
+        final r = await _channel.invokeMethod<Map<Object?, Object?>>(
+          'irohBinaryPath',
+        );
+        final p = r?['path'] as String?;
+        if (p != null && p.isNotEmpty) return p;
+      } on PlatformException {
+        return null;
+      } on MissingPluginException {
+        return null;
+      }
+      return null;
+    }
+    if (Platform.isLinux || Platform.isMacOS || Platform.isWindows) {
+      final env = Platform.environment['DSH_IROH_BIN'];
+      if (env != null && env.isNotEmpty) return env;
+      final beside = File(Platform.resolvedExecutable).parent.path;
+      final name = Platform.isWindows ? 'iroh-serve.exe' : 'iroh-serve';
+      final candidate = '$beside${Platform.pathSeparator}$name';
+      return File(candidate).existsSync() ? candidate : null;
+    }
+    return null;
   }
 }

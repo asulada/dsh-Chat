@@ -62,11 +62,7 @@ class _RoundIconButton extends StatelessWidget {
   }
 }
 
-/// 长文出口：输入超过可见行数时出现在展开态第二行。
-///
-/// 2026-12-05 真机：原来只有一个无字的 18px 图标，写满长文时用户看不到
-/// 出口在哪，只觉得「文字被截断」。带字之后，「展开编辑」自己就是一个
-/// 说明，点进全屏弹层改完再写回同一条草稿。
+/// 长文出口：输入超过可见行数时出现在展开态第二行（2026-12-05 真机改带字）。
 class _ExpandEditorKey extends StatelessWidget {
   const _ExpandEditorKey({required this.colors, this.onPressed});
 
@@ -93,7 +89,7 @@ class _ExpandEditorKey extends StatelessWidget {
               Icon(Icons.open_in_full, size: 16, color: c.labelPrimary),
               const SizedBox(width: DsSpacing.chipIconGap),
               Text(
-                '展开编辑',
+                L10n.tr('composer.s52'),
                 style: DsTypography.caption.copyWith(color: c.labelPrimary),
               ),
             ],
@@ -106,8 +102,7 @@ class _ExpandEditorKey extends StatelessWidget {
 
 /// 解析选图回传：失败原因优先，其次核对真实 mediaType。
 /// 原生侧已按字节魔数定类型并把 HEIC 等转码；旧版通道没回 mediaType 时
-/// 读缓存字节自己嗅探（华为 DISPLAY_NAME 常无扩展名，不能按文件名猜，
-/// 见 docs/huawei-heic-upload-report.md §4.2）。
+/// 读缓存字节自己嗅探（华为 DISPLAY_NAME 常无扩展名，不能按文件名猜）。
 Future<({String? error, String? mediaType})> resolvePickedImage(
   Map<String, String> picked,
 ) async {
@@ -125,18 +120,14 @@ Future<({String? error, String? mediaType})> resolvePickedImage(
     }
   }
   if (!isSupportedImageMediaType(mediaType)) {
-    return (
-      error: '无法识别的图片格式，请换一张 PNG/JPEG 图片',
-      mediaType: null,
-    );
+    return (error: L10n.tr('composer.s47'), mediaType: null);
   }
   return (error: null, mediaType: mediaType);
 }
 
 /// 选图结果 → 读字节 → base64 暂存。
-/// [picked] 是 DshPlatform.pickImage() / pickImages() 里的一条结果；mediaType
-/// 由原生侧按字节魔数判定并回传（内核不收的格式已转码），这里直接透传，
-/// 不再按文件名扩展名猜。
+/// [picked] 是 DshPlatform.pickImage() 的结果；mediaType 由原生侧按字节魔数
+/// 判定并回传（内核不收的格式已转码），这里直接透传，不再按文件名扩展名猜。
 Future<({String path, String name, String mediaType, String base64})?>
 pickComposerImage(Map<String, String> picked, String mediaType) async {
   final bytes = await File(picked['path']!).readAsBytes();

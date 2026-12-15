@@ -12,6 +12,8 @@ import 'package:flutter/services.dart';
 
 import '../bridge/platform.dart';
 import '../design/tokens.dart';
+import '../design/l10n.dart';
+import 'message_time.dart';
 import 'quote_preview.dart';
 
 /// 消息操作条：复制 / 引用 / 喜欢 / 朗读 / 分享 —— 右侧重新生成。
@@ -27,9 +29,9 @@ class DsMessageActions extends StatefulWidget {
     this.messageSeq = -1,
     this.quoteAuthor = QuoteAuthor.assistant,
     this.messageId,
-    this.onRegenerate,
     this.onFork,
     this.onQuote,
+    this.showTime = false,
   });
 
   final DsColors colors;
@@ -52,11 +54,14 @@ class DsMessageActions extends StatefulWidget {
   /// 消息发送时间（epochMs，第四轮反馈 7）：分享文本尾部附加，
   /// 让分享出去的内容带时间戳。null 不加。
   final int? sentAt;
-  final VoidCallback? onRegenerate;
 
   /// 「从此消息分叉」：仅已落库消息（seq>=0）传入；流式消息没有
   /// 服务端序号，构造层传 null，这一项就不出现。
   final VoidCallback? onFork;
+
+  /// 时间戳是否画在本条操作条尾部（2026-12-13 用户口径：助手回复的时间
+  /// 「放在分叉图标的后面」，不另起一行）。需要 [sentAt] 同时给。
+  final bool showTime;
 
   @override
   State<DsMessageActions> createState() => _DsMessageActionsState();
@@ -82,7 +87,11 @@ class _DsMessageActionsState extends State<DsMessageActions> {
     final ok = await DshPlatform.speak(widget.text);
     if (!messenger.mounted) return;
     messenger.showSnackBar(
-      SnackBar(content: Text(ok ? '正在朗读' : '朗读暂不可用')),
+      SnackBar(
+        content: Text(
+          ok ? L10n.tr('chatrender.s141') : L10n.tr('chatrender.s142'),
+        ),
+      ),
     );
   }
 
@@ -93,12 +102,15 @@ class _DsMessageActionsState extends State<DsMessageActions> {
     final at = widget.sentAt;
     final body = at == null
         ? widget.text
-        : '${widget.text}\n\n—— 发送于 ${formatSentTime(at)}';
+        : L10n.tr('chatrender.s143', {
+            'text': widget.text,
+            'time': formatSentTime(at),
+          });
     final ok = await DshPlatform.share(body);
     if (!messenger.mounted) return;
     if (!ok) {
       messenger.showSnackBar(
-        const SnackBar(content: Text('分享暂不可用')),
+        SnackBar(content: Text(L10n.tr('chatrender.s144'))),
       );
     }
   }
@@ -111,63 +123,70 @@ class _DsMessageActionsState extends State<DsMessageActions> {
     return Transform.translate(
       offset: const Offset(-8, 0),
       child: Padding(
-      padding: const EdgeInsets.only(top: 4),
-      child: Row(
-        children: [
-          _ActionIcon(
-            icon: _copied ? Icons.check : Icons.content_copy_outlined,
-            color: c.labelTertiary,
-            tooltip: _copied ? '已复制' : '复制',
-            onTap: _copy,
-          ),
-          if (widget.onQuote != null && _hasVisibleText(widget.text))
+        padding: const EdgeInsets.only(top: 4),
+        child: Row(
+          children: [
             _ActionIcon(
-              icon: Icons.format_quote_outlined,
+              icon: _copied ? Icons.check : Icons.content_copy_outlined,
               color: c.labelTertiary,
-              tooltip: '引用',
-              onTap: () => widget.onQuote!(
-                QuoteTarget(
-                  messageSeq: widget.messageSeq,
-                  author: widget.quoteAuthor,
-                  text: widget.text,
-                  messageId: widget.messageId,
+              tooltip: _copied
+                  ? L10n.tr('chatrender.s18')
+                  : L10n.tr('chatrender.s19'),
+              onTap: _copy,
+            ),
+            if (widget.onQuote != null && _hasVisibleText(widget.text))
+              _ActionIcon(
+                icon: Icons.format_quote_outlined,
+                color: c.labelTertiary,
+                tooltip: L10n.tr('chatrender.s145'),
+                onTap: () => widget.onQuote!(
+                  QuoteTarget(
+                    messageSeq: widget.messageSeq,
+                    author: widget.quoteAuthor,
+                    text: widget.text,
+                    messageId: widget.messageId,
+                  ),
                 ),
               ),
-            ),
-          _ActionIcon(
-            icon: _liked ? Icons.thumb_up_alt : Icons.thumb_up_alt_outlined,
-            color: _liked ? c.brand : c.labelTertiary,
-            tooltip: '喜欢',
-            onTap: () => setState(() => _liked = !_liked),
-          ),
-          _ActionIcon(
-            icon: Icons.volume_up_outlined,
-            color: c.labelTertiary,
-            tooltip: '朗读',
-            onTap: () => _speak(context),
-          ),
-          _ActionIcon(
-            icon: Icons.share_outlined,
-            color: c.labelTertiary,
-            tooltip: '分享',
-            onTap: () => _share(context),
-          ),
-          if (widget.onFork != null)
             _ActionIcon(
-              icon: Icons.call_split,
-              color: c.labelTertiary,
-              tooltip: '从此消息分叉',
-              onTap: widget.onFork,
+              icon: _liked ? Icons.thumb_up_alt : Icons.thumb_up_alt_outlined,
+              color: _liked ? c.brand : c.labelTertiary,
+              tooltip: L10n.tr('chatrender.s146'),
+              onTap: () => setState(() => _liked = !_liked),
             ),
-          const Spacer(),
-          _ActionIcon(
-            icon: Icons.refresh,
-            color: c.labelTertiary,
-            tooltip: '重新生成',
-            onTap: widget.onRegenerate,
-          ),
-        ],
-      ),
+            _ActionIcon(
+              icon: Icons.volume_up_outlined,
+              color: c.labelTertiary,
+              tooltip: L10n.tr('chatrender.s147'),
+              onTap: () => _speak(context),
+            ),
+            _ActionIcon(
+              icon: Icons.share_outlined,
+              color: c.labelTertiary,
+              tooltip: L10n.tr('chatrender.s148'),
+              onTap: () => _share(context),
+            ),
+            if (widget.onFork != null)
+              _ActionIcon(
+                icon: Icons.call_split,
+                color: c.labelTertiary,
+                tooltip: L10n.tr('chatrender.s149'),
+                onTap: widget.onFork,
+              ),
+            // 2026-12-13 用户口径：回复的时间放在分叉图标**后面**（同一行尾部），
+            // 不再另起一行右对齐；用户消息仍走气泡下方那行。
+            if (widget.showTime && widget.sentAt != null)
+              Padding(
+                padding: const EdgeInsets.only(left: DsSpacing.actionTimeGap),
+                child: Text(
+                  messageTimeLabel(widget.sentAt!),
+                  style: DsTypography.caption.copyWith(color: c.labelTertiary),
+                ),
+              ),
+            // 2026-12-12 用户口径：助手回复后面的「重新生成 / 重试」图标拿掉。
+            // （失败重试仍在错误条上，见 chat_rows.dart 的 ErrorRow。）
+          ],
+        ),
       ),
     );
   }
@@ -188,10 +207,11 @@ String formatSentTime(int epochMs) {
 ///
 /// 历史里存在只带零宽字符的助手消息（工具轮的空正文），`trim()` 不认
 /// ZWSP，会让「引用」入口出现在一条看起来没有文字的消息上。
-bool _hasVisibleText(String raw) =>
-    raw.replaceAll(_invisible, '').isNotEmpty;
+bool _hasVisibleText(String raw) => raw.replaceAll(_invisible, '').isNotEmpty;
 
-final RegExp _invisible = RegExp(r'[\s\u200B\u200C\u200D\u2060\uFE0E\uFE0F\uFEFF]');
+final RegExp _invisible = RegExp(
+  r'[\s\u200B\u200C\u200D\u2060\uFE0E\uFE0F\uFEFF]',
+);
 
 class _ActionIcon extends StatelessWidget {
   const _ActionIcon({

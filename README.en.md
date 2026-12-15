@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/promo-16x9.en.png" alt="dsh-Chat: new chat, session drawer and settings on Android, iOS and HarmonyOS" width="100%">
+  <img src="assets/promo-16x9.en.png" alt="dsh-Chat main screens (illustrative)" width="100%">
 </p>
 
 <p align="center">
@@ -43,12 +43,12 @@ bundle id — belongs to this project.
 <p align="center">
   <a href="assets/screenshots/chat.png"><img src="assets/screenshots/chat.png" width="270" alt="New chat: working directory, suggestion cards and the composer"></a>
   <a href="assets/screenshots/sessions.png"><img src="assets/screenshots/sessions.png" width="270" alt="Session drawer: search, groups, running / pending / unread filters and the archived toggle"></a>
-  <a href="assets/screenshots/settings.png"><img src="assets/screenshots/settings.png" width="270" alt="Settings: appearance, font scale and work-step detail"></a>
+  <a href="assets/screenshots/settings.png"><img src="assets/screenshots/settings.png" width="270" alt="Settings: six collapsible sections (connection & devices / workspace / appearance & language / chat & workflow / notifications / diagnostics & about)"></a>
 </p>
 
 Left: chat, with Markdown, tool calls, process groups and a “changed N files” card on one timeline.
 Middle: the session drawer, with search, date groups, running/waiting/unread filters and the current bridge.
-Right: settings, with connection state, device permissions, appearance and notifications; the device id is redacted.
+Right: settings, with six collapsible sections (connection & devices / workspace / appearance & language / chat & workflow / notifications / diagnostics & about); only one section is open at a time, and the device id is redacted.
 
 > Screenshots taken on HarmonyOS hardware (API 26). Android and HarmonyOS share the same Flutter UI;
 > iOS has the native bridge but has not gone through on-device visual verification yet.
@@ -75,6 +75,13 @@ Right: settings, with connection state, device permissions, appearance and notif
 - **Endpoint probing on reconnect**: LAN, virtual networks (Tailscale etc.), Cloudflare tunnel and
   direct IPv6 (`http://[<IPv6>]:3090`) can all be candidates; the app probes them and picks the
   fastest reachable one, with the failure reason shown inline. Global-unicast IPv6 counts as public.
+- **Multiple bridges**: when one Gitee account has several bridges (home, office, and more later),
+  the connect page lists all of them (name / bridge version / address count / updated) so you pick one
+  before pairing; once connected, **Switch host** at the bottom of the session drawer moves you to
+  another, and the same sheet adds or removes hosts. Switching connects to the new bridge first and
+  only then tears down the old one, so a failure leaves the current session untouched.
+  **Every bridge must run ≥ 2.27.0** to show up in that list; a bridge that has not upgraded still
+  comes from the legacy single-file path and the client de-duplicates it.
 - **Device capabilities**: local notifications (done / failed / waiting for approval / waiting for an
   answer), TTS, system sharing, photo picker, file opening and a private app directory. Android also
   supports in-app download/install; iOS and HarmonyOS update through their stores.
@@ -85,11 +92,13 @@ Right: settings, with connection state, device permissions, appearance and notif
 
 | Platform | Status |
 |---|---|
-| **Android** | **Verified on Android hardware**: pairing, auto-reconnect, streaming, Markdown, tool details, process groups, thinking, question cards, drawer, dark mode and sharing. v1.0.39 APK is 26.8 MB |
+| **Android** | **Verified on Android hardware**: pairing, auto-reconnect, streaming, Markdown, tool details, process groups, thinking, question cards, drawer, dark mode and sharing. v1.0.62 APK is 18.0 MB |
 | **iOS** | Native bridge covers IANA time zone, private directory, notifications, TTS, sharing, image picker and file opening. CI builds an unsigned IPA. **Not verified on an iPhone**; updates go through the App Store |
 | **HarmonyOS** | **Flutter-OH build verified on HarmonyOS hardware / API 26**: pairing, chat, sessions, sharing, TTS, picker and notifications (including tap-to-return) passed. Release distribution needs an AGC certificate/profile |
 
-Current version: `app/pubspec.yaml` is `1.0.47-asulada.3+54` (tag `v1.0.47-asulada.3`) — the fork tracks the upstream line and tags its own builds `-asulada.N` pre-releases, so a build can be told apart from upstream (see [`docs/project/RELEASE.md`](docs/project/RELEASE.md) §0.1). The fork publishes on [its own Release page](https://github.com/asulada/dsh-Chat/releases); upstream has shipped `v1.0.48`, whose source is already merged here, and the next fork release picks up that base as `v1.0.48-asulada.N`.
+Current version: `app/pubspec.yaml` is `1.0.55-asulada.3+61` (tag `v1.0.55-asulada.3`) — the fork tracks the upstream line and tags its own builds `-asulada.N` pre-releases, so a build can be told apart from upstream (see [`docs/project/RELEASE.md`](docs/project/RELEASE.md) §0.1). The fork publishes on [its own Release page](https://github.com/asulada/dsh-Chat/releases); upstream has shipped `v2.0.0`, whose source is already merged here, and the next fork release picks up that base as `2.0.0-asulada.N`.
+
+Minimum DSH version: **`0.3.0-rc.1`** (upstream 2.0.0 pairs with bridge `3.0.0`). Deployments whose kernel is still older should stay on the previous release (`v1.0.64`) rather than upgrade to this one. See the bridge repository README for the authoritative protocol and kernel threshold.
 
 ## Download and install
 
@@ -109,12 +118,17 @@ Latest **v1.0.47-asulada.3** (this repository's GitHub Release; HAP / APP and th
 ## First connection
 
 1. Install and enable [`dsh-remote-bridge`](https://github.com/asulada/dsh-remote-bridge)
-   (requires **≥ 2.10.0**, protocol v3) on the desktop, then open **Phone settings → Remote access**.
+   (requires **≥ 3.0.0**, protocol v3; bridge 3.0.0 requires DSH kernel ≥ `0.3.0-rc.1`) on the desktop, then open **Phone settings → Remote access**.
 2. On the phone, open dsh-Chat and enter the bridge URL, e.g. `http://<host>:3090`
    (IPv6: `http://[<IPv6>]:3090`). On Android you can also run
    `adb reverse tcp:3090 tcp:3090` and use `http://127.0.0.1:3090`.
 3. Paste the one-time pairing code and tap **Pair and connect**. Credentials are stored locally and
    the app reconnects automatically afterwards.
+
+   If the bridge runs the rendezvous service (**Phone settings → Public services → Rendezvous**), you
+   can skip steps 2 and 3: tap **Fetch address with Gitee account**, sign in with the same Gitee
+   account, and the app pulls the address and pairs itself — and keeps following it when it changes.
+   With several bridges on the account it asks which one first (see **Multiple bridges** above).
 
 ## Remote access over IPv6 (optional)
 
@@ -210,14 +224,14 @@ candidates in the probe-and-pick before reconnecting.
 
 ## Build from source
 
-You need Flutter-OH `3.50.0+ohos-1.3.3`, the Android SDK and JDK 17; building the HarmonyOS HAP also
+You need Flutter-OH `3.50.0+ohos-1.4.3`, the Android SDK and JDK 17; building the HarmonyOS HAP also
 needs HarmonyOS SDK API 26. The SDKs are not bundled in this repository.
 
 ```sh
 cd app
 flutter pub get
 flutter analyze
-flutter test                # 616 cases
+flutter test                # 1381 cases
 
 flutter build apk --release --target-platform android-arm64
 flutter build hap --release --no-codesign
@@ -232,7 +246,7 @@ flutter build hap --release --no-codesign
 
 | Workflow | What it does |
 |---|---|
-| [`ci.yml`](.github/workflows/ci.yml) | `docs-check` + `flutter analyze` + `flutter test` (616); uses the Flutter-OH SDK |
+| [`ci.yml`](.github/workflows/ci.yml) | `docs-check` + `flutter analyze` + `flutter test` (1381); uses the Flutter-OH SDK |
 | [`release.yml`](.github/workflows/release.yml) | On a tag: Ubuntu builds the APK, `macos-15` builds an unsigned IPA; HAP is an optional self-hosted job (`BUILD_HAP=true` plus a real HarmonyOS SDK) |
 
 Source, issues, releases and CI all live on GitHub: push a tag, `release.yml` builds the packages
@@ -260,7 +274,7 @@ dsh-Chat/
 - **HarmonyOS release signing**: a release HAP signed with the project certificate can fail with
   `signature verification failed due to not trusted app source` on some devices. Distribution needs
   an AGC certificate/profile.
-- **App label**: v1.0.36 and earlier HAPs still show `dshchat` on the launcher; v1.0.38 and later use `DSH Chat`.
+- **App label**: v1.0.36 and earlier HAPs still show `dshchat` on the launcher; v1.0.37 and later use `DSH Chat`.
 - **Toolchain is pinned**: all three platforms share the Flutter-OH SDK; replacing it with upstream
   stable breaks the ohos forks.
 - **Updates**: only Android supports in-app download/install; iOS and HarmonyOS use their stores.

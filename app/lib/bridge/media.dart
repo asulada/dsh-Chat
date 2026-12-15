@@ -20,6 +20,8 @@
 ///    分类，非图片一律降级成「文件行」，不崩不空。
 library;
 
+import '../design/l10n.dart';
+
 /// 一条媒体块。
 /// 正文里 markdown 图片语法指向的目标（`![alt](D:\\a\\b.png)` 里的 `D:\\a\\b.png`）。
 ///
@@ -87,10 +89,10 @@ class ContentMediaRef {
 
   /// 中文类型标签（界面上不显示裸 MIME）。
   String get kindLabel {
-    if (isImage) return '图片';
-    if (isVideo) return '视频';
-    if (isAudio) return '音频';
-    return '文件';
+    if (isImage) return L10n.tr('bridge-core.s130');
+    if (isVideo) return L10n.tr('bridge-core.s131');
+    if (isAudio) return L10n.tr('bridge-core.s132');
+    return L10n.tr('bridge-core.s133');
   }
 
   Map<String, dynamic> toJson() => {
@@ -177,3 +179,47 @@ List<ContentMediaRef> mediaRefsOf(dynamic content) {
 
 /// 单条消息最多渲染几条媒体块（与桥 `MEDIA_BLOCK_MAX_PER_MESSAGE` 同值）。
 const int maxMediaPerMessage = 8;
+
+/// 单条用户消息最多渲染几个附件卡（粘贴长文 + 选中的文件合计）。
+const int maxAttachmentsPerMessage = 4;
+
+/// 正文「裸媒体路径」降级显示的上限（桥没投影媒体块时，视频/音频只留 3 条）。
+const int maxMediaFromText = 3;
+
+/// 路径 token：从 `/` 起，到空白或常见中英文标点为止。
+/// 前面不能是路径字符（`./x.mp4`、`out/x.mp4` 里的斜杠都不算绝对路径起点）。
+final RegExp _pathToken = RegExp(
+  r'(?<![A-Za-z0-9._~-])/[^\s`"<>()\[\]{}（），。；：！？【】]+',
+);
+
+/// 从助手正文里认出**绝对路径形式的视频/音频文件**。
+///
+/// 桥把媒体投影成 `type:'media'` 块之前，助手回复里的 `../out.mp4` 只是一段
+/// 纯文本；客户端按「以 `/` 开头 + 扩展名是已知视频/音频」做**降级**识别，
+/// 让真机至少能点开播。图片不在其列（图片有自己的 image 块/handoff 通道）。
+///
+/// 误判兜底在 UI 侧：`DsInlineMediaFromText` 会先 `roots/resolve`，解析不到
+/// 的文件直接不显示，正文一个字不改。
+List<ContentMediaRef> mediaRefsFromText(String text) {
+  if (text.isEmpty) return const [];
+  final out = <ContentMediaRef>[];
+  final seen = <String>{};
+  for (final match in _pathToken.allMatches(text)) {
+    var path = match.group(0)!;
+    // 句末标点（英文逗号/句号/分号）不算路径。
+    while (path.isNotEmpty && '.,;:!?'.contains(path[path.length - 1])) {
+      path = path.substring(0, path.length - 1);
+    }
+    if (path.length < 2) continue;
+    final mediaType = mediaTypeForName(baseNameOf(path));
+    if (!mediaType.startsWith('video/') && !mediaType.startsWith('audio/')) {
+      continue;
+    }
+    if (!seen.add(path)) continue;
+    out.add(
+      ContentMediaRef(mediaType: mediaType, path: path, name: baseNameOf(path)),
+    );
+    if (out.length >= maxMediaFromText) break;
+  }
+  return out;
+}

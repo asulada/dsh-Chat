@@ -9,22 +9,25 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../design/tokens.dart';
+import '../design/l10n.dart';
 
 /// 引用来源：谁说的。
 ///
 /// 官方界面的引用横幅用「你 / 助手」区分；存枚举而不是字符串，
 /// 免得调用方各自写 '你' / 'user' 造成口径漂移。
 enum QuoteAuthor {
-  you('你'),
-  assistant('助手'),
+  you('chatrender.s161'),
+  assistant('chatrender.s162'),
 
-  /// 正文里框选出来的片段（2026-12-01）：不归属某一条消息，只标「正文」。
-  body('正文');
+  /// 正文里框选出来的片段（2026-12-08）：不归属某一条消息，只标「正文」。
+  body('chatrender.s163');
 
-  const QuoteAuthor(this.label);
+  const QuoteAuthor(this._key);
 
   /// 展示与发送文案里的称呼。
-  final String label;
+  String get label => L10n.tr(_key);
+
+  final String _key;
 }
 
 /// 一条被引用的消息（不可变）。
@@ -111,8 +114,8 @@ class QuoteTarget {
 
   /// 发送文案里的引用头，比横幅多一对全角括号（与既有格式一致）。
   String get composeLabel => messageSeq < 0
-      ? '引用（${author.label}）'
-      : '引用（#$messageSeq ${author.label}）';
+      ? L10n.tr('chatrender.s164', {'author': author.label})
+      : L10n.tr('chatrender.s165', {'seq': messageSeq, 'author': author.label});
 
   static String _clip(String raw) {
     final runes = raw.runes;
@@ -146,20 +149,21 @@ List<ContextMenuButtonItem> selectionQuoteMenuItems(
   VoidCallback onQuote,
 ) {
   return <ContextMenuButtonItem>[
-    ContextMenuButtonItem(label: '引用', onPressed: onQuote),
+    ContextMenuButtonItem(label: L10n.tr('chatrender.s145'), onPressed: onQuote),
     ...platformItems,
   ];
 }
 
 /// 8 行以内不折叠；超过 20 行时保留首尾各 8 行，中间用「…」占一行。
 const _foldThreshold = 20;
+
 /// 横幅正文：只有零宽字符/空白时给一句可读兜底，避免看起来是空条。
 String _visiblePreview(String raw) {
   final stripped = raw.replaceAll(
     RegExp(r'[\s\u200B\u200C\u200D\u2060\uFE0E\uFE0F\uFEFF]'),
     '',
   );
-  return stripped.isEmpty ? '（无文字内容）' : raw;
+  return stripped.isEmpty ? L10n.tr('chatrender.s167') : raw;
 }
 
 const _foldHead = 8;
@@ -310,7 +314,7 @@ class _ClearButton extends StatelessWidget {
   Widget build(BuildContext context) {
     // 28 点击格：36 会把两行横幅撑得过高，28 仍比关闭图标（16）大一圈。
     return Tooltip(
-      message: '取消引用',
+      message: L10n.tr('chatrender.s169'),
       child: InkResponse(
         onTap: onClear,
         radius: 16,

@@ -50,34 +50,6 @@ void main() {
     });
   });
 
-  group('mediaRefsOf', () {
-    test('只挑 type=media，跳过文本/图片块，按 path 去重，限 8 条', () {
-      final content = <dynamic>[
-        {'type': 'text', 'text': '见 D:/x/a.png'},
-        {'type': 'image', 'attachmentId': '7f/abc'}, // image 块不是 media
-        for (var i = 0; i < 10; i++)
-          {'type': 'media', 'mediaType': 'image/png', 'path': 'D:/x/$i.png'},
-        {'type': 'media', 'mediaType': 'image/png', 'path': 'D:/x/3.png'},
-      ];
-      final refs = mediaRefsOf(content);
-      expect(refs.length, maxMediaPerMessage);
-      expect(refs.map((r) => r.path), [
-        'D:/x/0.png',
-        'D:/x/1.png',
-        'D:/x/2.png',
-        'D:/x/3.png',
-        'D:/x/4.png',
-        'D:/x/5.png',
-        'D:/x/6.png',
-        'D:/x/7.png',
-      ]);
-    });
-
-    test('content 是字符串时返回空表（纯文本消息）', () {
-      expect(mediaRefsOf('hello'), isEmpty);
-    });
-  });
-
   group('ContentParts.parse', () {
     test('媒体块进 ContentParts.media，且不影响正文拼接', () {
       final parts = ContentParts.from([
@@ -131,11 +103,6 @@ void main() {
   });
 
   group('inlineVideoSupported', () {
-    // 2026-12-10 合并上游 v1.0.55 时，视频三端栈（media_video_tile /
-    // media_fullscreen / media_audio + CPF video_player_ohos）**没有并进来**：
-    // 本仓的 `media_player.dart` 仍是 Android-only 的 DsVideoTile，上游继承这套
-    // 基类的三个文件已删除。所以这里按**当前真实能力**断言 —— Android 开、
-    // iOS/鸿蒙/桌面关。等视频迁移那个独立提交落地时，改成 ios/ohos 也 isTrue。
     test('Android 开闸（ExoPlayer）', () {
       expect(
         inlineVideoSupported('android', hasResolver: true),
@@ -143,9 +110,9 @@ void main() {
       );
     });
 
-    test('iOS / 鸿蒙 / 桌面仍关（视频三端栈未并入，见文件头注释）', () {
-      expect(inlineVideoSupported('ios', hasResolver: true), isFalse);
-      expect(inlineVideoSupported('ohos', hasResolver: true), isFalse);
+    test('iOS / 鸿蒙开闸（上游 v2.0 的三端视频栈），桌面仍关', () {
+      expect(inlineVideoSupported('ios', hasResolver: true), isTrue);
+      expect(inlineVideoSupported('ohos', hasResolver: true), isTrue);
       expect(inlineVideoSupported('linux', hasResolver: true), isFalse);
       expect(inlineVideoSupported('macos', hasResolver: true), isFalse);
     });

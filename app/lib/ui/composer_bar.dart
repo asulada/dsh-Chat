@@ -3,12 +3,9 @@
 part of 'composer.dart';
 
 /// 输入容器（白浮层卡）：单行收起（没有输入）⇄ 双行展开（有文字/待发图）。
-///
-/// 几何交给 [_ComposerRows] 补间（对照 dsh-go `Composer`）：收起态是
-/// `(+) 文字 … (环)(↑)` 的一行胶囊，展开后文字独占第一行，`+`、模型 chip、
-/// 上下文环、发送键落到第二行。纯展示 + 回调上行，状态都在
-/// ComposerState；开合只看内容（`controller.text` / `hasImages`），
-/// 不看焦点——用户要求「无输入默认收缩单行」。
+/// 几何交给 [_ComposerRows] 补间：收起态是一行胶囊，展开后文字独占第一行，
+/// `+`、模型 chip、图片 chip、上下文环、发送键落到第二行。开合只看内容
+/// （`controller.text` / `pendingImageNames`），不看焦点——无输入默认收缩单行。
 class _ComposerBar extends StatefulWidget {
   const _ComposerBar({
     required this.colors,
@@ -107,8 +104,7 @@ class _ComposerBarState extends State<_ComposerBar>
 
   /// 展开态：有文字或有待发图片。空输入一律单行收起。
   bool get _expanded =>
-      widget.controller.text.trim().isNotEmpty ||
-      widget.hasPendingImages;
+      widget.controller.text.trim().isNotEmpty || widget.hasPendingImages;
 
   @override
   void initState() {
@@ -144,12 +140,8 @@ class _ComposerBarState extends State<_ComposerBar>
     }
   }
 
-  /// 输入框可见行数上限：最多 9 行，且不超过键盘上方可用高度的 2/5
+  /// 输入框可见行数上限：最多 6 行，且不超过键盘上方可用高度的 2/5
   /// （对照 dsh-go `Composer.linesFor`）。
-  ///
-  /// 上限 2026-12-05 从 6 提到 9：真机上写一段长文，输入框到 6 行就不再长高，
-  /// 后面的字只能靠在框里滚，看着就是「文字被截断」。计算式里的 0.4 仍兜住
-  /// 矮屏/大字号（键盘弹出后可写高度变小，行数跟着降，不会把正文挤没）。
   int _maxLines(BuildContext context) {
     final media = MediaQuery.of(context);
     final available = media.size.height - media.viewInsets.bottom;
@@ -195,8 +187,7 @@ class _ComposerBarState extends State<_ComposerBar>
         maxLines: maxLines,
         keyboardType: TextInputType.multiline,
         textInputAction: TextInputAction.newline,
-        // 光标滚到自己那一行时，别贴着框的上/下边缘裁——Flutter 默认
-        // 只保证「光标露出来」，半行字被切掉看着就像文字被截断（2026-12-05）。
+        // 光标滚到自己那一行时别贴着框边裁（2026-12-05 真机）。
         scrollPadding: const EdgeInsets.symmetric(
           vertical: DsSpacing.composerKeyGap,
         ),
@@ -211,12 +202,12 @@ class _ComposerBarState extends State<_ComposerBar>
           hintText:
               _speechStatus ??
               (!widget.enabled
-                  ? '未连接到 bridge'
+                  ? L10n.tr('composer.s48')
                   : widget.answering
-                  ? '直接回答上面的提问…'
+                  ? L10n.tr('composer.s49')
                   : widget.streaming
-                  ? '生成中 · 可直接插话'
-                  : '给 DSH 发消息…'),
+                  ? L10n.tr('composer.s50')
+                  : L10n.tr('composer.s51')),
           hintStyle: DsTypography.inputPlaceholder.copyWith(
             color: c.inputHintText,
           ),
@@ -229,42 +220,56 @@ class _ComposerBarState extends State<_ComposerBar>
     );
   }
 
-  /// 展开后的第二行：模型 chip + 「展开编辑」。
+  /// 展开后的第二行：模型 chip / 待发图片 / 「展开编辑」。
   ///
   /// 收起态由 [_ComposerRows] 整行隐藏；`Spacer` 保证没有左侧内容时右侧键
-  /// 仍贴边。待发图片不在这行——2026-11-28 挪到输入条上方的
-  /// [_PendingImageStrip]，这一行不再有被挤到看不出内容的 flex 子项。
+  /// 仍贴边。图片区用 `Expanded + 横向滚动`，多图/长文件名不会撑破输入条。
   Widget _footer(DsColors c, bool overflows) {
-    return Row(
-      children: [
-        // 模型 chip：固定上限宽度，绝不参与 flex 分配——否则窄屏时
-        // 会挤走右侧按钮（工单 2 回归）。
-        if (widget.onPickModel != null)
-          ConstrainedBox(
-            constraints: const BoxConstraints(
-              maxWidth: DsSpacing.composerModelChipMaxWidth,
-            ),
-            child: ComposerModelChip(
-              colors: c,
-              modelLabel: widget.modelLabel,
-              enabled: widget.enabled,
-              onTap: widget.onPickModel!,
-            ),
+    // 第二行可用宽由 [_RenderComposerRows] 扣掉左右键后给出，窄屏（346dp）
+    // 且右侧多出「定时」键时只剩 ~118dp：模型 chip 若仍按 140 上限铺开，
+    // 这一行就会溢出 18px（2026-12-12 真机截图里的 OVERFLOWED BY 18 PIXELS）。
+    // 所以按实际可用宽再收一次：永远给右侧出口键留位。
+    return LayoutBuilder(
+      builder: (context, box) {
+        final exitWidth = overflows ? _exitKeyWidth : 0.0;
+        final chipMax = math.max(
+          0.0,
+          math.min(
+            DsSpacing.composerModelChipMaxWidth,
+            box.maxWidth - exitWidth,
           ),
-        // 待发送图片画在输入条上方的缩略图带里（`composer_images.dart`），
-        // 第二行只剩模型 chip 与右侧按钮，中间永远是一个撑开的 Spacer。
-        const Spacer(),
-        // 输入超过可见行数：给一个明确出口，长文可以进全屏编辑。
-        // 2026-12-05 真机：原来只有一个 18px 的小图标，长文写满以后用户
-        // 根本看不出「还能展开」，只感到文字被截断。改成带字的键。
-        if (overflows)
-          Padding(
-            padding: const EdgeInsets.only(right: 2),
-            child: _ExpandEditorKey(colors: c, onPressed: _openLongEditor),
-          ),
-      ],
+        );
+        return Row(
+          children: [
+            // 模型 chip：固定上限宽度，绝不参与 flex 分配——否则多图和窄屏时
+            // 会挤走右侧按钮（工单 2 回归）。
+            if (widget.onPickModel != null)
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: chipMax),
+                child: ComposerModelChip(
+                  colors: c,
+                  modelLabel: widget.modelLabel,
+                  enabled: widget.enabled,
+                  onTap: widget.onPickModel!,
+                ),
+              ),
+            // 待发送图片画在输入条上方的缩略图带里（`composer_images.dart`），
+            // 第二行只剩模型 chip 与右侧按钮，中间永远是一个撑开的 Spacer。
+            const Spacer(),
+            // 输入超过可见行数：给一个明确出口，长文可以进全屏编辑。
+            if (overflows)
+              Padding(
+                padding: const EdgeInsets.only(right: 2),
+                child: _ExpandEditorKey(colors: c, onPressed: _openLongEditor),
+              ),
+          ],
+        );
+      },
     );
   }
+
+  /// 展开出口键占的宽（带字键约 104 + 右侧 2dp 留白），给 chip 收窄时留位。
+  static const double _exitKeyWidth = 106.0;
 
   /// 话筒状态回调：录音/转写提示语进 hint，触发输入条重建。
   void _onSpeechStatus(String? status) {
@@ -318,21 +323,13 @@ class _ComposerBarState extends State<_ComposerBar>
       mainAxisSize: MainAxisSize.min,
       children: [
         if (widget.showSchedule) ...[
-          _ComposerScheduleKey(
-            colors: c,
-            onTap: widget.onOpenSchedule,
-          ),
+          _ComposerScheduleKey(colors: c, onTap: widget.onOpenSchedule),
           const SizedBox(width: DsSpacing.composerButtonGap),
         ],
-        // streaming 必须一路传下去：环形只在「轮末（streaming 由真变假）」
-        // 重拉用量（2026-12-04 真机：新会话永远不显示占用量——新会话的
-        // sessionId 是发第一条时才有的，那时首轮请求还没结束，桥还没写
-        // contextPressure，拿到 null 就再也不重拉，环永远是空的）。
         ComposerUsageRing(
           colors: c,
           gateway: widget.gateway,
           sessionId: widget.sessionId,
-          streaming: widget.streaming,
         ),
         const SizedBox(width: DsSpacing.composerButtonGap),
         switch (widget.sendState) {
@@ -433,22 +430,21 @@ Future<bool?> confirmFullPermission(BuildContext context, DsColors c) {
     context: context,
     builder: (context) => AlertDialog(
       backgroundColor: c.settingsSurface,
-      title: const Text('切换到完全权限？'),
-      content: const Text('该档位不受沙箱限制，代理可以直接执行任何操作。'),
+      title: Text(L10n.tr('composer.s53')),
+      content: Text(L10n.tr('composer.s54')),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context, false),
-          child: const Text('取消'),
+          child: Text(L10n.tr('composer.s55')),
         ),
         TextButton(
           onPressed: () => Navigator.pop(context, true),
-          child: const Text('确认切换'),
+          child: Text(L10n.tr('composer.s18')),
         ),
       ],
     ),
   );
 }
-
 
 /// 输入条右侧的定时任务入口：浅黄小时钟，和上下文环同排。
 class _ComposerScheduleKey extends StatelessWidget {
@@ -462,7 +458,7 @@ class _ComposerScheduleKey extends StatelessWidget {
     final c = colors;
     return Semantics(
       button: true,
-      label: '定时任务',
+      label: L10n.tr('composer.s56'),
       excludeSemantics: true,
       child: Material(
         color: c.chatStatusWarn.withValues(alpha: DsSpacing.statusTintAlpha),

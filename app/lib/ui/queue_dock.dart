@@ -4,9 +4,9 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
-import '../bridge/history_page.dart'; // kImageOnlyPlaceholder
 import '../bridge/queue.dart';
 import '../design/tokens.dart';
+import '../design/l10n.dart';
 import 'chat_queue_actions.dart';
 import 'chat_state.dart';
 
@@ -54,7 +54,7 @@ class QueueDockBar extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  '排队',
+                  L10n.tr('ui-misc.s183'),
                   style: DsTypography.smallStrong.copyWith(
                     color: colors.labelSecondary,
                   ),
@@ -64,7 +64,7 @@ class QueueDockBar extends StatelessWidget {
                   child: Text(
                     entries.length == 1
                         ? first.text.replaceAll('\n', ' ')
-                        : '${entries.length} 条 · 等本轮结束',
+                        : L10n.tr('ui-misc.s184', {'count': entries.length}),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: DsTypography.caption.copyWith(
@@ -74,7 +74,7 @@ class QueueDockBar extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  '管理',
+                  L10n.tr('ui-misc.s185'),
                   style: DsTypography.caption.copyWith(color: colors.brand),
                 ),
                 const SizedBox(width: 4),
@@ -112,14 +112,14 @@ Future<void> runQueueActions(
               children: [
                 Expanded(
                   child: Text(
-                    '排队中的消息',
+                    L10n.tr('ui-misc.s186'),
                     style: DsTypography.baseStrong.copyWith(
                       color: colors.labelPrimary,
                     ),
                   ),
                 ),
                 Text(
-                  '${state.queue.length} 条',
+                  L10n.tr('ui-misc.s187', {'count': state.queue.length}),
                   style: DsTypography.small.copyWith(
                     color: colors.labelTertiary,
                   ),
@@ -134,7 +134,7 @@ Future<void> runQueueActions(
                 for (final entry in state.queue)
                   ListTile(
                     title: Text(
-                      entry.text.isEmpty ? kImageOnlyPlaceholder : entry.text,
+                      entry.text.isEmpty ? L10n.tr('ui-misc.s188') : entry.text,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: DsTypography.base.copyWith(
@@ -173,15 +173,15 @@ Future<void> runQueueActions(
                         size: DsSpacing.chipIconSize,
                         color: colors.labelTertiary,
                       ),
-                      onSelected: (kind) => Navigator.pop(
-                        sheetContext,
-                        (entry: entry, kind: kind),
-                      ),
+                      onSelected: (kind) => Navigator.pop(sheetContext, (
+                        entry: entry,
+                        kind: kind,
+                      )),
                       itemBuilder: (_) => [
                         PopupMenuItem(
                           value: 'remove',
                           child: Text(
-                            '撤回',
+                            L10n.tr('ui-misc.s189'),
                             style: DsTypography.base.copyWith(
                               color: colors.labelPrimary,
                             ),
@@ -191,7 +191,7 @@ Future<void> runQueueActions(
                           PopupMenuItem(
                             value: 'steer',
                             child: Text(
-                              '改插话（下一步就发）',
+                              L10n.tr('ui-misc.s190'),
                               style: DsTypography.base.copyWith(
                                 color: colors.labelPrimary,
                               ),
@@ -201,7 +201,7 @@ Future<void> runQueueActions(
                           PopupMenuItem(
                             value: 'edit',
                             child: Text(
-                              '改写后重发',
+                              L10n.tr('ui-misc.s191'),
                               style: DsTypography.base.copyWith(
                                 color: colors.labelPrimary,
                               ),
@@ -241,43 +241,77 @@ Future<String?> _editQueuedText(
   BuildContext context,
   QueueEntry entry,
   DsColors colors,
-) async {
-  final controller = TextEditingController(text: entry.text);
-  final result = await showDialog<String>(
-    context: context,
-    builder: (dialogContext) => AlertDialog(
+) => showDialog<String>(
+  context: context,
+  builder: (_) => _QueuedTextDialog(entry: entry, colors: colors),
+);
+
+/// 改写排队消息的对话框：**控制器由对话框自己持有**。
+///
+/// 2026-12-12 修：原来在 `showDialog` 返回后立刻 `controller.dispose()`。
+/// 那个 future 在 `Navigator.pop` 的**同一次调用里**就完成了，而此时弹窗还在
+/// 退场动画中：键盘收起会改 `MediaQuery.viewInsets`，弹窗里的 `TextField`
+/// 再 rebuild 一次 → `InputDecorator` 的 `AnimatedBuilder` 去
+/// `addListener` → 撞上
+/// `A TextEditingController was used after being disposed`。
+/// 真机（鸿蒙）现场直接升级成整屏红块（`Overlay` 里 `_dependents.isEmpty`
+/// 断言），随后 App 被重启。
+/// 同一坑在 `file_ops_sheet.dart` 的 `_RenameDialog` 上 2026-12-03 已经踩过一次。
+class _QueuedTextDialog extends StatefulWidget {
+  const _QueuedTextDialog({required this.entry, required this.colors});
+
+  final QueueEntry entry;
+  final DsColors colors;
+
+  @override
+  State<_QueuedTextDialog> createState() => _QueuedTextDialogState();
+}
+
+class _QueuedTextDialogState extends State<_QueuedTextDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.entry.text,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = widget.colors;
+    return AlertDialog(
       backgroundColor: colors.bgLayer1,
       title: Text(
-        '改写排队消息',
+        L10n.tr('ui-misc.s192'),
         style: DsTypography.baseStrong.copyWith(color: colors.labelPrimary),
       ),
       content: TextField(
-        controller: controller,
+        controller: _controller,
         minLines: 2,
         maxLines: 6,
         autofocus: true,
         style: DsTypography.base.copyWith(color: colors.labelPrimary),
         decoration: InputDecoration(
-          hintText: '改完会替换掉这条排队消息',
+          hintText: L10n.tr('ui-misc.s193'),
           hintStyle: DsTypography.small.copyWith(color: colors.labelTertiary),
         ),
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(dialogContext),
-          child: const Text('取消'),
+          onPressed: () => Navigator.pop(context),
+          child: Text(L10n.tr('ui-misc.s83')),
         ),
         TextButton(
           onPressed: () {
-            final text = controller.text.trim();
+            final text = _controller.text.trim();
             if (text.isEmpty) return;
-            Navigator.pop(dialogContext, text);
+            Navigator.pop(context, text);
           },
-          child: const Text('保存'),
+          child: Text(L10n.tr('ui-misc.s102')),
         ),
       ],
-    ),
-  );
-  controller.dispose();
-  return result;
+    );
+  }
 }

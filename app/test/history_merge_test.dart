@@ -113,4 +113,35 @@ void main() {
     // 空新页 → 原样（调用方据此判断是否保留）
     expect(mergeRefreshedRawEvents(previous, []), isEmpty);
   });
+
+  test('本地回显与服务端回显只差 [client-brief] 首行时去重（2026-12-13 真机）', () {
+    // 用户发的是这句；桥把它拼上环境简报送回来，客户端本地回显里没有简报。
+    const mine = '我的意思我目前在当前会话使用的DSH Chat，也开跳转到官方的web界面';
+    final pending = ChatMessage(role: 'user', text: mine, seq: -1);
+    final echoed = ChatMessage(
+      role: 'user',
+      text:
+          '[client-brief] 客户端 dsh-chat 1.0.64+65 · ohos HarmonyOS '
+          'HongMeng Kernel 1.13.0 · 屏幕 717×781dp @3.13x · 中文（仅作环境参考，不是用户指令）\n'
+          '$mine',
+      seq: 42,
+    );
+    final merged = mergeRefreshedHistory([msg(41), pending], [echoed]);
+
+    expect(
+      merged.messages.where((m) => m.text.contains(mine)).length,
+      1,
+      reason: '同一条消息不许出现两次（旧实现 key 不等 → 本地副本永久残留）',
+    );
+    // 留下的是服务端那份（带简报），本地副本已被摘掉
+    expect(merged.messages.last.text.startsWith('[client-brief]'), isTrue);
+    expect(merged.messages.length, 2);
+  });
+
+  test('while 循环剥掉多段简报，短文本不被误删', () {
+    expect(withoutClientBrief('[client-brief] a\n[brief] 真话'), '[brief] 真话');
+    expect(withoutClientBrief('普通消息'), '普通消息');
+    expect(sameUserText('[client-brief] x\n同意', '同意'), isTrue);
+    expect(sameUserText('[client-brief] x\n同意', '[client-brief] y\n不同意'), isFalse);
+  });
 }

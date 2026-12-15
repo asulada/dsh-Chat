@@ -5,6 +5,7 @@
 /// ChatMessage（聊天 UI 消息）/ HistoryPage（历史响应 + fromEvents 装配器）。
 library;
 
+import '../design/l10n.dart';
 import 'content.dart';
 import 'media.dart';
 import 'tool_call.dart';
@@ -101,9 +102,9 @@ class ModelRetryInfo {
 
   /// 状态标签（对应内核 message.retry.* 的 label 选词）。
   String get label {
-    if (started) return '已重试模型请求';
-    if (cancelled) return '模型请求重试已取消';
-    return '正在重试模型请求';
+    if (started) return L10n.tr('bridge-core.s178');
+    if (cancelled) return L10n.tr('bridge-core.s179');
+    return L10n.tr('bridge-core.s180');
   }
 
   /// 分母：内核给了最大次数就用，否则用当前次数（always 模式无上限）。
@@ -139,6 +140,7 @@ class ChatMessage {
     this.reasoning = '',
     this.images = const [],
     this.media = const [],
+    this.attachments = const [],
     this.files = const [],
     this.seq = -1,
     this.streaming = false,
@@ -163,6 +165,12 @@ class ChatMessage {
   /// 只带服务器绝对路径不带字节。根外路径照样在这里出现（块不是授权），
   /// 取字节那一步才回 `PATH_OUTSIDE_ROOTS`。
   final List<ContentMediaRef> media;
+
+  /// 用户消息里随消息发出的附件（content 的 `type:'file'` 块）。
+  ///
+  /// 历史里只有引用与名字/大小（无字节）：画成气泡里的文件卡即可，不用下载。
+  /// 早先这一块被装配器丢掉，于是「发出去的文件自己看不到」。
+  final List<ContentFileRef> attachments;
 
   /// role == 'files' 时：本组交付文件（文件卡，第四轮反馈 6）。
   final List<DeliverableFile> files;
@@ -219,7 +227,7 @@ class ChatMessage {
     return span > 0 ? span : null;
   }
 
-  /// 组头短语：去重后按出现顺序取前三个，用「，」连接。
+  /// 组头短语：去重后按出现顺序取前三个，用逗号连接（跟随界面语言）。
   String get phraseText {
     final out = <String>[];
     for (final t in toolCalls) {
@@ -227,9 +235,11 @@ class ChatMessage {
         if (!out.contains(p)) out.add(p);
       }
     }
-    if (out.isEmpty) return '思考中';
-    final head = out.take(3).join('，');
-    return out.length > 3 ? '$head 等' : head;
+    if (out.isEmpty) return L10n.tr('bridge-core.s181');
+    final head = out
+        .take(3)
+        .join(LocaleController.instance.isEnglish ? ', ' : '，');
+    return out.length > 3 ? L10n.tr('bridge-core.s182', {'head': head}) : head;
   }
 }
 
@@ -414,8 +424,11 @@ class HistoryPage {
           final kind = src is Map ? src['kind'] : null;
           if (kind != null && kind != 'user') break;
           final parts = ContentParts.from(content);
-          // 纯图无文字也要上屏（真机反馈 2026-11-04 第 1 项）。
-          if (parts.text.isNotEmpty || parts.images.isNotEmpty) {
+          // 纯图/纯附件无文字也要上屏（真机反馈 2026-11-04 第 1 项；
+          // 附件那条 2026-12-12 补——纯文件消息此前整条被丢掉）。
+          if (parts.text.isNotEmpty ||
+              parts.images.isNotEmpty ||
+              parts.files.isNotEmpty) {
             // 新一轮开始：上一轮的文件卡挂尾（本轮之后、这条用户消息之前）。
             flushFileCards();
             turnStart = event.time;
@@ -424,6 +437,7 @@ class HistoryPage {
                 role: 'user',
                 text: parts.text,
                 images: parts.images,
+                attachments: parts.files,
                 seq: event.seq,
                 // 记事件时间：轮用时在缺 turn/start 时靠消息首末差兜底
                 // （2026-11-22 会话信息「用时」列）。
@@ -477,7 +491,7 @@ class HistoryPage {
                   ToolCallInfo(
                     callId: key,
                     name: 'thinking',
-                    phrases: const ['思考'],
+                    phrases: [L10n.tr('bridge-core.s183')],
                     summary: _thoughtSummary(thought),
                     resultText: thought,
                   ),

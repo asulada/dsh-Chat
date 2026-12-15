@@ -3,9 +3,11 @@
 /// 协议事实见 `bridge/queue.dart` 文件头（IKX2AE）。
 library;
 
+import '../design/l10n.dart';
 import '../bridge/dlog.dart';
 import '../bridge/gateway.dart';
 import '../bridge/queue.dart';
+import 'chat_history_actions.dart';
 import 'chat_state.dart';
 
 /// 拉队列快照（`session-queues`）：未协商能力位时不发帧（老桥回
@@ -24,11 +26,15 @@ Future<void> loadChatQueue(ChatState state) async {
 /// 队列项由「排队」管理面板统一展示，避免同一条文字出现两份。
 void applyChatQueue(ChatState state, List<QueueEntry> next) {
   state.queue = next;
-  final texts = {for (final e in next) e.text.trim()}..remove('');
+  // 服务端队列项可能带 `[client-brief]` 首行，本地乐观气泡没有 —— 比之前先剥掉
+  // （同 mergeRefreshedHistory 的口径，2026-12-13）。
+  final texts = {for (final e in next) withoutClientBrief(e.text)}..remove('');
   if (texts.isNotEmpty) {
     state.messages = [
       for (final m in state.messages)
-        if (!(m.role == 'user' && m.seq < 0 && texts.contains(m.text.trim())))
+        if (!(m.role == 'user' &&
+            m.seq < 0 &&
+            texts.contains(withoutClientBrief(m.text))))
           m,
     ];
   }
@@ -102,7 +108,7 @@ Future<void> _queueWrite(
     }
     // 其它错误原样透传（桥 IKX2AE：QUEUE_TOO_LATE / TURN_ENDED 由内核产生）。
     state.reportError(
-      '队列操作失败',
+      L10n.tr('chatui.s90'),
       e,
       retry: () => _queueWrite(state, inboxId, action, text: text),
     );

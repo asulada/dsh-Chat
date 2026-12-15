@@ -99,12 +99,13 @@ class ChatList extends StatefulWidget {
 class _ChatListState extends State<ChatList> {
   final _scroll = ScrollController();
 
-  /// before 段的 sliver key（center 段要指向它，见 CustomScrollView.center）。
-  final _beforeKey = GlobalKey();
-  final _centerKey = GlobalKey();
+  final _centerKey = const ValueKey<String>('chat-list-center');
 
-  /// 列表容器（量粘性条与标题行的相对位置用）。
-  final _stackKey = GlobalKey();
+  /// 列表容器 context（量粘性条/标题行用，零 GlobalKey；见 StickyCollapseWiring）。
+  BuildContext? _stackContext;
+
+  /// 同帧多次 ChatState 通知只排一次帧末粘性重算（见 `_onStateChanged`）。
+  bool _stickyScheduled = false;
 
   /// 粘性「想贴底」意图：只有用户真拖拽才撤销，滚回底部才恢复。
   /// 对照 companion ChatScrollDiag.kt:254-273：不用瞬时 isAtBottom 当跟随守卫，
@@ -158,6 +159,9 @@ class _ChatListState extends State<ChatList> {
   /// 上次看到的 `ChatState.quoteJumpEpoch`：变了说明用户点了引用横幅。
   int _seenQuoteJump = 0;
 
+  /// 上次看到的 `ChatState.revealEpoch`：变了说明有人要求滚到指定消息（上游新能力）。
+  int _seenRevealEpoch = 0;
+
   /// 刚跳到的那一行（亮一下再灭，见 `_flashRow`）；null = 没有。
   String? _flashKey;
 
@@ -176,11 +180,35 @@ class _ChatListState extends State<ChatList> {
   List<ChatRow> _rows = const [];
   Map<String, int> _index = const {};
 
-  /// 行级 GlobalKey：目录跳转要量目标行的位置（见 `_jumpToRow`）。
+  /// 这一帧真正挂在树上、带 `ValueKey<String>(row.key)` 的行。
   ///
-  /// 挂在行内容上而不是外层 `ValueKey` 上：元素的复用键保持原来那套，
-  /// 这里只为「量得到」服务。
-  final Map<String, GlobalKey> _rowKeys = {};
+  /// 曾经给每行配一个 GlobalKey（`_rowKeys`）好让跳转 `findRenderObject`，
+  /// 但那类 key 一旦被框架「搬」到另一个 sliver（本页是上下两段
+  /// `SliverList` 拼的，`_split` 一动同一行就换段），旧 sliver 的
+  /// renderObject 这一帧没更新，就会报
+  /// `Duplicate GlobalKey detected in widget tree`——2026-12-12 真机
+  /// 21:55/21:56 连续两次，排查见 `调查报告-偶发灰块-20261212.md`。
+  /// 现在改成按需遍历元素树找行：值 key 不参与框架的身份判定，搬来搬去无害。
+  Map<String, BuildContext> _mountedRows() {
+    final out = <String, BuildContext>{};
+    final root = _stackContext;
+    if (root == null) return out;
+    void visit(Element e) {
+      try {
+        final w = e.widget;
+        if (w is KeyedSubtree) {
+          final k = w.key;
+          if (k is ValueKey<String>) out[k.value] = e;
+        }
+        e.visitChildElements(visit);
+      } catch (_) {
+        // 停用/失效元素（重建中途）直接跳过：跳转下一轮再说。
+      }
+    }
+
+    visit(root as Element);
+    return out;
+  }
 
   /// 目录条目（按行序列指纹缓存：每条要跑一次空白折叠正则，
   /// 流式期间 build 每帧都来，不能每次现算）。
@@ -229,6 +257,7 @@ class _ChatListState extends State<ChatList> {
     _sessionId = widget.state.sessionId;
     _seenSendEpoch = widget.state.sendEpoch;
     _seenQuoteJump = widget.state.quoteJumpEpoch;
+    _seenRevealEpoch = widget.state.revealEpoch;
     _scroll.addListener(_onScrollPosition);
     widget.state.addListener(_onStateChanged);
     FocusManager.instance.addListener(_onFocusChanged);
@@ -268,6 +297,7 @@ class _ChatListState extends State<ChatList> {
     _scrolling = false;
     _seenSendEpoch = widget.state.sendEpoch;
     _seenQuoteJump = widget.state.quoteJumpEpoch;
+    _seenRevealEpoch = widget.state.revealEpoch;
     // 高亮属于上一个会话的某一行，换会话就一起灭掉。
     _flashTimer?.cancel();
     _flashTimer = null;
@@ -276,7 +306,6 @@ class _ChatListState extends State<ChatList> {
     _lastMetricsViewport = 0;
     _lastMetricsExtent = 0;
     _built.clear();
-    _rowKeys.clear();
     _dirSignature = null;
     _scannedTurns = const [];
     _scanning = false;
@@ -301,6 +330,7 @@ class _ChatListState extends State<ChatList> {
 
   /// ScrollController 监听：程序滚动与用户滚动都会触发，用同一口径算 atBottom。
   void _onScrollPosition() {
+    if (!mounted) return;
     if (!_scroll.hasClients) return;
     final pos = _scroll.position;
     final atBottom = computeAtBottom(
@@ -312,7 +342,7 @@ class _ChatListState extends State<ChatList> {
       _atBottom = atBottom;
       // 用户滚回底部 → 恢复粘性意图（唯一恢复通道）。
       if (!wasAtBottom && atBottom) _wantsBottom = true;
-      if (mounted) setState(() {});
+      _markListDirty();
     }
     // 滚一下就重新量提问行（钉住卡跟着显隐）。放到帧末量：滚动通知可能发生在
     // 布局阶段，那时 setState 会炸。
@@ -326,22 +356,59 @@ class _ChatListState extends State<ChatList> {
   ///
   /// 只跟一个块（用户 2026-11-30 拍板）：展开新块时旧的解除锁定但保持展开。
   void _updateSticky() {
+    try {
+      _recomputeSticky();
+    } catch (_) {
+      // 兜底：粘性条只是视觉装饰，任何取值异常都不许抛进帧回调
+      // （2026-12-13 红屏就是帧回调里抛 FlutterError 每帧复发）。
+      if (widget.state.stickyVisible) widget.state.setStickyVisible(false);
+    }
+  }
+
+  void _recomputeSticky() {
     final state = widget.state;
     final entry = state.trackedEntry;
     if (entry == null) {
       if (state.stickyVisible) state.setStickyVisible(false);
       return;
     }
-    final stackBox = _stackKey.currentContext?.findRenderObject() as RenderBox?;
-    final headerBox =
-        entry.headerKey.currentContext?.findRenderObject() as RenderBox?;
-    if (stackBox == null || headerBox == null || !headerBox.hasSize) {
+    final stackBox = liveRenderBox(_stackContext);
+    if (stackBox == null) {
       if (state.stickyVisible) state.setStickyVisible(false);
       return;
     }
-    final top = headerBox.localToGlobal(Offset.zero, ancestor: stackBox).dy;
-    final visible = top + headerBox.size.height <= 0;
+    // 标题行已被列表回收（滑出缓存区）：它只可能在视口上方，直接让顶栏接管。
+    // 以前这里直接收顶栏，于是「滚过头」时顶栏闪没（用户 2026-12-10 反馈）。
+    final anchor = entry.measureHeader(stackBox);
+    if (anchor == null) {
+      final visible = entry.isExpanded();
+      if (visible != state.stickyVisible) state.setStickyVisible(visible);
+      return;
+    }
+    final visible = anchor.top + anchor.height <= 0;
     if (visible != state.stickyVisible) state.setStickyVisible(visible);
+  }
+
+  /// 按 key 找元素再取 RenderBox（不用 GlobalKey，见 StickyCollapseWiring.bodyKey）。
+  ///
+  /// 遍历只发生在用户点「收起」时，不在滚动帧里，代价可忽略。
+  RenderBox? _renderBoxByKey(Key key) {
+    final root = _stackContext;
+    if (root is! Element) return null;
+    Element? hit;
+    void visit(Element e) {
+      if (hit != null) return;
+      if (e.widget.key == key) {
+        hit = e;
+        return;
+      }
+      e.visitChildElements(visit);
+    }
+
+    visit(root);
+    final box = hit?.renderObject as RenderBox?;
+    if (box == null || !box.attached || !box.hasSize) return null;
+    return box;
   }
 
   /// 收起粘性块：折叠后补偿滚动位置，视线不跳。
@@ -351,9 +418,8 @@ class _ChatListState extends State<ChatList> {
     if (entry == null) return;
     // 被折叠掉、且位于视口顶以上的高度 = 折叠后要把滚动位置补回去的量。
     var delta = 0.0;
-    final stackBox = _stackKey.currentContext?.findRenderObject() as RenderBox?;
-    final bodyBox =
-        entry.bodyKey.currentContext?.findRenderObject() as RenderBox?;
+    final stackBox = liveRenderBox(_stackContext);
+    final bodyBox = _renderBoxByKey(entry.bodyKey);
     if (stackBox != null && bodyBox != null && bodyBox.hasSize) {
       final top = bodyBox.localToGlobal(Offset.zero, ancestor: stackBox).dy;
       final h = bodyBox.size.height;
@@ -377,7 +443,7 @@ class _ChatListState extends State<ChatList> {
     final state = widget.state;
     final entry = state.trackedEntry;
     if (entry == null) return;
-    final ctx = entry.headerKey.currentContext;
+    final ctx = entry.headerContext();
     if (ctx == null) return;
     Scrollable.ensureVisible(
       ctx,
@@ -412,20 +478,21 @@ class _ChatListState extends State<ChatList> {
     final offset = _scroll.offset;
     // 先记下「最靠前那条还在场的行」的下标：列表按行序连续构建，比它更靠前的
     // 行一定在视口上方（已被回收），这样没构建出来的提问行也能判出方位。
+    final mountedRows = _mountedRows();
     var firstBuiltIndex = -1;
-    for (final entry in _rowKeys.entries) {
+    for (final entry in mountedRows.entries) {
       final index = _index[entry.key];
       if (index == null) continue;
-      final box = entry.value.currentContext?.findRenderObject();
-      if (box is! RenderBox || !box.hasSize) continue;
+      final box = liveRenderBox(entry.value);
+      if (box == null) continue;
       if (firstBuiltIndex < 0 || index < firstBuiltIndex) {
         firstBuiltIndex = index;
       }
     }
     // 再把当前真被构建的提问行量一遍（回收后靠 [_questionSpan] 继续判断）。
     for (final q in _questionRows) {
-      final box = _rowKeys[q.key]?.currentContext?.findRenderObject();
-      if (box is! RenderBox || !box.hasSize) continue;
+      final box = liveRenderBox(mountedRows[q.key]);
+      if (box == null) continue;
       final top = offset + box.localToGlobal(Offset.zero, ancestor: viewBox).dy;
       _questionSpan[q.key] = (top: top, bottom: top + box.size.height);
     }
@@ -739,8 +806,8 @@ class _ChatListState extends State<ChatList> {
       final row = _index[key];
       if (row == null) return; // 这一行没了（会话被清空/被折叠）
 
-      final box = _rowKeys[key]?.currentContext?.findRenderObject();
-      if (box is RenderBox && box.attached) {
+      final box = liveRenderBox(_mountedRows()[key]);
+      if (box != null) {
         // 目标行上沿离视口上沿还有多远：正数 = 在下方（要往下滚），负数反之。
         // 以视口为坐标系原点量，避开 RenderAbstractViewport 与 RenderBox
         // 无继承关系、不能相互类型提升的坑（CI 曾报 unchecked_use_of_nullable_value）。
@@ -761,9 +828,8 @@ class _ChatListState extends State<ChatList> {
       // 目标行这一帧还没构建：拿最近的已构建行 + 平均行高外推一段。
       final nearest = _nearestBuiltIndex(row);
       if (nearest == null) return;
-      final nearBox = _rowKeys[_rows[nearest].key]?.currentContext
-          ?.findRenderObject();
-      if (nearBox is! RenderBox || !nearBox.attached) return;
+      final nearBox = liveRenderBox(_mountedRows()[_rows[nearest].key]);
+      if (nearBox == null) return;
       final nearOffset = RenderAbstractViewport.of(nearBox)
           .getOffsetToReveal(nearBox, 0.0)
           .offset;
@@ -782,15 +848,11 @@ class _ChatListState extends State<ChatList> {
   );
 
   /// 离 [index] 最近、且这一帧挂在树上的行下标。
-  ///
-  /// `_rowKeys` 里可能留着已被回收的 key（缓存不随 element 消失而清），
-  /// 所以必须看 `currentContext` 是否非空。
-  int? _nearestBuiltIndex(int index) {
+  int? _nearestBuiltIndex(int index, {Map<String, BuildContext>? mounted}) {
     int? best;
     var bestGap = 1 << 30;
-    for (final entry in _rowKeys.entries) {
-      if (entry.value.currentContext == null) continue;
-      final i = _index[entry.key];
+    for (final key in (mounted ?? _mountedRows()).keys) {
+      final i = _index[key];
       if (i == null) continue;
       final gap = (i - index).abs();
       if (gap < bestGap) {
@@ -854,20 +916,22 @@ class _ChatListState extends State<ChatList> {
         _extentAtScrollStart = _scroll.hasClients
             ? _scroll.position.maxScrollExtent
             : 0;
-        _markScrolling();
+        _markListDirty();
       }
       _restartSettleTimer();
     }
     return false;
   }
 
-  /// 「正在滚动」标记要走帧末刷新。
+  /// 列表状态变更要走帧末刷新。
   ///
-  /// `ScrollStartNotification` 不一定从手势来：内容尺寸变化时
+  /// `ScrollStartNotification` 不一定来自手势：内容尺寸一变，
   /// `ScrollPosition.applyNewDimensions` 也会 `beginActivity` 派发一次，
-  /// 而那时正处在**布局阶段**——直接 `setState` 会撞
-  /// 「Build scheduled during frame」（2026-12-12 展开思考全文 + 流式追加时实测）。
-  void _markScrolling() {
+  /// 而那时正处在**布局阶段**——此时直接 `setState` 会撞
+  /// 「Build scheduled during frame」（debug 断言；release 下只会白白多排一帧）。
+  /// 2026-12-12 展开思考全文 + 流式追加时真机复现，修法与上游 asulada/dsh-Chat
+  /// `496c202` 一致。
+  void _markListDirty() {
     if (!mounted) return;
     if (SchedulerBinding.instance.schedulerPhase ==
         SchedulerPhase.persistentCallbacks) {
@@ -972,6 +1036,9 @@ class _ChatListState extends State<ChatList> {
 
   /// ChatState 每次 notifyListeners（流式 delta / 提交 / 会话切换）都到这里。
   void _onStateChanged() {
+    // 停用/卸载期间还可能有通知在飞（会话切换、页面退场）：越过它，
+    // 否则下面排的帧回调会对着已失效的元素找 renderObject。
+    if (!mounted) return;
     final sid = widget.state.sessionId;
     if (sid != _sessionId) _resetForSession();
     // 点了引用横幅（2026-12-08）：滚到被引用的那条消息再亮一下。
@@ -980,6 +1047,15 @@ class _ChatListState extends State<ChatList> {
       _seenQuoteJump = widget.state.quoteJumpEpoch;
       final target = widget.state.quoteJumpTarget;
       if (target != null) unawaited(_jumpToQuote(target));
+    }
+    // 上游的 revealMessage：按 (seq, fromUser) 推出行主键去跳。
+    if (widget.state.revealEpoch != _seenRevealEpoch) {
+      _seenRevealEpoch = widget.state.revealEpoch;
+      final target = widget.state.revealTarget;
+      if (target != null) {
+        final key = '${target.fromUser ? 'u' : 'a'}${target.seq}';
+        unawaited(_jumpToEntry(key));
+      }
     }
     // 用户自己刚发了消息：把「想贴底」重新点起来，并直接滚过去。
     // 不这样做的话，往上翻历史时发的消息会被「用户在看旧内容」的粘性意图拦住
@@ -991,7 +1067,11 @@ class _ChatListState extends State<ChatList> {
     }
     _followBottom();
     // 展开/收起会改块的高度与位置，粘性条的可见性要跟着重算。
+    // 同帧多次通知只排一次（见 `_stickyScheduled`）。
+    if (_stickyScheduled) return;
+    _stickyScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _stickyScheduled = false;
       if (!mounted) return;
       _updateSticky();
     });
@@ -1099,6 +1179,7 @@ class _ChatListState extends State<ChatList> {
           CapabilityGate.enabled(state.gateway, DsCapabilities.history),
       historyTruncated: state.historyTruncated,
       streamingProcess: state.streamingProcess,
+      streamReasoning: state.streamReasoning,
       maxTokensNotice: state.maxTokensNotice,
       linkError: state.lastError,
       // B：仅 bridge 明确 retryable 的错误给动作；429 已由 reportError 转成
@@ -1123,11 +1204,9 @@ class _ChatListState extends State<ChatList> {
     final prepended = didPrependHistory(previousMessages, state.messages);
     if (prepended) {
       _built.clear();
-      _rowKeys.clear();
     } else {
       // 行序列变了：只清掉已经不存在的行。
       _built.removeWhere((key, _) => !_index.containsKey(key));
-      _rowKeys.removeWhere((key, _) => !_index.containsKey(key));
     }
     // 新行集合：用来播入场动画。
     _freshKeys = {
@@ -1232,10 +1311,12 @@ class _ChatListState extends State<ChatList> {
         final stickyShown = state.stickyVisible && state.trackedEntry != null;
         final pinVisible = _questionStuck && !stickyShown;
 
-        return KeyedSubtree(
-          key: _stackKey,
-          child: Stack(
-            children: [
+        return Builder(
+          builder: (stackContext) {
+            // 记下容器的 context（下帧及帧回调里量粘性条用），零 GlobalKey。
+            _stackContext = stackContext;
+            return Stack(
+              children: [
               // 视口被挤矮（排队条/思考中条冒出来、键盘弹起）时重新贴底：
               // 那时 ScrollPosition.pixels 没变，原本贴底的最后一行就被推到
               // 新冒出来的条下面（2026-12-05 真机「排队任务把自定义输入框
@@ -1284,8 +1365,9 @@ class _ChatListState extends State<ChatList> {
                           child: SizedBox(height: DsSpacing.chatListTopGap),
                         ),
                         // before 段：反向生长。delegate 下标 i → rows[split-1-i]。
+                        // 不挂任何 key：这段会在会话切换/prepend 时整段插入删除，
+                        // 挂 GlobalKey 就是「跨 sliver retake」那条红线的入口。
                         SliverList(
-                          key: _beforeKey,
                           delegate: SliverChildBuilderDelegate(
                             (context, i) =>
                                 _buildRow(_split - 1 - i, state, columnMax),
@@ -1451,8 +1533,9 @@ class _ChatListState extends State<ChatList> {
                     ),
                   ),
                 ),
-            ],
-          ),
+              ],
+            );
+          },
         );
       },
     );
@@ -1497,13 +1580,9 @@ class _ChatListState extends State<ChatList> {
 
     final body = _rowWidget(row, state);
     // 正文可读列（§4.16）：≤720 用满，更宽按 0.9 缩放；居中对齐。
-    // 行框挂 GlobalKey（原 ValueKey）：目录跳转要按它量目标行的真实位置。
-    // 一行一个 key、按 row.key 复用，身份语义与 ValueKey 相同。
+    // 行框挂 ValueKey（零 GlobalKey）：目录跳转按元素树遍历找行，见 `_mountedRows`。
     final keyed = KeyedSubtree(
-      key: _rowKeys.putIfAbsent(
-        row.key,
-        () => GlobalKey(debugLabel: 'chat-row:${row.key}'),
-      ),
+      key: ValueKey<String>(row.key),
       child: Center(
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: columnMax),

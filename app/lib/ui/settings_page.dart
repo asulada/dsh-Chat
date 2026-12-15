@@ -22,25 +22,37 @@ import 'dart:async';
 import '../bridge/apk_download.dart';
 import '../bridge/asset_cache.dart';
 import '../bridge/bridge_version.dart';
+import '../bridge/command_frames.dart' show GatewayCommandFrames;
 import '../bridge/credentials.dart';
+import '../bridge/kernel_compat.dart';
+import '../design/l10n.dart';
 import '../bridge/dlog.dart';
 import '../bridge/gateway.dart';
+import '../bridge/host_connect.dart';
+import '../bridge/models.dart';
+import '../bridge/iroh.dart';
 import '../bridge/notify.dart';
 import '../bridge/platform.dart';
 import '../bridge/proxy.dart';
 import '../bridge/release_check.dart';
 import '../bridge/release_notes.dart';
+import '../bridge/workspace_manage.dart';
 import '../design/app_settings.dart';
 import '../design/tokens.dart';
+import 'language_selector.dart';
 import 'legal_data_control.dart';
 import 'legal_docs.dart';
 import 'legal_page.dart';
 import 'release_changes.dart';
+import 'settings_category.dart';
 import 'window_class.dart';
 import 'notify_prefs.dart';
 
 part 'settings_bridge.dart';
 part 'settings_sections.dart';
+part 'settings_workspaces.dart';
+part 'settings_diagnostics.dart';
+part 'settings_iroh.dart';
 part 'settings_legal.dart';
 part 'settings_widgets.dart';
 part 'settings_update.dart';
@@ -56,7 +68,7 @@ part 'settings_notify.dart';
 const String _subprotocol = 'dsh-mobile-v1';
 const int _helloProtocol = 3;
 
-class SettingsPage extends StatelessWidget {
+class SettingsPage extends StatefulWidget {
   const SettingsPage({
     super.key,
     required this.colors,
@@ -69,63 +81,148 @@ class SettingsPage extends StatelessWidget {
   final Future<void> Function() onDisconnect;
 
   @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  /// 当前展开的分类下标（null = 全部收起）。
+  ///
+  /// 用户 2026-12-12 口径：**同一时刻只允许一个分类展开**；默认展开第一类
+  /// （连接与设备，最常改、出问题时第一眼要看的就是它）。
+  int? _open = 0;
+
+  @override
   Widget build(BuildContext context) {
-    final c = colors;
+    final c = widget.colors;
     return Scaffold(
       backgroundColor: c.bgBase,
       appBar: AppBar(
         backgroundColor: c.bgBase,
         elevation: 0,
         title: Text(
-          '设置',
+          L10n.tr('settings.s192'),
           style: DsTypography.pageTitle.copyWith(color: c.labelPrimary),
         ),
       ),
       body: SafeArea(
         child: ListenableBuilder(
           listenable: appSettings,
-          builder: (context, _) => SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(
-              horizontal: DsSpacing.settingsPadH,
-              vertical: DsSpacing.settingsPadV,
-            ),
-            child: Center(
-              child: ConstrainedBox(
-                // 二级页可读列（§4.16）：手机上就是屏宽，宽窗按 0.9 缩放。
-                constraints: BoxConstraints(
-                  maxWidth: readableColumnWidth(MediaQuery.sizeOf(context).width),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      '设置',
-                      style: DsTypography.h3.copyWith(color: c.labelPrimary),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '本地偏好即时生效；连接与设备信息来自服务端 hello 帧，只读。',
-                      style: DsTypography.small.copyWith(
-                        color: c.labelTertiary,
-                      ),
-                    ),
-                    const SizedBox(height: DsSpacing.settingsSectionGap),
-                    _ConnectionSection(colors: c, gateway: gateway),
-                    _AppearanceSection(colors: c),
-                    _GeneralSection(colors: c),
-                    _NotifySection(colors: c),
-                    _SendSection(colors: c),
-                    _DiagnosticsSection(colors: c),
-                    _LegalSection(colors: c),
-                    _AboutSection(colors: c),
-                    _DisconnectSection(colors: c, onDisconnect: onDisconnect),
-                  ],
-                ),
+          // 分类树必须在 builder 里构造：放在 build() 外层会被缓存成同一批
+          // widget 实例，ListenableBuilder 重建时 Flutter 认为 widget 未变而
+          // 跳过子树更新（设置项拨了不动，2026-12-12 踩到过）。
+          builder: (context, _) => _buildBody(c),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBody(DsColors c) {
+    final categories = <_Category>[
+      _Category(
+        icon: Icons.link,
+        title: L10n.tr('settings.s218'),
+        summary: L10n.tr('settings.s219'),
+        children: [
+          _ConnectionSection(colors: c, gateway: widget.gateway),
+          _IrohSection(colors: c),
+        ],
+      ),
+      _Category(
+        icon: Icons.folder_outlined,
+        title: L10n.tr('settings.s228'),
+        summary: L10n.tr('settings.s229'),
+        children: [_WorkspacesSection(colors: c, gateway: widget.gateway)],
+      ),
+      _Category(
+        icon: Icons.palette_outlined,
+        title: L10n.tr('settings.s220'),
+        summary: L10n.tr('settings.s221'),
+        children: [
+          _LanguageSection(colors: c),
+          _AppearanceSection(colors: c),
+        ],
+      ),
+      _Category(
+        icon: Icons.forum_outlined,
+        title: L10n.tr('settings.s222'),
+        summary: L10n.tr('settings.s223'),
+        children: [
+          _GeneralSection(colors: c),
+          _SendSection(colors: c),
+        ],
+      ),
+      _Category(
+        icon: Icons.notifications_none,
+        title: L10n.tr('settings.s224'),
+        summary: L10n.tr('settings.s225'),
+        children: [_NotifySection(colors: c)],
+      ),
+      _Category(
+        icon: Icons.tune,
+        title: L10n.tr('settings.s226'),
+        summary: L10n.tr('settings.s227'),
+        children: [
+          _DiagnosticsSection(colors: c),
+          _LegalSection(colors: c),
+          _AboutSection(colors: c),
+        ],
+      ),
+    ];
+    return SingleChildScrollView(
+      padding: const EdgeInsets.symmetric(
+        horizontal: DsSpacing.settingsPadH,
+        vertical: DsSpacing.settingsPadV,
+      ),
+      child: Center(
+        child: ConstrainedBox(
+          // 二级页可读列（§4.16）：手机上就是屏宽，宽窗按 0.9 缩放。
+          constraints: BoxConstraints(
+            maxWidth: readableColumnWidth(MediaQuery.sizeOf(context).width),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                L10n.tr('settings.s192'),
+                style: DsTypography.h3.copyWith(color: c.labelPrimary),
               ),
-            ),
+              const SizedBox(height: 4),
+              Text(
+                L10n.tr('settings.s193'),
+                style: DsTypography.small.copyWith(color: c.labelTertiary),
+              ),
+              const SizedBox(height: DsSpacing.settingsSectionGap),
+              for (var i = 0; i < categories.length; i++)
+                DsSettingsCategory(
+                  colors: c,
+                  icon: categories[i].icon,
+                  title: categories[i].title,
+                  summary: categories[i].summary,
+                  expanded: _open == i,
+                  onToggle: () => setState(() => _open = _open == i ? null : i),
+                  children: categories[i].children,
+                ),
+              // 断开连接不进分类：它是有副作用的动作，展开层里找它不合适。
+              _DisconnectSection(colors: c, onDisconnect: widget.onDisconnect),
+            ],
           ),
         ),
       ),
     );
   }
+}
+
+/// 分类定义（只在 build 里构造，轻量结构体）。
+class _Category {
+  const _Category({
+    required this.icon,
+    required this.title,
+    required this.summary,
+    required this.children,
+  });
+
+  final IconData icon;
+  final String title;
+  final String summary;
+  final List<Widget> children;
 }

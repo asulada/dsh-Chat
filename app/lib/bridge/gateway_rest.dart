@@ -15,6 +15,8 @@ import 'package:http/http.dart' as http;
 
 import 'content.dart';
 import 'device.dart';
+import '../design/l10n.dart';
+import 'client_brief.dart';
 import 'gateway.dart';
 import 'gateway_retry.dart';
 
@@ -31,13 +33,13 @@ Future<String> gatewayCreateWorkspace(
     method: 'POST',
     path: '/api/v1/chat/workspaces',
     body: {'rootId': rootId, 'path': path},
-    fail: '工作区创建失败',
-    timeout: '工作区创建超时',
+    fail: L10n.tr('bridge-net.s75'),
+    timeout: L10n.tr('bridge-net.s76'),
   );
   final ws = resp is Map ? resp['workspace'] : null;
   final id = ws is Map ? ws['workspaceId'] ?? ws['id'] : null;
   if (id is! String || id.isEmpty) {
-    throw RequestException('BAD_REPLY', '工作区创建应答缺 id');
+    throw RequestException('BAD_REPLY', L10n.tr('bridge-net.s77'));
   }
   return id;
 }
@@ -55,8 +57,8 @@ Future<void> gatewayRenameWorkspace(
     method: 'PATCH',
     path: '/api/v1/chat/workspaces/${Uri.encodeComponent(workspaceId)}',
     body: {'title': title},
-    fail: '工作区改名失败',
-    timeout: '工作区改名超时',
+    fail: L10n.tr('bridge-net.s78'),
+    timeout: L10n.tr('bridge-net.s79'),
     okCodes: const [200],
   );
 }
@@ -79,7 +81,7 @@ Future<Object?> _restJson(
 }) async {
   final token = gateway.token;
   if (token == null || token.isEmpty) {
-    throw RequestException('NO_TOKEN', '尚未配对');
+    throw RequestException('NO_TOKEN', L10n.tr('bridge-net.s12'));
   }
   final base = gateway.baseUrl.replaceAll(RegExp(r'/+$'), '');
   final uri = Uri.parse('$base$path');
@@ -116,8 +118,10 @@ const int restMessageLimitBytes = 12000000;
 /// 一次消息内容超 REST 通道上限时的提示（chat_state.send 里就地挡下）。
 String gatewayRestMessageLimitHint(int bytes) {
   final mb = (bytes / (1024 * 1024)).toStringAsFixed(1);
-  return '这条消息约 $mb MiB，超过大消息通道 '
-      '${(restMessageLimitBytes / (1024 * 1024)).floor()} MiB 上限，请分批发送';
+  return L10n.tr('bridge-net.s80', {'mb': mb}) +
+      L10n.tr('bridge-net.s81', {
+        'limit': (restMessageLimitBytes / (1024 * 1024)).floor(),
+      });
 }
 
 /// REST POST /api/v1/chat/sessions/{sessionId}/messages（chat.write）。
@@ -146,8 +150,8 @@ Future<void> gatewaySendMessage(
       'clientRequestId':
           'c${DateTime.now().microsecondsSinceEpoch}-${Random().nextInt(1 << 32)}',
     },
-    fail: '发送失败',
-    timeout: '发送超时（大图上传）',
+    fail: L10n.tr('bridge-net.s82'),
+    timeout: L10n.tr('bridge-net.s83'),
     okCodes: const [200, 202],
     timeoutDuration: const Duration(seconds: 120),
   );
@@ -164,7 +168,7 @@ Future<ResolvedFile> gatewayResolvePath(
 ) async {
   final token = gateway.token;
   if (token == null || token.isEmpty) {
-    throw RequestException('NO_TOKEN', '尚未配对');
+    throw RequestException('NO_TOKEN', L10n.tr('bridge-net.s12'));
   }
   final base = gateway.baseUrl.replaceAll(RegExp(r'/+$'), '');
   final uri = Uri.parse(
@@ -176,26 +180,36 @@ Future<ResolvedFile> gatewayResolvePath(
     // （归因见 `gateway_retry.dart` 头注释）。
     final resp = await withRateLimitRetry(() async {
       final r = await client
-          .get(uri, headers: {'Authorization': 'Bearer $token'})
+          .get(
+            uri,
+            headers: {
+              'Authorization': 'Bearer $token',
+              'Accept-Language': L10n.acceptLanguage,
+              ...await ClientBrief.headers(),
+            },
+          )
           .timeout(const Duration(seconds: 30));
       if (r.statusCode == 200) return r;
       if (r.statusCode == 404) {
         throw RequestException(
           'FILE_404',
-          '文件不存在或不在授权目录内',
+          L10n.tr('bridge-net.s84'),
           statusCode: 404,
         );
       }
-      throw httpFailure(r, message: '路径解析失败（HTTP ${r.statusCode}）');
+      throw httpFailure(
+        r,
+        message: L10n.tr('bridge-net.s85', {'status': r.statusCode}),
+      );
     });
     final j = jsonDecode(resp.body) as Map<String, dynamic>;
     final kind = j['kind'];
     if (kind != 'file') {
-      throw RequestException('NOT_FILE', '目标不是文件');
+      throw RequestException('NOT_FILE', L10n.tr('bridge-net.s86'));
     }
     return ResolvedFile.fromJson(j);
   } on TimeoutException {
-    throw RequestException('TIMEOUT', '路径解析超时');
+    throw RequestException('TIMEOUT', L10n.tr('bridge-net.s87'));
   } finally {
     client.close();
   }
@@ -256,17 +270,27 @@ String _strOrEmpty(Object? v) => v is String ? v : '';
 Future<List<GatewayRoot>> gatewayListRoots(GatewayClient gateway) async {
   final token = gateway.token;
   if (token == null || token.isEmpty) {
-    throw RequestException('NO_TOKEN', '尚未配对');
+    throw RequestException('NO_TOKEN', L10n.tr('bridge-net.s12'));
   }
   final base = gateway.baseUrl.replaceAll(RegExp(r'/+$'), '');
   final uri = Uri.parse('$base/api/v1/roots');
   final client = http.Client();
   try {
     final resp = await client
-        .get(uri, headers: {'Authorization': 'Bearer $token'})
+        .get(
+          uri,
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Accept-Language': L10n.acceptLanguage,
+            ...await ClientBrief.headers(),
+          },
+        )
         .timeout(const Duration(seconds: 30));
     if (resp.statusCode != 200) {
-      throw RequestException('HTTP_${resp.statusCode}', '授权根列表拉取失败');
+      throw RequestException(
+        'HTTP_${resp.statusCode}',
+        L10n.tr('bridge-net.s88'),
+      );
     }
     final j = jsonDecode(resp.body);
     final items = j is Map ? j['items'] : null;
@@ -280,7 +304,7 @@ Future<List<GatewayRoot>> gatewayListRoots(GatewayClient gateway) async {
           ),
     ];
   } on TimeoutException {
-    throw RequestException('TIMEOUT', '授权根列表超时');
+    throw RequestException('TIMEOUT', L10n.tr('bridge-net.s89'));
   } finally {
     client.close();
   }
@@ -306,7 +330,7 @@ Future<List<GatewayEntry>> gatewayListEntries(
 ) async {
   final token = gateway.token;
   if (token == null || token.isEmpty) {
-    throw RequestException('NO_TOKEN', '尚未配对');
+    throw RequestException('NO_TOKEN', L10n.tr('bridge-net.s12'));
   }
   final base = gateway.baseUrl.replaceAll(RegExp(r'/+$'), '');
   final uri = Uri.parse(
@@ -316,12 +340,21 @@ Future<List<GatewayEntry>> gatewayListEntries(
   final client = http.Client();
   try {
     final resp = await client
-        .get(uri, headers: {'Authorization': 'Bearer $token'})
+        .get(
+          uri,
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Accept-Language': L10n.acceptLanguage,
+            ...await ClientBrief.headers(),
+          },
+        )
         .timeout(const Duration(seconds: 30));
     if (resp.statusCode != 200) {
       throw RequestException(
         resp.statusCode == 403 ? 'DIR_403' : 'HTTP_${resp.statusCode}',
-        resp.statusCode == 403 ? '目录不可访问' : '目录列表拉取失败',
+        resp.statusCode == 403
+            ? L10n.tr('bridge-net.s90')
+            : L10n.tr('bridge-net.s91'),
       );
     }
     final j = jsonDecode(resp.body);
@@ -346,7 +379,7 @@ Future<List<GatewayEntry>> gatewayListEntries(
     });
     return out;
   } on TimeoutException {
-    throw RequestException('TIMEOUT', '目录列表超时');
+    throw RequestException('TIMEOUT', L10n.tr('bridge-net.s92'));
   } finally {
     client.close();
   }
@@ -387,17 +420,27 @@ Future<List<GatewayAgentPreset>> gatewayAgentPresets(
 ) async {
   final token = gateway.token;
   if (token == null || token.isEmpty) {
-    throw RequestException('NO_TOKEN', '尚未配对');
+    throw RequestException('NO_TOKEN', L10n.tr('bridge-net.s12'));
   }
   final base = gateway.baseUrl.replaceAll(RegExp(r'/+$'), '');
   final uri = Uri.parse('$base/api/v1/chat/agent-presets');
   final client = http.Client();
   try {
     final resp = await client
-        .get(uri, headers: {'Authorization': 'Bearer $token'})
+        .get(
+          uri,
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Accept-Language': L10n.acceptLanguage,
+            ...await ClientBrief.headers(),
+          },
+        )
         .timeout(const Duration(seconds: 30));
     if (resp.statusCode != 200) {
-      throw RequestException('HTTP_${resp.statusCode}', 'Agent 预设列表拉取失败');
+      throw RequestException(
+        'HTTP_${resp.statusCode}',
+        L10n.tr('bridge-net.s93'),
+      );
     }
     final j = jsonDecode(resp.body);
     final items = j is Map ? j['items'] : null;
@@ -408,7 +451,7 @@ Future<List<GatewayAgentPreset>> gatewayAgentPresets(
           GatewayAgentPreset.fromJson(Map<String, dynamic>.from(it)),
     ];
   } on TimeoutException {
-    throw RequestException('TIMEOUT', 'Agent 预设列表超时');
+    throw RequestException('TIMEOUT', L10n.tr('bridge-net.s94'));
   } finally {
     client.close();
   }
@@ -445,13 +488,13 @@ class GatewayAgentPreset {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        if (description != null) 'description': description,
-        'trust': trust,
-        'isDefault': isDefault,
-        'available': available,
-      };
+    'id': id,
+    'name': name,
+    if (description != null) 'description': description,
+    'trust': trust,
+    'isDefault': isDefault,
+    'available': available,
+  };
 }
 
 /// REST PUT /api/v1/chat/sessions/{sessionId}/agent-preset
@@ -469,10 +512,45 @@ Future<String?> gatewaySelectAgentPreset(
     path:
         '/api/v1/chat/sessions/${Uri.encodeComponent(sessionId)}/agent-preset',
     body: {'agentPreset': presetId},
-    fail: 'Agent 预设切换失败',
-    timeout: 'Agent 预设切换超时',
+    fail: L10n.tr('bridge-net.s95'),
+    timeout: L10n.tr('bridge-net.s96'),
     okCodes: const [200],
   );
   final preset = resp is Map ? resp['agentPreset'] : null;
   return preset is String ? preset : null;
+}
+
+/// REST GET /api/v1/settings/namespaces（`settings-namespaces-v1`，只读）。
+///
+/// 手机端读插件设置命名空间只能走这条 REST：桥把「列插件设置」的**帧名**
+/// `plugin-settings` 一直留给旧义（启用/停用 bundle），读侧没有新帧
+/// （bridge `src/host/ws-plugin-settings.ts` 头注释）。写侧才是帧
+/// `plugin-settings-mutate` —— 读 REST、写帧，这一对不能各走一半。
+Future<Object?> gatewaySettingsNamespaces(GatewayClient gateway) {
+  return _restJson(
+    gateway,
+    method: 'GET',
+    path: '/api/v1/settings/namespaces',
+    body: null,
+    fail: L10n.tr('bridge-net.s201'),
+    timeout: L10n.tr('bridge-net.s202'),
+    okCodes: const [200],
+  );
+}
+
+/// REST GET /api/v1/settings/plugins（`plugin-inventory-v1`，只读）。
+///
+/// 这是桥最早的插件清单面（`src/host/plugin-inventory.ts`）：只回
+/// 包名 / 版本 / 状态，没有 `installTarget`、`official` 这类目录信息。
+/// 用在**兜底**：桥没有 `plugin-catalog` 帧时，至少让用户看到装了哪些包。
+Future<Object?> gatewayPluginInventory(GatewayClient gateway) {
+  return _restJson(
+    gateway,
+    method: 'GET',
+    path: '/api/v1/settings/plugins',
+    body: null,
+    fail: L10n.tr('bridge-net.s203'),
+    timeout: L10n.tr('bridge-net.s204'),
+    okCodes: const [200],
+  );
 }

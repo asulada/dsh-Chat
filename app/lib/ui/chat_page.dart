@@ -50,11 +50,15 @@ class ChatPage extends StatefulWidget {
     required this.state,
     required this.colors,
     required this.onOpenSettings,
+    this.onSwitchHost,
   });
 
   final ChatState state;
   final DsColors colors;
   final VoidCallback onOpenSettings;
+
+  /// 工具条「换主机」：null = 不显示（默认落到设置页的连接区）。
+  final VoidCallback? onSwitchHost;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -76,7 +80,7 @@ class _ChatPageState extends State<ChatPage>
   DsColors get c => widget.colors;
 
   /// 后台任务控制器：跟当前会话绑定，负责基线拉取与推送归并。
-  late final JobsController _jobs;
+  late JobsController _jobs;
 
   @override
   void initState() {
@@ -113,6 +117,27 @@ class _ChatPageState extends State<ChatPage>
       curve: Curves.easeOutCubic,
       reverseCurve: Curves.easeInCubic,
     );
+  }
+
+  @override
+  void didUpdateWidget(covariant ChatPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.state == widget.state) return;
+    oldWidget.state.removeListener(_onChange);
+    _jobs
+      ..removeListener(_onJobsChange)
+      ..dispose();
+    st.addListener(_onChange);
+    _jobs = JobsController(gateway: st.gateway, sessionId: st.sessionId)
+      ..addListener(_onJobsChange);
+    _listRefreshFor = null;
+    final sid = st.sessionId;
+    if (sid != null && sid.isNotEmpty) {
+      MessageItem.imageFetcher = gatewayImageFetcher(st.gateway, sid);
+      MessageItem.mediaFetcher = gatewayMediaFetcher(st.gateway);
+      MessageItem.mediaSourceResolver = gatewayMediaSource(st.gateway);
+    }
+    st.loadSessions();
   }
 
   @override
@@ -284,6 +309,7 @@ class _ChatPageState extends State<ChatPage>
           state: st,
           colors: c,
           onOpenSettings: widget.onOpenSettings,
+          onSwitchHost: widget.onSwitchHost,
           onClose: _closeDrawer,
           width: cls.sidebarWidth,
         ),

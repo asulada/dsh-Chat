@@ -137,6 +137,11 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        // iroh 隧道（实验性）：在 App 进程内起（子进程拿不到 Android context，见 IrohBridge.kt）。
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dsh/iroh")
+            .setMethodCallHandler { call, result ->
+                IrohBridge.handle(call, result, applicationContext)
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dsh/platform")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -186,7 +191,7 @@ class MainActivity : FlutterActivity() {
                             type = "image/*"
                             addCategory(Intent.CATEGORY_OPENABLE)
                             // 部分 DocumentsProvider / 华为图库实现下补临时读授权更稳妥
-                            // （docs/huawei-heic-upload-report.md §4.5）。
+                            // （华为图库部分实现下补临时读授权更稳妥）。
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
                         try {
@@ -222,6 +227,16 @@ class MainActivity : FlutterActivity() {
                             pickImagesLimit = 0
                             result.success(null)
                         }
+                    }
+                    // iroh sidecar：只把系统解压好的 nativeLibraryDir 报给 Dart 侧。
+                    // 可执行文件是 APK 里 jniLibs/arm64-v8a/libiroh_bridge.so，
+                    // 靠 useLegacyPackaging=true 解压到这里（745/755，可直接 exec）。
+                    "irohBinaryPath" -> {
+                        val dir = applicationInfo.nativeLibraryDir
+                        val file = java.io.File(dir, "libiroh_bridge.so")
+                        result.success(
+                            if (file.exists()) mapOf("path" to file.absolutePath) else null,
+                        )
                     }
                     "appVersion" -> {
                         // 版本随发版自动同步：Flutter 工具链把 pubspec 的 version
@@ -270,6 +285,52 @@ class MainActivity : FlutterActivity() {
                             result.success(false)
                         } else {
                             result.success(PlatformFile.share(this, name, mime, bytes))
+                        }
+                    }
+                    "saveFile" -> {
+                        // 文件页「保存」：字节写进系统下载目录（PlatformMedia.kt）。
+                        val args = call.arguments as? Map<*, *>
+                        val name = args?.get("name") as? String
+                        val mime = args?.get("mime") as? String
+                        val bytes = args?.get("bytes") as? ByteArray
+                        if (name.isNullOrBlank() || bytes == null) {
+                            result.success(false)
+                        } else {
+                            result.success(PlatformMedia.saveBytes(this, name, mime, bytes))
+                        }
+                    }
+                    "saveUrl" -> {
+                        // 文件页「保存」：远程 URL 交给系统下载管理器（大文件不读内存）。
+                        val args = call.arguments as? Map<*, *>
+                        val name = args?.get("name") as? String
+                        val mime = args?.get("mime") as? String
+                        val url = args?.get("url") as? String
+                        val headers = (args?.get("headers") as? Map<*, *>)
+                            ?.entries
+                            ?.associate { (k, v) -> k.toString() to v.toString() }
+                        if (name.isNullOrBlank() || url.isNullOrBlank()) {
+                            result.success(false)
+                        } else {
+                            PlatformMedia.saveUrl(
+                                this, name, mime, url, headers,
+                            ) { ok -> result.success(ok) }
+                        }
+                    }
+                    "shareUrl" -> {
+                        // 文件页「分享」：原生流式下载到缓存后拉起系统分享。
+                        val args = call.arguments as? Map<*, *>
+                        val name = args?.get("name") as? String
+                        val mime = args?.get("mime") as? String
+                        val url = args?.get("url") as? String
+                        val headers = (args?.get("headers") as? Map<*, *>)
+                            ?.entries
+                            ?.associate { (k, v) -> k.toString() to v.toString() }
+                        if (name.isNullOrBlank() || url.isNullOrBlank()) {
+                            result.success(false)
+                        } else {
+                            PlatformMedia.shareUrl(
+                                this, name, mime, url, headers,
+                            ) { ok -> result.success(ok) }
                         }
                     }
                     else -> result.notImplemented()
@@ -391,8 +452,7 @@ class MainActivity : FlutterActivity() {
      *
      * 单张失败只回 `{error}`，不影响同批其它张：按字节魔数定真实类型（不信
      * DISPLAY_NAME——华为常无扩展名/纯数字），内核不收的格式（HEIC/HEIF/BMP/
-     * AVIF）在客户端转码成 JPEG/PNG 后再发（见 docs/huawei-heic-upload-report.md
-     * §3/§4.3）。
+     * AVIF）在客户端转码成 JPEG/PNG 后再发。
      */
     private fun cachePickedUri(uri: Uri): Map<String, String> {
         return try {

@@ -8,6 +8,7 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../design/l10n.dart';
 import '../bridge/models.dart';
 import '../design/app_settings.dart';
 import '../design/tokens.dart';
@@ -17,7 +18,6 @@ import 'chat_expand_state.dart';
 import 'chat_message_items.dart';
 import 'chat_rows.dart';
 import 'chat_state.dart';
-import 'chat_sticky_collapse.dart';
 import 'chat_thinking.dart';
 import 'md_view.dart';
 import 'process_group.dart';
@@ -137,6 +137,18 @@ Widget chatRowView(
         colors: colors,
         group: r.group,
       );
+    case StreamingThinkingRow():
+      return ThinkingRow(
+        text: state.streamReasoning,
+        colors: colors,
+        streaming: true,
+        // 正文一出来就收成一行摘要（「思考完自动收缩」），命令组仍在它下面。
+        answerStarted: state.streamText.isNotEmpty,
+        stickyState: state,
+        stickyKey: 'thinkStream',
+        translator: state.translatorIfSupported,
+        sessionId: state.sessionId,
+      );
     case StreamingTextRow():
       return _StreamingText(state: state, colors: colors);
     case MaxTokensRow():
@@ -160,7 +172,7 @@ Widget chatRowView(
           TextButton(
             onPressed: r.onRetry,
             child: Text(
-              '重试',
+              L10n.tr('chatui.s85'),
               style: DsTypography.small.copyWith(color: colors.brand),
             ),
           ),
@@ -263,7 +275,7 @@ class HistoryMoreButton extends StatelessWidget {
             : TextButton.icon(
                 onPressed: onLoad,
                 icon: const Icon(Icons.expand_less, size: 18),
-                label: const Text('加载更早消息'),
+                label: Text(L10n.tr('chatui.s101')),
               ),
       ),
     );
@@ -288,7 +300,7 @@ class _HistoryTruncatedNotice extends StatelessWidget {
           const SizedBox(width: DsSpacing.liGap),
           Flexible(
             child: Text(
-              '会话过长，更早的部分未显示',
+              L10n.tr('chatui.s102'),
               style: DsTypography.small.copyWith(color: colors.labelSecondary),
             ),
           ),
@@ -320,9 +332,7 @@ class _StreamingProcessGroup extends StatelessWidget {
     bool answerable(String callId) => state.hitl
         .sessionQuestions(state.sessionId)
         .any((q) => q.callId == callId);
-    // 粘性收起条：流式组同样支持钉顶收起（收起走 collapseProcessGroup，
-    // 会写 _forceDismissed，后续不再强推展开）。
-    final stickyKey = 'stream$key';
+    // 粘性收起条只给组内单条命令行（组头不钉）。
     bool isOpen() => state.isGroupExpanded(key) || forceOpen;
     return DsProcessGroup(
       group: group,
@@ -330,19 +340,10 @@ class _StreamingProcessGroup extends StatelessWidget {
       detail: detail,
       expanded: state.isGroupExpanded(key),
       forceOpen: forceOpen,
-      onToggle: () {
-        final opening = !isOpen();
-        state.toggleProcessGroup(key, open: isOpen());
-        if (opening) state.trackStickyBlock(stickyKey);
-      },
+      onToggle: () => state.toggleProcessGroup(key, open: isOpen()),
       // reasoning 兜底不接：流式思考在 _StreamingText 的 ThinkingRow 展示。
       answerable: answerable,
-      sticky: StickyCollapseWiring(
-        state: state,
-        blockKey: stickyKey,
-        onCollapse: () => state.collapseProcessGroup(key),
-        isExpanded: isOpen,
-      ),
+      stickyState: state,
     );
   }
 }
@@ -366,16 +367,6 @@ class _StreamingText extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 4),
             child: WaitingDots(colors: colors),
-          ),
-        if (state.streamReasoning.isNotEmpty)
-          ThinkingRow(
-            text: state.streamReasoning,
-            colors: colors,
-            streaming: true,
-            // 正文还没开始就是「思考中」；正文一旦出来，实时窗口收成一行摘要。
-            answerStarted: state.streamText.isNotEmpty,
-            stickyState: state,
-            stickyKey: 'thinkStream',
           ),
         DsMarkdownView(
           text: state.streamText,
@@ -460,13 +451,13 @@ class _RetryNoticeState extends State<_RetryNotice> {
             const SizedBox(height: DsSpacing.liGap),
             if (delay != null)
               Text(
-                '重试延迟：$delay毫秒',
+                L10n.tr('chatui.s103', {'delay': delay}),
                 style: DsTypography.small.copyWith(color: c.labelTertiary),
               ),
             if (failure != null && failure.isNotEmpty) ...[
               const SizedBox(height: 2),
               Text(
-                '失败原因：$failure',
+                L10n.tr('chatui.s104', {'reason': failure}),
                 style: DsTypography.small.copyWith(color: c.labelTertiary),
               ),
             ],
@@ -499,7 +490,7 @@ class _MaxTokensNotice extends StatelessWidget {
         borderRadius: BorderRadius.circular(DsSpacing.settingsCardRadius),
       ),
       child: Text(
-        '回答被截断，已有输出保留在对话中。发送“继续”可让模型接着输出。',
+        L10n.tr('chatui.s105'),
         style: DsTypography.small.copyWith(color: c.labelTertiary),
       ),
     );

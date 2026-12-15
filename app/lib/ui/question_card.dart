@@ -9,6 +9,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../bridge/questions.dart';
 import '../design/tokens.dart';
+import '../design/l10n.dart';
+import 'clamped_text.dart';
 import 'hitl_state.dart';
 import 'window_class.dart';
 
@@ -32,6 +34,7 @@ class HitlPanel extends StatelessWidget {
     required this.onDecide,
     this.approvalsEnabled = true,
     this.questionsEnabled = true,
+    this.maxHeight,
   });
 
   final HitlState state;
@@ -55,6 +58,14 @@ class HitlPanel extends StatelessWidget {
   /// 展示出来只会把输入条切成「作答」却发不出去。
   final bool questionsEnabled;
 
+  /// 调用方给的可用高度上限（body 区实际高度 × 系数）。
+  ///
+  /// 为什么不能只按屏高分一半：软键盘弹出后 `Scaffold` 会把 body 压矮，
+  /// 而本面板是 `Column` 的非 flex 子项、拿到的是**无界**约束 —— 只用
+  /// `屏幕高 × 0.5` 定上限时，它照样能长到比 body 还高，
+  /// 真机就会 `BOTTOM OVERFLOWED BY 159 PIXELS`（2026-12-13 用户截图）。
+  final double? maxHeight;
+
   @override
   Widget build(BuildContext context) {
     final questions = questionsEnabled
@@ -64,41 +75,49 @@ class HitlPanel extends StatelessWidget {
         ? state.sessionApprovals(sessionId)
         : const <PendingApproval>[];
     if (questions.isEmpty && approvals.isEmpty) return const SizedBox.shrink();
+    // 限高 + 整面板滚动：题目/选项过多时提交按钮会被撑出屏幕外
+    // （2026-11-15 用户反馈），故面板最大占屏高一半，超出可上下滑动。
+    final screenCap =
+        MediaQuery.sizeOf(context).height * DsSpacing.hitlPanelMaxFraction;
+    final given = maxHeight;
+    final maxH = given != null && given < screenCap ? given : screenCap;
     // 宽窗把卡片收在会话页可读列上（§4.16）：手机是屏宽，卡片铺满正文列；
-    // 平板按 0.9 缩放，一张审批卡不会被拉成 1181dp 的横幅。宽度取实际拿到的
-    // 布局宽度——抽屉打开时页面缩窄，卡片跟着收。
-    //
-    // 不再限高、不再内滚：卡片排在 CustomScrollView 的一个 sliver 里，跟消息
-    // 一起滚，题目再多也只是把正文撑长（2026-11-28 口径）。
+    // 平板按 0.9 缩放，一张审批卡不会被拉成 1181dp 的横幅。
+    // 宽度取实际拿到的布局宽度——抽屉打开时页面缩窄，卡片跟着收。
     return LayoutBuilder(
       builder: (context, constraints) {
-        final maxW = constraints.maxWidth.isFinite
-            ? readableColumnWidth(constraints.maxWidth)
-            : null;
-        return Center(
-          // heightFactor: 1 —— 按内容高度收缩，不吃满可用高度（否则列表顶上
-          // 留一块空白），横向才居中限宽。
-          heightFactor: 1,
-          child: SizedBox(
-            key: hitlColumnKey,
-            width: maxW,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final a in approvals)
-                  _ApprovalCard(
-                    approval: a,
-                    colors: colors,
-                    onDecide: onDecide,
+        final maxW = readableColumnWidth(constraints.maxWidth);
+        return ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxH),
+          // heightFactor: 1 —— 按内容的高度收缩，不吃满 maxH（否则半屏空白
+          // 留在列表顶上），横向才居中限宽。
+          child: Center(
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: maxW),
+              child: SizedBox(
+                key: hitlColumnKey,
+                width: maxW,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final a in approvals)
+                        _ApprovalCard(
+                          approval: a,
+                          colors: colors,
+                          onDecide: onDecide,
+                        ),
+                      for (final q in questions)
+                        _QuestionCard(
+                          question: q,
+                          colors: colors,
+                          onAnswer: onAnswer,
+                        ),
+                    ],
                   ),
-                for (final q in questions)
-                  _QuestionCard(
-                    question: q,
-                    colors: colors,
-                    onAnswer: onAnswer,
-                  ),
-              ],
+                ),
+              ),
             ),
           ),
         );
@@ -141,8 +160,8 @@ class _ApprovalCardState extends State<_ApprovalCard> {
     final approval = widget.approval;
     final c = widget.colors;
     final title = approval.risk == 'full-access'
-        ? '工具 ${approval.toolName} 请求越权执行'
-        : 'DSH 请求使用 ${approval.toolName}';
+        ? L10n.tr('chatrender.s183', {'tool': approval.toolName})
+        : L10n.tr('chatrender.s184', {'tool': approval.toolName});
     final reason = approval.reason;
     return Container(
       margin: const EdgeInsets.fromLTRB(
@@ -171,7 +190,7 @@ class _ApprovalCardState extends State<_ApprovalCard> {
               ),
               const SizedBox(width: DsSpacing.chipIconGap),
               Text(
-                '等待审批',
+                L10n.tr('chatrender.s185'),
                 style: DsTypography.caption.copyWith(color: c.settingsWarnFg),
               ),
             ],
@@ -198,12 +217,14 @@ class _ApprovalCardState extends State<_ApprovalCard> {
           if (reason != null && reason.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: DsSpacing.liGap),
-              child: Text(
-                reason,
+              child: DsClampedText(
+                text: reason,
                 // 官方 detail 用代码等宽字体展示命令文本。
                 style: DsTypography.codeBlockLabel.copyWith(
                   color: c.settingsWarnFg,
                 ),
+                maxHeight: DsSpacing.approvalDetailMaxHeight,
+                actionColor: c.link,
               ),
             ),
           // detail = 关联 tool/call 的命令预览（bridge redactApprovalText 截
@@ -212,11 +233,13 @@ class _ApprovalCardState extends State<_ApprovalCard> {
           if (approval.detail != null)
             Padding(
               padding: const EdgeInsets.only(top: DsSpacing.liGap),
-              child: Text(
-                approval.detail!,
+              child: DsClampedText(
+                text: approval.detail!,
                 style: DsTypography.codeBlockLabel.copyWith(
                   color: c.settingsWarnFg,
                 ),
+                maxHeight: DsSpacing.approvalDetailMaxHeight,
+                actionColor: c.link,
               ),
             ),
           SizedBox(
@@ -232,7 +255,7 @@ class _ApprovalCardState extends State<_ApprovalCard> {
                           widget.onDecide(approval, false);
                         },
                   child: Text(
-                    '拒绝',
+                    L10n.tr('chatrender.s186'),
                     style: DsTypography.small.copyWith(
                       color: _answered ? c.labelTertiary : c.danger,
                     ),
@@ -250,7 +273,7 @@ class _ApprovalCardState extends State<_ApprovalCard> {
                           setState(() => _answered = true);
                           widget.onDecide(approval, true);
                         },
-                  child: const Text('允许一次'),
+                  child: Text(L10n.tr('chatrender.s187')),
                 ),
               ],
             ),
@@ -285,6 +308,14 @@ class _QuestionCardState extends State<_QuestionCard> {
   /// 自定义回答输入框（key=question.id）。
   final Map<String, TextEditingController> _custom = {};
 
+  /// 分页游标：题目 ≥2 时一次只显示一题（用户 2026-12-11 口径）。
+  int _index = 0;
+
+  int get _total => widget.question.questions.length;
+
+  /// 是否分页：只有一道题时保持原样（不显页码与上一题/下一题）。
+  bool get _paged => _total >= 2;
+
   DsColors get c => widget.colors;
 
   @override
@@ -303,6 +334,22 @@ class _QuestionCardState extends State<_QuestionCard> {
       if (picked.isEmpty && text.isEmpty) return false;
     }
     return true;
+  }
+
+  /// 还没作答的题数（分页时给一句提示，避免「提交」灰着让人猜原因）。
+  int get _unanswered {
+    var n = 0;
+    for (final q in widget.question.questions) {
+      final picked = _selected[q.id] ?? const {};
+      final text = _custom[q.id]?.text.trim() ?? '';
+      if (picked.isEmpty && text.isEmpty) n++;
+    }
+    return n;
+  }
+
+  void _goTo(int index) {
+    if (index < 0 || index >= _total) return;
+    setState(() => _index = index);
   }
 
   void _submit() {
@@ -334,18 +381,57 @@ class _QuestionCardState extends State<_QuestionCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (final q in widget.question.questions) _oneQuestion(q),
+          if (_paged) _pager(),
+          // 分页时只渲染当前题；答题状态按 id 存在 map 里，翻页不丢。
+          _oneQuestion(widget.question.questions[_index]),
           const SizedBox(height: DsSpacing.liGap),
-          Align(
-            alignment: Alignment.centerRight,
-            child: FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: _canSubmit ? c.link : c.drawerGroupLabel,
-                foregroundColor: c.onBrand,
+          Row(
+            children: [
+              if (_paged && !_canSubmit)
+                Expanded(
+                  child: Text(
+                    L10n.tr('chatrender.s188', {'count': _unanswered}),
+                    style: DsTypography.caption.copyWith(
+                      color: c.drawerGroupLabel,
+                    ),
+                  ),
+                )
+              else
+                const Spacer(),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: _canSubmit ? c.link : c.drawerGroupLabel,
+                  foregroundColor: c.onBrand,
+                ),
+                onPressed: _canSubmit ? _submit : null,
+                child: Text(L10n.tr('chatrender.s189')),
               ),
-              onPressed: _canSubmit ? _submit : null,
-              child: const Text('提交'),
-            ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 页码 + 上一题/下一题（只在 ≥2 题时出现）。
+  Widget _pager() {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: DsSpacing.chipIconGap),
+      child: Row(
+        children: [
+          Text(
+            L10n.tr('chatrender.s190', {'index': _index + 1, 'total': _total}),
+            style: DsTypography.caption.copyWith(color: c.drawerGroupLabel),
+          ),
+          const Spacer(),
+          TextButton(
+            onPressed: _index > 0 ? () => _goTo(_index - 1) : null,
+            child: Text(L10n.tr('chatrender.s191')),
+          ),
+          const SizedBox(width: DsSpacing.chipGap),
+          TextButton(
+            onPressed: _index < _total - 1 ? () => _goTo(_index + 1) : null,
+            child: Text(L10n.tr('chatrender.s192')),
           ),
         ],
       ),
@@ -410,10 +496,10 @@ class _QuestionCardState extends State<_QuestionCard> {
       // 软键盘弹出时留在键盘上方（卡片在聊天列表里，默认 20 容易被盖住）。
       scrollPadding: const EdgeInsets.only(top: 20, bottom: 120),
       style: DsTypography.small,
-      decoration: const InputDecoration(
+      decoration: InputDecoration(
         isDense: true,
-        hintText: '或输入自定义回答…',
-        border: OutlineInputBorder(),
+        hintText: L10n.tr('chatrender.s193'),
+        border: const OutlineInputBorder(),
       ),
       onChanged: (_) => setState(() {}),
     );

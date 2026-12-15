@@ -2,15 +2,9 @@ name: Release
 
 # 发版构建（ci.yml 只做门禁不构建；产物从这里出）。
 # 触发：
-#   - 打 tag（约定 v<versionName>，如 v1.0.38-asulada.1；versionCode 在 pubspec.yaml 里 +1）
-#     版本号形态见 scripts/bump-release.sh 头注释：`<上游版本>-asulada.<N>`，
-#     是合法的 semver pre-release；iOS/HAP 的版本串不带后缀（见下面 ios job）。
-#   - 或手动 workflow_dispatch（试跑/重跑；手动跑不建 Release，只出 artifact）
-# 产物的两个落点：
-#   - **workflow artifact**（Actions 页，默认保留 90 天）：android-apk / ios-ipa /
-#     harmony-hap 三个包，手动 dispatch 也只有这一份；
-#   - **GitHub Release 附件**（tag 触发时由末尾 `release` job 建）：同一批文件挂到
-#     tag 对应的 Release 上，下游只认这一处下载。
+#   - 打 tag（约定 v<versionName>，如 v1.0.14；versionCode 在 pubspec.yaml 里 +1）
+#   - 或手动 workflow_dispatch（试跑/重跑）
+# 产物为 workflow artifact（私有仓库登录 GitHub 后在 Actions 页下载）：
 #   - android：arm64-v8a APK（build.gradle.kts 已砍 32 位与 x86_64）
 #   - ios：未签名 IPA（macos-15 arm64 runner；--no-codesign，侧载工具签名后安装）
 #   - harmony：可选 job，只有配置了 self-hosted runner + vars.BUILD_HAP=true 才跑
@@ -29,17 +23,10 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
-# 同一 tag 重跑时，新一次接管旧的一次（改完产物要重发 Release，不重发就别重跑）。
-concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
-
-# 锁定 pub 的 hosted 源。pubspec.lock 里每个包的 url 都是 https://pub.flutter-io.cn
-# （本机 tools/env.sh 指的就是这里）。CI 不设这个变量，pub 判定「源不同」→ 整份 lock
-# 作废、按 pub.dev 的最新版重解析：2026-12-04 iOS job 就是这么把
-# video_player_avfoundation 拉到 2.12.6，而它用的是 Swift 6.2 的 load(_:isolation:)。
-env:
-  PUB_HOSTED_URL: https://pub.flutter-io.cn
+# iOS job 构建完要把 IPA 附到 GitHub Release（资产写入需要 contents: write；
+# mirror-sync 的 releases job 已验证本仓 GITHUB_TOKEN 可用该权限建 Release）。
+permissions:
+  contents: write
 
 jobs:
   android:
@@ -61,8 +48,6 @@ jobs:
         run: |
           VER=$(grep -oP '^version: \K.*' app/pubspec.yaml)
           echo "pubspec version=$VER"
-          # 版本号形如 1.0.38-asulada.1+40：cut -d+ -f1 留下 `1.0.38-asulada.1`，
-          # 正是 tag 去掉 v 之后的形态，所以带预发布后缀也不需要特殊处理。
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             TAG="${GITHUB_REF_NAME#v}"
             if [ "${TAG}" != "$(echo "$VER" | cut -d+ -f1)" ]; then
@@ -74,6 +59,9 @@ jobs:
 
       - run: flutter pub get
         working-directory: app
+        env:
+          # git 依赖（video_player_ohos 的 gitcode fork）带 LFS 示例资源，跳过下载
+          GIT_LFS_SKIP_SMUDGE: "1"
 
       - name: 配置发布签名（仓库 Secrets 注入，签名不一致修复 2026-11-15）
         env:
@@ -99,13 +87,25 @@ jobs:
         working-directory: app
 
       - name: 重命名产物
-        run: cp app/build/app/outputs/flutter-apk/app-release.apk "dshchat-${APK_VERSION/+/_}-android.apk"
+        run: |
+          VER="${APK_VERSION%%+*}"
+          cp app/build/app/outputs/flutter-apk/app-release.apk "dsh-Chat-${VER}.apk"
+          cp "dsh-Chat-${VER}.apk" "dshchat-${APK_VERSION/+/_}-android.apk"
+          echo "APK_ASSET=dsh-Chat-${VER}.apk" >> "$GITHUB_ENV"
 
       - uses: actions/upload-artifact@v4
         with:
           name: android-apk
-          path: dshchat-*-android.apk
+          path: |
+            dsh-Chat-*.apk
+            dshchat-*-android.apk
           if-no-files-found: error
+
+      - name: 附 APK 到 GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/attach-release-asset.sh "${GITHUB_REF_NAME}" "${APK_ASSET}" "${APK_ASSET}"
 
   ios:
     name: iOS IPA (unsigned)
@@ -140,22 +140,18 @@ jobs:
             fi
           fi
           echo "IPA_VERSION=$VER" >> "$GITHUB_ENV"
-          # iOS 的 CFBundleShortVersionString 只吃数字点分（1.0.38），
-          # 预发布后缀只能出现在 tag / 产物文件名里，所以构建时显式给基座与构建号。
-          echo "IPA_BASE=$(echo "${VER%%+*}" | sed -E 's/-.*$//')" >> "$GITHUB_ENV"
-          echo "IPA_BUILD=$(echo "${VER##*+}" | sed -E 's/[^0-9].*$//')" >> "$GITHUB_ENV"
 
       - run: flutter pub get
         working-directory: app
+        env:
+          # git 依赖（video_player_ohos 的 gitcode fork）带 LFS 示例资源，跳过下载
+          GIT_LFS_SKIP_SMUDGE: "1"
 
       # 无签名构建（无证书）；Podfile 平台版本由 flutter 生成。
       # 首次会从 storage.googleapis.com 拉 ios/ios-release 引擎（约 226MB），
       # 并跑 pod install；GitHub runner 需要 CocoaPods（macos-15 镜像自带）。
       - name: 构建 iOS（未签名）
-        run: |
-          echo "iOS version string: $IPA_BASE ($IPA_BUILD); the tag suffix stays out of IPA Info.plist"
-          flutter build ios --release --no-codesign \
-            --build-name="$IPA_BASE" --build-number="$IPA_BUILD"
+        run: flutter build ios --release --no-codesign
         working-directory: app
 
       - name: 打包未签名 IPA
@@ -170,6 +166,18 @@ jobs:
           name: ios-ipa
           path: dshchat-*-ios-unsigned.ipa
           if-no-files-found: error
+
+      # 口径（2026-12-11）：GitHub 侧所有包都由 Actions 自己打并附到 Release，
+      # mirror-sync 只建 Release 元数据/正文，不再从 Gitee 搬运二进制。
+      # attach-release-asset.sh 自带「等 Release / 自建 / 同名跳过」，三端共用。
+      - name: 附 IPA 到 GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          F="$(ls dshchat-*-ios-unsigned.ipa | head -n1)"
+          bash scripts/ci/attach-release-asset.sh "${GITHUB_REF_NAME}" "$F" "$(basename "$F")"
 
   # 可选：只有自建 runner（已装 HarmonyOS API 26 SDK）才跑。
   # 不配 vars.BUILD_HAP 时该 job 直接 skipped，不影响 Android/iOS 发版。
@@ -192,8 +200,6 @@ jobs:
       - name: 版本号核对
         run: |
           VER=$(grep -oP '^version: \K.*' app/pubspec.yaml)
-          # 产物文件名带预发布后缀（与 tag 一致）；HAP 内部的 versionName 读
-          # app/ohos/AppScope/app.json5，那份早就写成纯数字基座，不受影响。
           echo "HAP_VERSION=$VER" >> "$GITHUB_ENV"
 
       - name: 构建 HAP（release, unsigned）
@@ -201,6 +207,7 @@ jobs:
           set -euo pipefail
           export PATH="$FLUTTER_ROOT/bin:$PATH"
           cd app
+          export GIT_LFS_SKIP_SMUDGE=1
           flutter pub get
           flutter build hap --release --no-codesign
 
@@ -218,74 +225,12 @@ jobs:
           path: dshchat-*-harmony-unsigned.hap
           if-no-files-found: error
 
-  # ── 建 GitHub Release 并挂附件（只有 tag 触发才做）──────────────────────
-  # 单独一个 job 的理由：Release 是「一次发版」，不该由三个构建 job 各自上传
-  # （三个 job 抢同一个 tag 时，第二个会 422 already_exists，附件还会互相覆盖）。
-  # 这里一次性下载本次 run 的全部 artifact，合成一条 Release。
-  release:
-    name: GitHub Release
-    needs: [android, ios]
-    # 条件三层：
-    #   - 必须 tag 触发（手动 dispatch 没有 tag，产物只留在 Actions 页）；
-    #   - Android 必须成功（APK 是主产物，没有它就不算发版）；
-    #   - iOS 允许失败（macOS runner 拉引擎工件偶发超时），失败时只发 APK。
-    if: ${{ !cancelled() && github.ref_type == 'tag' && needs.android.result == 'success' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      # 建 Release / 传附件要 contents: write。本仓其余 workflow 只读；
-      # 写权限只在这一个 job 上开，且被上面的 tag 条件挡住。
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/download-artifact@v4
-        with:
-          path: dist
-          # 三个 artifact（android-apk / ios-ipa / harmony-hap）的目录层级不同，
-          # merge 后统一摊平成 dist/*.apk / *.ipa / *.hap。
-          merge-multiple: true
-
-      - name: 检查产物
-        run: |
-          set -euo pipefail
-          ls -l dist
-          find dist -maxdepth 1 -type f \( -name '*.apk' -o -name '*.ipa' -o -name '*.hap' \) | grep -q . \
-            || { echo "::error::没有任何安装包产物，拒绝建空 Release"; exit 1; }
-
-      - name: 建 Release 或补传附件
+      - name: 附 HAP 到 GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-          # 没有签名 keystore 时 APK 是 debug 签名，标成 pre-release，别让人当正式版装。
-          SIGNED: ${{ secrets.KEYSTORE_BASE64 != '' && 'true' || 'false' }}
         run: |
-          set -euo pipefail
-
-          # 正文优先级：手写的 docs/releases/<tag>.md > GitHub 自动生成的变更列表。
-          flags=()
-          if [ -f "docs/releases/${TAG}.md" ]; then
-            flags+=(--notes-file "docs/releases/${TAG}.md")
-          else
-            flags+=(--generate-notes)
-          fi
-          if [ "$SIGNED" != "true" ]; then
-            flags+=(--prerelease)
-            echo "::warning::未配置签名 keystore，本次 Release 标为 pre-release（debug 签名包）"
-          fi
-
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            # 重跑：Release 已存在，覆盖同名附件（--clobber），不重建、不改正文。
-            gh release upload "$TAG" dist/* --clobber
-          else
-            gh release create "$TAG" dist/* --title "$TAG" "${flags[@]}"
-          fi
-
-      - name: 回读附件（发出去了才算发完）
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          gh release view "$TAG" --json isPrerelease,assets \
-            --jq '"prerelease=\(.isPrerelease)", (.assets[] | "\(.name)  \(.size) bytes")'
+          VER="${HAP_VERSION%%+*}"
+          bash scripts/ci/attach-release-asset.sh "${GITHUB_REF_NAME}" \
+            "dshchat-${HAP_VERSION/+/_}-harmony-unsigned.hap" \
+            "dsh-Chat-${VER}-harmony-unsigned.hap"

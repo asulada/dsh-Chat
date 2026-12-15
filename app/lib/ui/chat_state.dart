@@ -3,18 +3,24 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../design/l10n.dart';
 import '../bridge/device.dart';
+import '../bridge/capabilities.dart';
 import '../bridge/dlog.dart';
 import '../bridge/device_tools_binder.dart';
 import '../bridge/gateway.dart';
-import '../bridge/gateway_upload.dart';
+import '../bridge/hosts.dart';
+import '../bridge/image_transfer.dart';
 import '../bridge/keepalive.dart';
+import '../bridge/gateway_upload.dart';
 import '../bridge/mobile_frames.dart';
 import '../bridge/models.dart';
 import '../bridge/queue.dart';
+import '../bridge/session_read.dart';
 import '../design/app_settings.dart';
 import 'hitl_state.dart';
 import 'chat_command_actions.dart';
@@ -35,8 +41,8 @@ export 'hitl_state.dart';
 
 part 'chat_state_events.dart';
 part 'chat_state_push.dart';
-part 'chat_state_watchdog.dart';
 part 'chat_state_ws.dart';
+part 'chat_state_watchdog.dart';
 
 /// 纯函数：取 [0..end] 区间里最后一条有正文的用户消息文本
 /// （对照 companion ChatRetry.kt：排除只有图片 / 空正文的用户消息）。
@@ -70,10 +76,50 @@ class ChatState extends ChangeNotifier
   ChatState(this._gateway) {
     _sub = _gateway.events.listen(_handleGatewayEvent);
     _stateSub = _gateway.state.listen(_onGatewayState);
+    // 会话已读记录（能力位 session-read-v1）：老桥不发帧，行为与之前一致。
+    _readSub = _gateway.sessionReadFrames.listen(_onSessionReadFrame);
     // HITL 卡片要自己驱动重建：hitl 表变更（含 replay/REST 合流）直达 UI，
     // 不依赖 reloadHistory「碰巧」触发（2026-11-16 真机：replay 晚于 reloadHistory 时提问卡永不出现）。
     hitl.addListener(notifyUi);
     appSettings.addListener(notifyUi); // 通用设置变更直达会话页（列表读 appSettings）
+    unawaited(_resolveHostLabel());
+  }
+
+  /// 当前主机的名字（抽屉底部的主标题）：多服务端之后「设备名」不够用了 ——
+  /// 两台桥下设备名都是同一台手机，看不出现在连的是哪台。按当前 baseUrl 匹配本地记录，
+  /// 匹配不到（用户手填地址没走过配对）就保持空，界面回落设备名。
+  String hostLabel = '';
+
+  Future<void> _resolveHostLabel() async {
+    if (hostLabel.isNotEmpty) return; // 切换时 main 已经按记录给了名字，别覆盖
+    final base = _gateway.baseUrl;
+    try {
+      final hosts = await DshHosts.load();
+      DshHost? exact;
+      for (final h in hosts) {
+        if (h.baseUrl == base || h.candidates.contains(base)) {
+          exact = h;
+          break;
+        }
+      }
+      // iroh 隧道每次启动换回环端口，本地记录里存的是旧端口 —— 回环地址且
+      // 只有一台登记了回环候选时按它认（多台都走 iroh 就认不出来，回落设备名）。
+      if (exact == null && Uri.parse(base).host == '127.0.0.1') {
+        final loopbacks = hosts
+            .where(
+              (h) => h.candidates.any((c) => Uri.parse(c).host == '127.0.0.1'),
+            )
+            .toList();
+        if (loopbacks.length == 1) exact = loopbacks.single;
+      }
+      final name = exact?.displayName.trim() ?? '';
+      if (name.isNotEmpty && name != hostLabel) {
+        hostLabel = name;
+        notifyUi();
+      }
+    } on Object {
+      // 本地记录读不到就保持设备名，不因存储异常拖垮抽屉。
+    }
   }
 
   /// 手机能力（device-tools）接线器：`main.dart` 在网关就绪后挂上，随网关重建。
@@ -83,6 +129,7 @@ class ChatState extends ChangeNotifier
   final GatewayClient _gateway;
   StreamSubscription<GatewayEvent>? _sub;
   StreamSubscription<GatewayState>? _stateSub;
+  StreamSubscription<SessionReadFrame>? _readSub;
 
   GatewayState get connectionState => _gateway.currentState;
 
@@ -213,10 +260,22 @@ class ChatState extends ChangeNotifier
 
   bool get queueSupported => _gateway.hasCapability(queueCapability);
 
-  /// 新建会话的工作目录（2026-12-01 起**必选**，用户口径：不再有默认的
-  /// 「手机会话」落点）：null = 还没选，send() 拒发并提示先选目录；
-  /// 非空时首条消息走 session-create{rootId,cwd}，会话建好即清；
-  /// newChat() 也清（不沿用上次选择）。
+  /// 翻译器：**只在真的能翻时**返回非 null，否则 null。
+  ///
+  /// 调用方拿它当「出不出『译』按钮」的唯一判据 —— 把能力判定收在一处，
+  /// 免得每个渲染点各自 `hasCapability(...)` 一遍、各判各的。
+  ///
+  /// 为什么要听 [CotTranslator.supported] 而不是只读能力位：能力位在 hello 里到、
+  /// 端点目录在**之后**一帧才到，两者之间 `supported` 为假 —— 那正是「点了才报
+  /// endpoint-unknown」的窗口，必须等目录到了再出按钮。
+  CotTranslator? get translatorIfSupported {
+    final t = _gateway.translator;
+    return t.supported ? t : null;
+  }
+
+  /// 新建会话的待定工作目录（2026-11-15 反馈）：null = 默认「手机会话」
+  /// 工作区；非空时 send() 首条消息走 session-create{rootId,cwd}，
+  /// 会话建好即清；newChat() 也清（不沿用上次选择）。
   SessionLocation? pendingLocation;
 
   /// 目录 sheet 的写入入口（含通知；别直接赋值）。
@@ -241,25 +300,34 @@ class ChatState extends ChangeNotifier
     notifyListeners();
   }
 
-  /// 「跳到被引用的那条正文」请求：epoch 每次 +1，列表用「变没变」判断。
-  ///
-  /// 不用一次性的布尔：列表随时会因为流式 delta 收到 notify，布尔清起来
-  /// 容易漏（同 [sendEpoch] 的思路）。
+  /// 「跳到被引用的那条正文」请求（fork 引用横幅用）：epoch 每次 +1。
   int quoteJumpEpoch = 0;
 
   /// 最近一次跳转的目标（[quoteJumpEpoch] 变化时列表读它）。
   QuoteTarget? quoteJumpTarget;
 
-  /// 点引用横幅：请正文滚到被引用的那条消息。
-  ///
-  /// 正文里框选的引用（[QuoteTarget.rowKey] 为 null）没有锚点，回 false，
-  /// 由调用方自己兜底（弹出完整原文）。
+  /// 点引用横幅：请正文滚到被引用的那条消息；框选引用无锚点回 false。
   bool jumpToQuote(QuoteTarget target) {
     if (target.rowKey == null) return false;
     quoteJumpTarget = target;
     quoteJumpEpoch++;
     notifyListeners();
     return true;
+  }
+
+  /// 「跳到引用原消息」的请求：点引用横幅时 +1，列表据此滚到该行。
+  ///
+  /// 用序号 + 方向而不是消息对象：目标行可能还没加载（往上翻历史），
+  /// 列表按 (seq, fromUser) 推出主键、必要时先翻页。
+  ({int seq, bool fromUser})? revealTarget;
+  int revealEpoch = 0;
+
+  /// 请求把视图滚到 [seq] 那条消息（[fromUser] 区分同序号的两条）。
+  void revealMessage({required int seq, required bool fromUser}) {
+    if (seq < 0) return; // 流式占位没有稳定序号
+    revealTarget = (seq: seq, fromUser: fromUser);
+    revealEpoch += 1;
+    notifyListeners();
   }
 
   /// 生成期间挂前台保活（Android 前台服务 / 鸿蒙长时任务）；流式一收尾立刻撤。
@@ -287,6 +355,7 @@ class ChatState extends ChangeNotifier
   /// 历史翻页（真机反馈 2026-11-04 第 5 项）：
   /// [historyHasMore] 服务端还有更早事件（history 应答 hasMore）；
   /// [loadingOlder] 翻页请求进行中（按钮转圈/防重复点击）。
+
   bool historyHasMore = false;
   bool loadingOlder = false;
 
@@ -366,6 +435,13 @@ class ChatState extends ChangeNotifier
   String streamText = '';
   String streamReasoning = '';
   bool streaming = false;
+  bool _turnClosed = false;
+
+  /// 流式看门狗状态（chat_state_watchdog.dart）。
+  DateTime _lastFrameAt = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _watchdogLastTryAt = DateTime.fromMillisecondsSinceEpoch(0);
+  Duration _watchdogRetryGap = _streamSilence;
+  Timer? _streamWatchdog;
 
   /// 本端「点了发送」的累计次数，只增不减。
   ///
@@ -374,20 +450,6 @@ class ChatState extends ChangeNotifier
   /// 接下来的回答，列表要把贴底意图重新点起来并滚过去（2026-12-04 真机反馈
   /// 「发送后不会自动拉到正文最底部，还停在原来的地方」）。
   int sendEpoch = 0;
-
-  /// 本轮已经收尾（turn.end / turn.failed / session.status(running:false) 之后
-  /// 置位，下一条 turn.start、本端 send、或服务端说 running=true 才重新开闸）。
-  ///
-  /// 挡的是**迟到/重放的 delta**：它们曾经能把刚结束的轮重新点亮，而这一轮
-  /// 不会再有第二次 turn.end 来关它 —— 输入条上方的「思考中 · 秒表」就一直
-  /// 挂着，直到退出会话重建内存状态（真机 2026-12-02 反馈）。
-  bool _turnClosed = false;
-
-  /// 「生成中」看门狗（实现与理由见 `chat_state_watchdog.dart`）。
-  Timer? _streamWatchdog;
-  DateTime _lastFrameAt = DateTime.fromMillisecondsSinceEpoch(0);
-  DateTime _watchdogLastTryAt = DateTime.fromMillisecondsSinceEpoch(0);
-  Duration _watchdogRetryGap = _streamSilence;
 
   /// 错误条文案。用 setter 而不是裸字段：任何直接赋值（包括置 null）都要
   /// 清掉上一次的「重试」动作，避免错误内容换了、按钮还挂着旧回调。
@@ -413,14 +475,9 @@ class ChatState extends ChangeNotifier
   int? lastErrorRetryAfterMs;
 
   /// 当前错误条对应的稳定错误码（bridge `e.code`）。
-  ///
-  /// 只有 [reportError] 会填；直接赋值 [lastError] 的文案（本地校验之类）没有码，
-  /// 置 null 时一并清掉。用途：连接恢复后撤掉「连接未建立」这类已经过时的红条
-  /// —— 2026-12-04 真机反馈「加载会话失败：连接未建立，发送失败」出现后不消失。
   String? lastErrorCode;
 
-  /// 成功路径撤掉上一次同类错误条（按文案前缀认，与 chat_history_actions
-  /// 里「加载历史失败」的既有口径一致）。
+  /// 成功路径撤掉上一次同类错误条（按文案前缀认）。
   void clearErrorIf(String prefix) {
     if (_lastError?.startsWith(prefix) ?? false) lastError = null;
   }
@@ -431,8 +488,12 @@ class ChatState extends ChangeNotifier
     if (e.rateLimited) {
       final seconds = e.retryAfterSeconds;
       _lastError = seconds == null
-          ? '$prefix：${e.message}（请稍后再试）'
-          : '$prefix：${e.message}（约 $seconds 秒后再试）';
+          ? L10n.tr('chatui.s46', {'prefix': prefix, 'error': e.message})
+          : L10n.tr('chatui.s47', {
+              'prefix': prefix,
+              'error': e.message,
+              'seconds': seconds,
+            });
       lastErrorCode = e.code;
       lastErrorRetryable = false;
       lastErrorRetry = null;
@@ -466,7 +527,11 @@ class ChatState extends ChangeNotifier
             () => _gateway.sessions(archived: true),
           );
         } on RequestException catch (e) {
-          reportError('加载已归档会话失败', e, retry: () => loadArchivedSessions());
+          reportError(
+            L10n.tr('chatui.s48'),
+            e,
+            retry: () => loadArchivedSessions(),
+          );
         }
       }
       notifyListeners();
@@ -477,7 +542,7 @@ class ChatState extends ChangeNotifier
       if (e.code == 'NOT_CONNECTED') {
         DshLog.w('ui sessions deferred (disconnected): ${e.message}');
       } else {
-        reportError('加载会话失败', e, retry: () => loadSessions());
+        reportError(L10n.tr('chatui.s49'), e, retry: () => loadSessions());
       }
       notifyListeners();
     }
@@ -498,13 +563,12 @@ class ChatState extends ChangeNotifier
     notifyListeners();
     try {
       archivedSessions = await _gateway.sessions(archived: true);
-      clearErrorIf('加载已归档会话失败');
     } on RequestException catch (e) {
-      if (e.code == 'NOT_CONNECTED') {
-        DshLog.w('ui archived sessions deferred (disconnected): ${e.message}');
-      } else {
-        reportError('加载已归档会话失败', e, retry: () => loadArchivedSessions());
-      }
+      reportError(
+        L10n.tr('chatui.s48'),
+        e,
+        retry: () => loadArchivedSessions(),
+      );
     } finally {
       loadingArchived = false;
       notifyListeners();
@@ -519,6 +583,57 @@ class ChatState extends ChangeNotifier
   bool isSessionUnread(String sessionId) =>
       unreadSessionIds.contains(sessionId);
 
+  /// 宿主是否提供阅读记录（能力位 `session-read-v1`）；老桥为 false，
+  /// 未读继续用本地 [unreadSessionIds]。
+  bool get sessionReadSupported =>
+      _gateway.hasCapability(DsCapabilities.sessionRead);
+
+  void _onSessionReadFrame(SessionReadFrame frame) {
+    switch (frame) {
+      case SessionReadBaseline(:final items):
+        // 订阅首帧是宿主真值：整体替换本地集合（老桥从不发这一帧）。
+        final unread = <String>{
+          for (final s in items)
+            if (s.isUnread) s.sessionId,
+        };
+        if (setEquals(unread, unreadSessionIds)) return;
+        unreadSessionIds
+          ..clear()
+          ..addAll(unread);
+        notifyListeners();
+      case SessionReadChanged(:final state):
+        final changed = state.isUnread
+            ? unreadSessionIds.add(state.sessionId)
+            : unreadSessionIds.remove(state.sessionId);
+        if (changed) notifyListeners();
+      case SessionReadEnded(:final reason):
+        // closed 等 WS 重连时由 hello 重新订阅；unavailable 表示内核没这服务。
+        DshLog.w('ui session-read end reason=$reason');
+    }
+  }
+
+  /// 事件流里最新的轮次；拿不到返回 null，调用方跳过。
+  ///
+  /// **不能找 `user/message`**：真机实测（2026-12-13，客户端 1.0.64 + 内核
+  /// 0.3.0-rc.1）它的 `data` 是 `{role, id, source, content}`，**没有 `turn`**
+  /// （`[mark] userEvent=... data: {role: user, id: vision-router-projection-...}`）。
+  /// 带轮次的是 `turn/start` / `turn/end`（`data: {turn: 1}`）。照 `user/message`
+  /// 找的写法恒为 null，于是「打开会话」永远不发 mark，宿主侧一直记着未读 ——
+  /// 表现为「点开能清、重启 App 又全变未读」。见 [latestTurnOf] 的用例。
+  int? latestTurn() => latestTurnOf(rawEvents);
+
+  /// 通知宿主「已读到最后一条用户消息的轮次」；能力位缺席或无轮次则不发。
+  void _markSessionRead(String sid) {
+    if (!sessionReadSupported) return;
+    final turn = latestTurn();
+    if (turn == null) return;
+    _gateway.sendRawFrame({
+      'type': 'session-read-mark',
+      'sessionId': sid,
+      'mark': {'type': 'read', 'throughTurn': turn},
+    });
+  }
+
   /// 标记未读：已读/重复标记都直接返回，避免无意义重建。
   void markSessionUnread(String sessionId) {
     if (sessionId.isEmpty || !unreadSessionIds.add(sessionId)) return;
@@ -527,7 +642,10 @@ class ChatState extends ChangeNotifier
 
   /// 清除未读（打开会话、用户回来看到内容时调用）。
   void clearSessionUnread(String sessionId) {
-    if (unreadSessionIds.remove(sessionId)) notifyListeners();
+    final removed = unreadSessionIds.remove(sessionId);
+    // 只有当前会话能算出轮次；别的会话跳过 mark（不瞎猜）。
+    if (sessionId == this.sessionId) _markSessionRead(sessionId);
+    if (removed) notifyListeners();
   }
 
   /// 从 workspace 清单拉一次置顶集合（内核真值）。
@@ -627,8 +745,6 @@ class ChatState extends ChangeNotifier
     // 打开即视为已读（本地未读记账；随后的 notifyListeners 会刷新抽屉圆点）。
     unreadSessionIds.remove(s.id);
     sessionId = s.id;
-    // 服务端统计是会话级的投影：切会话必须清，否则统计页显示上一个会话的数字。
-    serverStats = null;
     // 旧会话的发送回执/事件还在路上：切走后一律不认。
     // 不这么做时，A 在执行的 delta/committed 仍会因为 _pendingSessionId
     // 指回 A 而写进 B 页；而历史重拉又会拿 B 的 fresh 和 A 的 messages
@@ -664,7 +780,7 @@ class ChatState extends ChangeNotifier
     // 累积，与 reloadHistory 拉回的落库内容衔接、不重复。
     // newChat() 一直有 _clearStream()，openSession 漏了。
     streaming = false;
-    _turnClosed = false; // 换会话：闸门属于上一个会话的轮
+    _turnClosed = false;
     _clearStream();
     if (snapshot != null) {
       // 快照里的消息是同一会话的最后一屏；直接铺上，后台 reload 再对齐增量。
@@ -692,6 +808,9 @@ class ChatState extends ChangeNotifier
         notifyListeners();
       }
     }
+    // 历史已经落库，能拿到最后一条用户消息的轮次：把宿主阅读记录推到最新。
+    // 拿不到轮次就不发（不瞎猜），本地清未读已经生效。
+    if (sessionId == s.id) _markSessionRead(s.id);
     unawaited(loadChatQueue(this));
     // 模型 chip 的文案跟着会话走（服务端 models 帧的 current.model）。
     // 不 await：它只是 chip 文案，别挡在「已经能读历史」之后。
@@ -773,29 +892,78 @@ class ChatState extends ChangeNotifier
   Future<void> sendWithImages(String text, List<PromptPart> images) =>
       send(text, imageParts: images);
 
-  /// 带附件发送（2026-12-05：大文本粘贴自动转附件）：附件先在会话里上传换
-  /// receiptId，再作为 `{type:'file'}` part 随同一条消息发出。
-  Future<void> sendWithFiles(
-    String text,
-    List<PromptPart> images,
-    List<TextFileDraft> files,
-  ) => send(text, imageParts: images, fileDrafts: files);
+  /// 二进制图片上传钩子。
+  ///
+  /// 抽成字段是因为 `uploadImageBinary` 是 `GatewayClient` 的**扩展方法**，
+  /// 测试替身 override 不掉它——直接把替身挂在扩展上，测试就只能真发帧。
+  /// 生产代码永远走 `_defaultImageUpload`，只有测试会替换。
+  Future<ImageUploadCompleted> Function(
+    Uint8List bytes, {
+    required String sessionId,
+    required String name,
+    required String mediaType,
+  })?
+  _uploadImageOverride;
+
+  /// 测试替换用；生产永远走 [_defaultImageUpload]。
+  @visibleForTesting
+  set uploadImage(
+    Future<ImageUploadCompleted> Function(
+      Uint8List bytes, {
+      required String sessionId,
+      required String name,
+      required String mediaType,
+    })
+    fn,
+  ) => _uploadImageOverride = fn;
+
+  Future<ImageUploadCompleted> _uploadImage(
+    Uint8List bytes, {
+    required String sessionId,
+    required String name,
+    required String mediaType,
+  }) {
+    final override = _uploadImageOverride;
+    if (override != null) {
+      return override(
+        bytes,
+        sessionId: sessionId,
+        name: name,
+        mediaType: mediaType,
+      );
+    }
+    return _defaultImageUpload(
+      bytes,
+      sessionId: sessionId,
+      name: name,
+      mediaType: mediaType,
+    );
+  }
+
+  Future<ImageUploadCompleted> _defaultImageUpload(
+    Uint8List bytes, {
+    required String sessionId,
+    required String name,
+    required String mediaType,
+  }) => _gateway.uploadImageBinary(
+    bytes,
+    sessionId: sessionId,
+    name: name,
+    mediaType: mediaType,
+  );
 
   Future<void> send(
     String text, {
     List<PromptPart>? imageParts,
-    List<TextFileDraft>? fileDrafts,
+    List<TextAttachment>? textFiles,
   }) async {
     final trimmed = text.trim();
-    final hasFiles = fileDrafts != null && fileDrafts.isNotEmpty;
-    // 纯图/纯附件无文字也允许发（附件本身是完整消息内容）；全空才忽略。
-    if (trimmed.isEmpty &&
-        (imageParts == null || imageParts.isEmpty) &&
-        !hasFiles) {
-      return;
-    }
-    // 单题提问挂着且无附件：这段文字就是答案，不再发成新一轮提问。
-    final pendingQuestion = (imageParts == null || imageParts.isEmpty) && !hasFiles
+    // 纯图/纯附件无文字也允许发（它们是完整消息内容）；都空才忽略。
+    final hasImages = imageParts != null && imageParts.isNotEmpty;
+    final hasFiles = textFiles != null && textFiles.isNotEmpty;
+    if (trimmed.isEmpty && !hasImages && !hasFiles) return;
+    // 单题提问挂着且无图片：这段文字就是答案，不再发成新一轮提问。
+    final pendingQuestion = imageParts == null || imageParts.isEmpty
         ? singleOpenQuestion
         : null;
     if (pendingQuestion != null && trimmed.isNotEmpty) {
@@ -813,24 +981,32 @@ class ChatState extends ChangeNotifier
     // 不再因 streaming 直接拒绝：运行中再发由「繁忙发送模式」决定语义
     // （对照 companion ComposerSendPolicy：queue 排队 / steer 插话）。
     lastError = null;
-    final userText = trimmed.isEmpty
-        ? (hasFiles ? kAttachmentOnlyPlaceholder : kImageOnlyPlaceholder)
-        : trimmed;
+    // 气泡文案：用户打了字就显示字；纯图/纯附件不塞占位文案 —— 图片与
+    // 附件卡自己就能说明「发了什么」（2026-12-12：占位 [附件] 让用户以为
+    // 文件没发出去）。两者都没有时仍兜一句，避免空气泡。
+    final userText = trimmed.isNotEmpty
+        ? trimmed
+        : (hasImages || hasFiles)
+        ? ''
+        : L10n.tr('chatui.s52');
     messages = [
       ...messages,
-      // 发出即记墙钟：气泡下方的消息时间戳用它（2026-12-12）；轮用时在缺
-      // turn/start 事件时也拿这条兜底。
       ChatMessage(
         role: 'user',
         text: userText,
+        // 本机乐观气泡：发出即记墙钟（用户消息下方那行时间戳用它），
+        // 顺手把选中/粘贴的文件名字与大小挂上，气泡里立刻出现文件卡。
         startedAt: DateTime.now().millisecondsSinceEpoch,
+        attachments: [
+          for (final file in textFiles ?? const <TextAttachment>[])
+            ContentFileRef(
+              attachmentId: '',
+              name: file.name,
+              bytes: file.bytes.length,
+            ),
+        ],
       ),
     ];
-    // 抽屉顺序只认 updatedAt，而桥的会话清单有 3 秒缓存、发消息又不触发失效
-    // （bridge `src/host/chat/session-cache.ts:34`）——发出去就本地把这一行顶到
-    // 最上面，不等下一趟 `sessions` 帧。服务端真值由 `_scheduleSessionsRefresh`
-    // 过了缓存窗口再对齐（2026-12-07 真机：选历史会话发一条，列表要过一会才变）。
-    _touchSessionRow(sessionId);
     // 收起时机 = 下次有新消息时：发送即收起（verbose 档永不自动收起）。
     collapseOnNewInput();
     // 繁忙发送模式（对照 companion ComposerSendPolicy）：运行中再发消息时，
@@ -844,20 +1020,19 @@ class ChatState extends ChangeNotifier
     if (!streaming || mode == 'steer') _clearStream();
     streaming = true;
     sendEpoch += 1; // 列表据此把「贴底」意图点回来（用户自己发的，必须看得见）
-    _turnClosed = false; // 新的一轮从本端起头：迟到 delta 的闸门重新放开
-    touchStreamWatchdog(this); // 桥一句话都不回时也要有兜底（收尾帧丢失自愈）
     maxTokensNotice = false;
     notifyListeners();
     // 发送期间用户可能切走：这个值在 try 外声明，catch 里也能判断回执属不属于当前视图。
     String? viewSessionId = sessionId;
     try {
       DshLog.w('ui send start sid=$sessionId mode=$mode');
-      // 建会话通道：新会话一律走 createSessionAtLocation（先找到/登记该目录的
-      // 工作区，再带 workspaceId 建会话——只带 cwd 建的会话桌面端落「未分类」）。
-      // 工作目录必选，见本方法开头的守卫。模式（Agent 预设）随 session-create 的
-      // agentPreset 字段下发（bridge ws-sessions.ts:49-95 支持该字段）。
+      // 建会话通道：选了目录走 session-create{rootId,cwd}；否则落手机工作区。
+      // 模式（Agent 预设）随 session-create 的 agentPreset 字段下发
+      // （bridge ws-sessions.ts:49-95 支持该字段）。
       if (sessionId == null) {
         final loc = pendingLocation!;
+        // 走 createSessionAtLocation：先找/登记工作区再带 workspaceId 建会话，
+        // 否则只带 cwd 建的会话在桌面端落「未分类」。
         final sid = await _gateway.createSessionAtLocation(
           rootId: loc.rootId,
           cwd: loc.cwd,
@@ -872,31 +1047,68 @@ class ChatState extends ChangeNotifier
       // 发送期间用户可能已经切到别的会话：请求仍落在发送时那个会话，
       // 但回执不能把当前视图抢回去，也不能把 follow 流重订到旧会话。
       viewSessionId = sessionId;
-      // 附件先上传换 receiptId（file-upload-open/chunk/finish）：协议要求
-      // receiptId 来自同一会话里先前那次上传，所以必须排在建会话之后、发消息之前。
-      final uploaded = <PromptPart>[];
+      // 粘贴附件：先上传换 receiptId（file-upload-* 帧要会话号），再随
+      // message 的 content 一起发。上传失败按发送失败处理，不静默丢附件。
+      final fileParts = <PromptPart>[];
       if (hasFiles) {
-        final uploadSid = sessionId;
+        final uploadSid = sessionId ?? await ensureSessionOpen();
         if (uploadSid == null || uploadSid.isEmpty) {
-          throw RequestException('NO_SESSION', '附件需要先有会话，请重试');
+          throw RequestException('NO_SESSION', L10n.tr('chatui.s53'));
         }
-        for (final draft in fileDrafts) {
-          final receipt = await uploadAttachmentWs(
+        for (final file in textFiles) {
+          final receiptId = await uploadAttachmentWs(
             _gateway,
             sessionId: uploadSid,
-            name: draft.name,
-            bytes: draft.bytes,
+            name: file.name,
+            bytes: file.bytes,
           );
-          DshLog.w(
-            'ui uploaded ${draft.name} (${draft.bytes.length}B) receipt=$receipt',
-          );
-          uploaded.add(PromptPart.file(receipt));
+          DshLog.w('ui attachment uploaded ${file.name} -> $receiptId');
+          fileParts.add(PromptPart.file(receiptId));
         }
       }
-      final contentParts = <PromptPart>[...?imageParts, ...uploaded];
+      // 图片先试二进制通道（`image-binary-v1`）：字节走 kind=4 二进制帧，文本帧
+      // 只做控制，大图不必把 base64 塞进 JSON，也就不用整条消息切 REST。
+      // 三种情况回落到内联 base64：主机没有这条通道、宿主不收流式图
+      // （`fallback: 'inline-base64'`）、或上传途中失败——**回落不报错**，
+      // 内联那路一定还在，没必要让用户重发一次。
+      final binaryImages = <PromptPart>[];
+      final inlineImages = <PromptPart>[];
+      if (hasImages) {
+        final uploadSid = sessionId ?? await ensureSessionOpen();
+        final usable =
+            uploadSid != null &&
+            uploadSid.isNotEmpty &&
+            _gateway.imageBinaryEnabled;
+        for (final part in imageParts) {
+          if (!usable) {
+            inlineImages.add(part);
+            continue;
+          }
+          try {
+            final uploaded = await _uploadImage(
+              base64Decode(part.data ?? ''),
+              sessionId: uploadSid,
+              name: part.name ?? 'image',
+              mediaType: part.mediaType ?? 'image/png',
+            );
+            final receiptId = uploaded.receiptId;
+            if (uploaded.needsInlineFallback || receiptId == null) {
+              inlineImages.add(part);
+            } else {
+              DshLog.w('ui image binary ok ${uploaded.name} -> $receiptId');
+              binaryImages.add(PromptPart.file(receiptId));
+            }
+          } on RequestException catch (e) {
+            DshLog.w('ui image binary FAIL ${e.code} ${e.message}');
+            inlineImages.add(part);
+          }
+        }
+      }
+      final allParts = [...binaryImages, ...inlineImages, ...fileParts];
+      final contentParts = allParts.isEmpty ? null : allParts;
       final parts = [
         if (trimmed.isNotEmpty) PromptPart.text(trimmed),
-        ...contentParts,
+        ...?contentParts,
       ];
       // 通道选择（真机反馈 2026-11-28：相册原图 base64 后 2.5–9 MB，恒超桥默认
       // 1 MiB maxFrameBytes → 本地预检直接拦死）。判据用整帧字节数而不是图片
@@ -918,7 +1130,7 @@ class ChatState extends ChangeNotifier
         }
         final restSid = sessionId ?? await ensureSessionOpen();
         if (restSid == null || restSid.isEmpty) {
-          throw RequestException('NO_SESSION', '大消息需要先有会话，请重试');
+          throw RequestException('NO_SESSION', L10n.tr('chatui.s54'));
         }
         DshLog.w('ui send via REST sid=$restSid frame=$frameBytes');
         await gatewaySendMessage(
@@ -933,7 +1145,7 @@ class ChatState extends ChangeNotifier
           sessionId: sessionId,
           text: trimmed,
           mode: mode,
-          contentParts: contentParts.isEmpty ? null : contentParts,
+          contentParts: contentParts,
         );
       }
       DshLog.w('ui send done sid=$sid');
@@ -953,9 +1165,11 @@ class ChatState extends ChangeNotifier
       _pendingSessionId = null;
       _gateway.subscribe(sessionId);
       DshLog.w('ui subscribed sid=$sessionId');
-      // 新会话这时才拿到 id（发送前那次 touch 是空操作）；然后排一次真值对齐。
-      _touchSessionRow(sessionId);
-      _scheduleSessionsRefresh();
+      final touched = sessionId;
+      if (touched != null && touched.isNotEmpty) {
+        _touchSessionRow(touched);
+        _scheduleSessionsRefresh();
+      }
     } on RequestException catch (e) {
       // 用户已切走：失败不能把错误条/流式态写到新会话上。
       if (sessionId != viewSessionId) {
@@ -970,10 +1184,9 @@ class ChatState extends ChangeNotifier
       DshLog.w('ui send FAIL ${e.code} ${e.message}');
       streaming = false;
       reportError(
-        '发送失败',
+        L10n.tr('chatui.s55'),
         e,
-        retry: () =>
-            send(text, imageParts: imageParts, fileDrafts: fileDrafts),
+        retry: () => send(text, imageParts: imageParts, textFiles: textFiles),
       );
       notifyListeners();
     }
@@ -991,7 +1204,7 @@ class ChatState extends ChangeNotifier
       ]);
     } on RequestException catch (e) {
       reportError(
-        '提交回答失败',
+        L10n.tr('chatui.s17'),
         e,
         retry: () => _answerSingleQuestion(question, text),
       );
@@ -1005,7 +1218,6 @@ class ChatState extends ChangeNotifier
     final id = sessionId;
     if (!streaming || id == null || id.isEmpty) return;
     streaming = false;
-    _turnClosed = true; // 已请求停止：迟到的 delta 不再点亮
     // 用户点停止也要留住已经写的正文（endStream 先固化再清缓冲）。
     endStream();
     lastError = null;
@@ -1014,7 +1226,7 @@ class ChatState extends ChangeNotifier
       await _gateway.cancelTurn(id);
       await reloadHistory();
     } on RequestException catch (e) {
-      reportError('停止失败', e, retry: () => cancelTurn());
+      reportError(L10n.tr('chatui.s56'), e, retry: () => cancelTurn());
       notifyListeners();
     }
   }
@@ -1082,7 +1294,7 @@ class ChatState extends ChangeNotifier
       await loadSessions();
       await openSessionById(forked);
     } on RequestException catch (e) {
-      reportError('分叉失败', e, retry: () => forkAt(seq));
+      reportError(L10n.tr('chatui.s58'), e, retry: () => forkAt(seq));
       notifyListeners();
     }
   }
@@ -1152,7 +1364,10 @@ class ChatState extends ChangeNotifier
       // 正文必是同一个 seq。放宽到 `>=` 会在「这页只截到后面的消息」时把
       // 仍在屏上的正文误判为已接住而摘掉——正是要避免的丢失。
       final settled = messages.any(
-        (m) => m.role == 'assistant' && m.seq == seg.seq && m.text.trim().isNotEmpty,
+        (m) =>
+            m.role == 'assistant' &&
+            m.seq == seg.seq &&
+            m.text.trim().isNotEmpty,
       );
       if (!settled) break;
       dropped = seg.textEnd;
@@ -1208,7 +1423,10 @@ class ChatState extends ChangeNotifier
       prevReasoningEnd = seg.reasoningEnd;
       if (text.trim().isEmpty && reasoning.trim().isEmpty) continue;
       final exists = messages.any(
-        (m) => m.role == 'assistant' && m.seq == seg.seq && m.text.trim().isNotEmpty,
+        (m) =>
+            m.role == 'assistant' &&
+            m.seq == seg.seq &&
+            m.text.trim().isNotEmpty,
       );
       if (exists) continue;
       added.add(
@@ -1272,10 +1490,6 @@ class ChatState extends ChangeNotifier
     _toolBuffer.clear();
   }
 
-  /// 历史重拉后按服务端的持久化真相校正「生成中」标记（实现见
-  /// `chat_state_watchdog.dart`）。
-  void reconcileStreamingFromHistory() => reconcileStreaming(this);
-
   /// 轮结束：先把还没被历史接住的正文固化成消息，再清流式缓冲。
   ///
   /// 直接 `_clearStream()` 会让「答完了正文也消失」（streaming=false 后
@@ -1331,35 +1545,27 @@ class ChatState extends ChangeNotifier
   Future<void> decideApproval(PendingApproval approval, bool allow) =>
       decideChatApproval(this, approval, allow);
 
-  Timer? _toolRefreshTimer;
+  /// 发送成功后把该会话挪到列表最前（抽屉顺序 = 最近使用）。
+  ///
+  /// 桥只保留「未归档会话」列表且按 updatedAt 排序，但服务端列表更新有
+  /// 3 秒缓存（sessions 端点），刚发完就重拉往往还是旧顺序 —— 所以先本地
+  /// 排前，再延迟对齐服务端。
+  void _touchSessionRow(String sid) {
+    final i = sessions.indexWhere((s) => s.id == sid);
+    if (i < 0) return;
+    final updated = sessions[i].withUpdatedAt(
+      DateTime.now().millisecondsSinceEpoch,
+    );
+    final next = [...sessions]
+      ..removeAt(i)
+      ..insert(0, updated);
+    sessions = next;
+    notifyListeners();
+  }
 
   Timer? _sessionsRefreshTimer;
 
-  /// 把某一行会话的时间戳顶到「现在」——抽屉顺序只认它（`_compareRows`）。
-  ///
-  /// 只改本机这份清单，不发请求：发消息那一刻要的是「立刻挪到最上面」，
-  /// 不是「立刻问服务端」（问了也是缓存里的旧快照，见 [DshSession.withUpdatedAt]）。
-  void _touchSessionRow(String? sid) {
-    if (sid == null || sid.isEmpty) return;
-    final now = DateTime.now().millisecondsSinceEpoch;
-    if (sessions.any((s) => s.id == sid)) {
-      sessions = [
-        for (final s in sessions) s.id == sid ? s.withUpdatedAt(now) : s,
-      ];
-    }
-    if (archivedSessions.any((s) => s.id == sid)) {
-      archivedSessions = [
-        for (final s in archivedSessions) s.id == sid ? s.withUpdatedAt(now) : s,
-      ];
-    }
-  }
-
-  /// 发完消息后对齐一次服务端真值。
-  ///
-  /// 为什么要等：桥的 `sessions` 命中 3 秒缓存（bridge
-  /// `src/host/chat/session-cache.ts:34` 的 `SESSIONS_TTL_MS`），且发消息不在
-  /// `invalidateSessions` 的那批动作里；早拉只会把乐观值改回旧值，顺序又跳回去。
-  /// 连发时取消重排，只在最后一次之后拉一趟。
+  /// 发送成功后 3.5 秒对齐服务端会话顺序（避开桥 sessions 的 3 秒缓存）。
   void _scheduleSessionsRefresh() {
     _sessionsRefreshTimer?.cancel();
     _sessionsRefreshTimer = Timer(const Duration(milliseconds: 3500), () {
@@ -1367,6 +1573,8 @@ class ChatState extends ChangeNotifier
       loadSessions();
     });
   }
+
+  Timer? _toolRefreshTimer;
 
   void _scheduleToolRefresh() {
     if (_toolRefreshTimer?.isActive ?? false) return;
@@ -1401,8 +1609,9 @@ class ChatState extends ChangeNotifier
       }
     }
     _onGatewayEvent(this, event);
-    touchStreamWatchdog(this);
   }
+
+  void reconcileStreamingFromHistory() => reconcileStreaming(this);
 
   @override
   void dispose() {
@@ -1411,6 +1620,7 @@ class ChatState extends ChangeNotifier
     _streamWatchdog?.cancel();
     _sub?.cancel();
     _stateSub?.cancel();
+    _readSub?.cancel();
     appSettings.removeListener(notifyUi);
     // 会话页销毁（换网关/退出）：别把前台服务留给下一个页面。
     if (_keepAliveOn) {

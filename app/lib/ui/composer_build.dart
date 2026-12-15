@@ -9,15 +9,10 @@ extension _ComposerBuild on ComposerState {
     final slashMatches = _slashMatches;
     // 斜杠面板三态：候选（列表）/ 参数提示（单行）/ 不显示。
     final slashContent = at == null ? _paletteContent : const PaletteNone();
-    // 待发送缩略图行一出现，输入条整体长高，上方如果还按文本态的 16dp 留白，
-    // 真机上就是「图片头顶空出一大截」（2026-12-05 真机反馈）；有附件时收到
-    // composerKeyGap，和图片条到输入框那一段（同样 6dp）对称。
-    final hasAttachment = _pendingImages.isNotEmpty || _pendingTexts.isNotEmpty;
-    final topGap = hasAttachment ? DsSpacing.composerKeyGap : widget.topGap;
     return Padding(
       padding: EdgeInsets.fromLTRB(
         DsSpacing.composerMargin,
-        topGap,
+        widget.topGap,
         DsSpacing.composerMargin,
         0,
       ),
@@ -98,8 +93,6 @@ extension _ComposerBuild on ComposerState {
               ),
             ),
           ),
-          // 待发送图片条：独立一行放在输入条上方（2026-11-28 从输入条第二行
-          // 挪出，原因见 composer_images.dart 头注释）。
           if (_pendingImages.isNotEmpty)
             _PendingImageStrip(
               images: List<ComposerDraftImage>.of(_pendingImages),
@@ -109,11 +102,11 @@ extension _ComposerBuild on ComposerState {
                 _syncImageDraft();
               }),
             ),
-          if (_pendingTexts.isNotEmpty)
-            _PendingFileStrip(
-              files: _pendingTexts,
+          if (_pendingAttachments.isNotEmpty)
+            _PendingAttachmentStrip(
+              attachments: List<TextAttachment>.of(_pendingAttachments),
               colors: c,
-              onRemove: _removePendingFile,
+              onRemove: (i) => _refresh(() => _pendingAttachments.removeAt(i)),
             ),
           _ComposerBar(
             colors: c,
@@ -133,7 +126,7 @@ extension _ComposerBuild on ComposerState {
               insertAtMention(_controller, _onChanged);
             },
             sendState: _sendKeyState,
-            canSend: widget.enabled && (_hasText || _hasImage || _hasFile),
+            canSend: widget.enabled && (_hasText || _hasImage),
             onSend: _send,
             onStop: widget.onCancel,
             answering: widget.answering,
@@ -146,12 +139,14 @@ extension _ComposerBuild on ComposerState {
             onOpenSchedule: widget.onOpenSchedule,
           ),
           const SizedBox(height: DsSpacing.composerHintGap),
-          // 免责声明：流式思考中不显示（思考块已在消息流里滚动展示）。
+          // 免责声明：流式思考中不显示（思考块已在消息流里滚动展示）；
+          // 软键盘弹出时也收起（2026-12-13 用户口径）——打字时这一行只会
+          // 顶在键盘上方白占高度，键盘一收自己回来。
           // 提示行是输入条区最后一行，紧贴安全区上沿（不再额外留底部空白），
           // 把省下的高度让给会话列表的可视空间。
-          if (!widget.streaming)
+          if (!widget.streaming && !widget.hideDisclaimer)
             Text(
-              '回答由 AI 生成，仅供参考',
+              L10n.tr('composer.s63'),
               style: DsTypography.caption.copyWith(color: c.inputHintText),
             ),
         ],

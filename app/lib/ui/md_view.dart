@@ -10,6 +10,7 @@ import 'package:gpt_markdown/gpt_markdown.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../design/tokens.dart';
+import 'md_cache.dart';
 import 'ai_origin_mark.dart';
 import 'md_code_block.dart';
 import 'md_image.dart';
@@ -89,6 +90,7 @@ class DsMarkdownView extends StatelessWidget {
     this.onLinkTap,
     this.onOpenPath,
     this.aiMark = false,
+    this.aiMarkTail,
     this.cwd,
     this.cwdOf,
     this.loadImageBytes,
@@ -120,8 +122,28 @@ class DsMarkdownView extends StatelessWidget {
   /// （鸿蒙 50104 §12.17；见 ui/ai_origin_mark.dart）。仅助手回复正文开启。
   final bool aiMark;
 
+  /// 挂在 AI 角标**右边同一行**的附属控件（当前是「译」胶囊）。
+  ///
+  /// 2026-12-12 用户口径：「把翻译的两个图标移动到 红色的 AI 后面」——
+  /// 正文尾巴上的小按钮跟角标同行，不另起一行。
+  final Widget? aiMarkTail;
+
   @override
   Widget build(BuildContext context) {
+    // 非流式才缓存：命中时返回同一个 widget 实例，Flutter 会跳过整棵子树重建
+    // （滑进视口不再重解析 markdown）。流式文本每帧都变，不缓存。
+    final cacheKey = streaming || text.isEmpty
+        ? null
+        : [
+            colors.dark ? 'd' : 'l',
+            small ? 's' : 'b',
+            aiMark ? 'a' : '-',
+            aiMarkTail == null ? '0' : '1',
+            cwd ?? '',
+            identityHashCode(loadImageBytes).toString(),
+            text,
+          ].join('\u0001');
+
     final base = small
         ? DsTypography.small.copyWith(color: colors.labelPrimary)
         : DsTypography.base.copyWith(color: colors.labelPrimary);
@@ -204,7 +226,7 @@ class DsMarkdownView extends StatelessWidget {
       ),
     );
 
-    return GptMarkdownTheme(
+    Widget tree() => GptMarkdownTheme(
       gptThemeData: theme,
       child: GptMarkdown(
         aiMark
@@ -218,7 +240,7 @@ class DsMarkdownView extends StatelessWidget {
         useDollarSignsForLatex: true,
         // 行内 AI 角标的哨兵段在此换回角标控件（inline_directive.dart 两段式）。
         inlineDirectives: aiMark
-            ? [aiMarkDirective(colors)]
+            ? [aiMarkDirective(colors, tail: aiMarkTail)]
             : const <InlineDirective>[],
         // 链接可点（真机反馈第四轮 5）：外接浏览器打开，失败静默
         // （desktop/无法处理 scheme 时 launchUrl 抛异常，不打断聊天）。
@@ -264,6 +286,10 @@ class DsMarkdownView extends StatelessWidget {
         ),
       ),
     );
+
+    return cacheKey == null
+        ? tree()
+        : DsMarkdownCache.instance.put(cacheKey, tree);
   }
 
   /// 链接出口：测试注入优先，否则外接浏览器（失败静默）。

@@ -5,31 +5,31 @@
 #   本仓 material_ui/cupertino_ui 用 CPF ohos fork，代码里有 TargetPlatform.ohos；
 #   上游 Flutter 3.50.0 没有这个枚举，Android/iOS/鸿蒙三端都会编译失败。
 #
-# 本脚本做三件事（幂等）：
-#   1) clone OH-Flutter 3.50.0+ohos-1.3.3（已存在则校验 tag）；
-#   2) Linux x86_64：把 dart-sdk-url.ohos 的 linux-x64 Dart SDK 与
-#      ohos-arm64-release/profile 的 linux-x64 gen_snapshot 指向 CPF 的
-#      Dart 3.14.0 工件。官方 OBS 的默认 gen_snapshot 是 3.12.2（kernel 130），
-#      与 SDK 的 Dart 3.14.0（kernel 141）不匹配，HAP release 会报
-#      "Invalid kernel binary format version (expected 130, found 141)"。
-#   3) 导出 FLUTTER_ROOT/PATH（GitHub Actions 下写 GITHUB_ENV/GITHUB_PATH）。
+# 本脚本做两件事（幂等）：
+#   1) clone OH-Flutter 3.50.0+ohos-1.4.3（已存在则校验 tag）；
+#   2) 导出 FLUTTER_ROOT/PATH（GitHub Actions 下写 GITHUB_ENV/GITHUB_PATH）。
+#
+# Linux x64 仍要把 `dart-sdk-linux-x64.zip` 与 ohos-arm64 release/profile 两键
+# 指回 CPF 的 d55dc4bd… 工件：1.4.3 官方 linux-x64 Dart SDK 需要 glibc 2.29+，
+# 且 CI 上 Android AOT 会报 `gen_snapshot ... exit code 254`；回退到与本机一致的
+# CPF 工件后修复（2026-12-11 v1.0.60 之后）。macOS arm64 走 SDK 自带地址。
 #
 # 用法：
 #   bash scripts/ci/setup-flutter-oh.sh
-#   FLUTTER_OH_TAG=3.50.0+ohos-1.3.3 FLUTTER_OH_ROOT="$HOME/flutter-oh" ...
+#   FLUTTER_OH_TAG=3.50.0+ohos-1.4.3 FLUTTER_OH_ROOT="$HOME/flutter-oh" ...
 #
 # 说明：macOS 只支持 arm64（OH-Flutter 只发 darwin-arm64 定制 Dart SDK）；
 # iOS 构建用的 iOS/macOS 引擎工件由 Google Flutter storage 按 engine.version
 # 提供，本脚本不改这些地址。
 set -euo pipefail
 
-TAG="${FLUTTER_OH_TAG:-3.50.0+ohos-1.3.3}"
+TAG="${FLUTTER_OH_TAG:-3.50.0+ohos-1.4.3}"
 ROOT="${FLUTTER_OH_ROOT:-$HOME/flutter-oh}"
 REPO="${FLUTTER_OH_REPO:-https://atomgit.com/oh-flutter/flutter_flutter.git}"
 CPF_BASE="${CPF_OHOS_BASE:-https://flutter-ohos.obs.cn-south-1.myhuaweicloud.com/flutter_infra_release/flutter/d55dc4bdf08dd31de6cb88fd8e56c8bccea7656b}"
 
 say() { printf '\033[36m[flutter-oh]\033[0m %s\n' "$*"; }
-die() { printf '\033[31m[flutter-oh] %s\033[0m\n' "$*" >&2; exit 1; }
+die() { printf '\033[31m[flutter-oh]\033[0m %s\n' "$*" >&2; exit 1; }
 
 if [ ! -d "$ROOT/.git" ]; then
   # actions/cache 只缓存 `~/flutter-oh/bin/cache`。缓存命中时 restore 会先造出
@@ -57,6 +57,8 @@ else
   say "复用已有 SDK：$ROOT（$TAG）"
 fi
 
+# 宿主覆盖：Linux x64 的三个键指向 CPF 工件（与本机验证过的组合一致）；
+# macOS arm64 直接用 SDK 自带地址。
 URL_FILE="$ROOT/bin/internal/dart-sdk-url.ohos"
 [ -f "$URL_FILE" ] || die "缺少 $URL_FILE"
 
@@ -70,16 +72,14 @@ for key in \
   mv "$TMP_URL" "$URL_FILE"
 done
 
-host_os="$(uname -s)"
-host_arch="$(uname -m)"
-case "$host_os/$host_arch" in
+case "$(uname -s)/$(uname -m)" in
   Linux/x86_64)
     {
       echo "dart-sdk-linux-x64.zip:${CPF_BASE}/dart-sdk-linux-x64.zip"
       echo "ohos-arm64-release/linux-x64.zip:${CPF_BASE}/ohos-arm64-release/linux-x64.zip"
       echo "ohos-arm64-profile/linux-x64.zip:${CPF_BASE}/ohos-arm64-profile/linux-x64.zip"
     } >> "$URL_FILE"
-    say "已覆盖 linux-x64 Dart SDK 与 AOT gen_snapshot（Dart 3.14.0）"
+    say "宿主 Linux x64：已覆盖 linux-x64 Dart SDK 与 AOT gen_snapshot（CPF 工件）"
     ;;
   Darwin/arm64)
     say "macOS arm64：使用 SDK 自带的 darwin-arm64 Dart SDK；iOS 引擎走 Google storage"
@@ -88,7 +88,7 @@ case "$host_os/$host_arch" in
     die "macOS x86_64 没有 OH-Flutter 定制 Dart SDK；请用 macos-15（arm64）runner"
     ;;
   *)
-    die "不支持的宿主：$host_os/$host_arch"
+    die "不支持的宿主：$(uname -s)/$(uname -m)（需要 Linux x64 或 macOS arm64）"
     ;;
 esac
 

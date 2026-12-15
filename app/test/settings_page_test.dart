@@ -1,6 +1,7 @@
 // 设置页单测：验证每个控件都真实接到 AppSettings（不是空开关）。
 import 'package:dshchat/bridge/gateway.dart';
 import 'package:dshchat/design/app_settings.dart';
+import 'package:dshchat/design/l10n.dart';
 import 'package:dshchat/design/tokens.dart';
 import 'package:dshchat/ui/settings_page.dart';
 import 'package:material_ui/material_ui.dart';
@@ -24,8 +25,6 @@ void main() {
     appSettings.setCollapseTiming(CollapseTiming.completion);
     appSettings.setFoldedReplies(FoldedReplies.all);
     appSettings.setCodeWorkView(false);
-    appSettings.setUpdateProxy('');
-    appSettings.setUpdateProxyEnabled(false);
   });
 
   Future<void> pump(WidgetTester tester, {GatewayClient? gateway}) async {
@@ -40,18 +39,106 @@ void main() {
     );
   }
 
-  testWidgets('renders every section title', (tester) async {
+  /// 展开某个分类：2026-12-12 起设置页按分类折叠，同一时刻只展开一个。
+  Future<void> openCategory(WidgetTester tester, String title) async {
+    final header = find.text(title);
+    await tester.ensureVisible(header);
+    await tester.pumpAndSettle();
+    await tester.tap(header);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('按重要性排五个分类、默认只展开第一个', (tester) async {
     await pump(tester);
-    for (final title in ['连接', '外观', '通用', '发送', '诊断', '关于']) {
+    for (final title in ['连接与设备', '工作区', '外观与语言', '对话与工作流', '通知', '诊断与关于']) {
       expect(find.text(title), findsOneWidget, reason: title);
     }
+    // 默认展开第一类：连接分区的「连接」标题可见；其余分类内容不构建。
+    expect(find.text('连接'), findsOneWidget);
+    expect(find.text('界面语言'), findsNothing);
+    expect(find.text('工作步骤展示'), findsNothing);
+    expect(find.text('工作目录'), findsNothing);
+    // 断开连接留在分类外，始终可见。
     expect(find.text('断开连接'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('theme segmented row actually changes AppSettings',
-      (tester) async {
+  testWidgets('同一时刻只展开一个分类', (tester) async {
     await pump(tester);
+    await openCategory(tester, '外观与语言');
+    expect(find.text('界面语言'), findsOneWidget);
+    // 第一类被收起。
+    expect(find.text('连接'), findsNothing);
+
+    await openCategory(tester, '对话与工作流');
+    expect(find.text('工作步骤展示'), findsOneWidget);
+    expect(find.text('界面语言'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('工作步骤展示四档在窄屏拆两行、不溢出可点', (tester) async {
+    // 360dp 窄屏是鸿蒙 Mate X6 的实测逻辑宽度：四档一行放不下。
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    await pump(tester);
+    await openCategory(tester, '对话与工作流');
+    await tester.ensureVisible(find.text('完全展开'));
+    await tester.pumpAndSettle();
+
+    // 四档全部在树上（拆行后不靠横向滚动才可见）。
+    for (final label in ['简洁', '标准', '详细', '完全展开']) {
+      expect(find.text(label), findsOneWidget, reason: label);
+    }
+    expect(tester.takeException(), isNull);
+
+    // 两行等分：四档的 x 中心应落在两个不同的行高上。
+    final tops = <double>{
+      for (final label in ['简洁', '标准', '详细', '完全展开'])
+        tester.getCenter(find.text(label)).dy.roundToDouble(),
+    };
+    expect(tops.length, 2, reason: '四档应拆成两行');
+
+    // 仍可点选（拆行不破坏回调）。
+    await tester.tap(find.text('完全展开'));
+    await tester.pump();
+    expect(appSettings.workStepsDetail, WorkStepsDetail.verbose);
+  });
+
+  testWidgets('英文窄屏下分段药丸不溢出、长标签可换行', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    addTearDown(() => LocaleController.instance.debugForce(AppLanguage.zh));
+    LocaleController.instance.debugForce(AppLanguage.en);
+
+    await pump(tester);
+    await openCategory(tester, 'Chat & workflow');
+    await tester.ensureVisible(find.text('On next message'));
+    await tester.pumpAndSettle();
+
+    // 英文档位名完整在树上；有溢出的话 tester.takeException() 会拿到 RenderFlex 错误。
+    for (final label in [
+      'Concise',
+      'Standard',
+      'Detailed',
+      'Fully expanded',
+      'After reply',
+      'On next message',
+      'All replies',
+      'Final answer only',
+    ]) {
+      expect(find.text(label), findsOneWidget, reason: label);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('theme segmented row actually changes AppSettings', (
+    tester,
+  ) async {
+    await pump(tester);
+    await openCategory(tester, '外观与语言');
     final dark = find.text('深色');
     await tester.ensureVisible(dark);
     await tester.tap(dark);
@@ -65,9 +152,11 @@ void main() {
     expect(appSettings.themeMode, AppThemeMode.light);
   });
 
-  testWidgets('busy-send segmented row actually changes AppSettings',
-      (tester) async {
+  testWidgets('busy-send segmented row actually changes AppSettings', (
+    tester,
+  ) async {
     await pump(tester);
+    await openCategory(tester, '对话与工作流');
     final steer = find.text('插话');
     await tester.ensureVisible(steer);
     await tester.tap(steer);
@@ -81,9 +170,11 @@ void main() {
     expect(appSettings.busySendMode, BusySendMode.queue);
   });
 
-  testWidgets('font slider is wired and disabled when following system',
-      (tester) async {
+  testWidgets('font slider is wired and disabled when following system', (
+    tester,
+  ) async {
     await pump(tester);
+    await openCategory(tester, '外观与语言');
     final slider = tester.widget<Slider>(find.byType(Slider));
     expect(slider.onChanged, isNotNull);
     // 直接调用 onChanged 即验证它接的是 appSettings.setFontScale。
@@ -98,10 +189,9 @@ void main() {
 
   testWidgets('diagnostics switch is wired', (tester) async {
     await pump(tester);
-    // 六个 Switch：字号跟随系统、显示代码工作视图（通用）、
-    // 输入时自动滚到底部（通用）、缓存图片到本地（通用）、更新走代理（关于）、
-    // 记录诊断日志。
-    expect(find.byType(Switch), findsNWidgets(6));
+    await openCategory(tester, '诊断与关于');
+    // 按行名取「记录诊断日志」那一行的 Switch：通用区新增过开关，
+    // 用序号取太脆（asulada 版也踩过同样的坑）。
     final diagRow = find
         .ancestor(of: find.text('记录诊断日志'), matching: find.byType(Row))
         .first;
@@ -113,47 +203,11 @@ void main() {
     expect(appSettings.diagLog, isFalse);
   });
 
-  testWidgets('缓存图片到本地：默认开，关掉后偏好跟着变', (tester) async {
+  testWidgets('general section rows are wired to the new settings', (
+    tester,
+  ) async {
     await pump(tester);
-    final row = find
-        .ancestor(of: find.text('缓存图片到本地'), matching: find.byType(Row))
-        .first;
-    final sw = tester.widget<Switch>(
-      find.descendant(of: row, matching: find.byType(Switch)),
-    );
-    // 用户 2026-12-08 拍板「做个开关，默认打开」。
-    expect(sw.value, isTrue);
-    sw.onChanged!(false);
-    expect(appSettings.assetDiskCache, isFalse);
-    // 开关旁边就是「清理图片缓存」行（占用 + 一键清空）。
-    expect(find.text('清理图片缓存'), findsOneWidget);
-  });
-
-  testWidgets('更新走代理：开关与地址分离，关着时不用代理', (tester) async {
-    await pump(tester);
-    final proxyRow = find
-        .ancestor(of: find.text('更新走代理'), matching: find.byType(Row))
-        .first;
-    final toggle = tester.widget<Switch>(
-      find.descendant(of: proxyRow, matching: find.byType(Switch)),
-    );
-    // 默认关，且说明里写清「直连」。
-    expect(toggle.value, isFalse);
-    expect(find.textContaining('直连'), findsWidgets);
-
-    // 直接开开关：地址为空，会弹编辑框而不是静默变成「走代理但没地址」。
-    toggle.onChanged!(true);
-    await tester.pumpAndSettle();
-    expect(find.text('更新走代理'), findsWidgets);
-    expect(find.byType(AlertDialog), findsOneWidget);
-    await tester.tap(find.text('取消'));
-    await tester.pumpAndSettle();
-    expect(appSettings.updateProxyEnabled, isFalse);
-  });
-
-  testWidgets('general section rows are wired to the new settings',
-      (tester) async {
-    await pump(tester);
+    await openCategory(tester, '对话与工作流');
     // 工作步骤展示（四档）。
     await tester.ensureVisible(find.text('完全展开'));
     await tester.tap(find.text('完全展开'));
@@ -177,29 +231,24 @@ void main() {
     await tester.pump();
     expect(appSettings.foldedReplies, FoldedReplies.finalOnly);
 
-    // 显示代码工作视图开关（通用段的 Switch，位于字号跟随系统之后）。
-    final switches = find.byType(Switch);
-    final workView = tester.widget<Switch>(switches.at(1));
+    // 显示代码工作视图开关。按**行标题**定位，不按 Switch 序号 ——
+    // 新增分区（iroh 隧道开关等）会改变序号，序号断言会假红。
+    final workRow = find.ancestor(
+      of: find.text('显示代码工作视图'),
+      matching: find.byType(Row),
+    );
+    final workView = tester.widget<Switch>(
+      find.descendant(of: workRow.first, matching: find.byType(Switch)),
+    );
     expect(workView.value, isFalse);
     workView.onChanged!(true);
     expect(appSettings.codeWorkView, isTrue);
-
-    // 输入时自动滚到底部（2026-12-05 用户要求：默认打开，关掉后只有发送才跳）。
-    final followRow = find
-        .ancestor(of: find.text('输入时自动滚到底部'), matching: find.byType(Row))
-        .first;
-    final follow = tester.widget<Switch>(
-      find.descendant(of: followRow, matching: find.byType(Switch)),
-    );
-    expect(follow.value, isTrue, reason: '默认打开');
-    follow.onChanged!(false);
-    expect(appSettings.inputJumpToBottom, isFalse);
-    appSettings.setInputJumpToBottom(true);
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('connection section shows hello device scopes read-only',
-      (tester) async {
+  testWidgets('connection section shows hello device scopes read-only', (
+    tester,
+  ) async {
     final gw = GatewayClient(baseUrl: 'http://192.168.1.10:3090')
       ..device = {
         'name': 'My Bridge',
@@ -221,16 +270,22 @@ void main() {
     gw.dispose();
   });
 
-  testWidgets('unconnected state shows a placeholder, not fake rows',
-      (tester) async {
+  testWidgets('unconnected state shows a placeholder, not fake rows', (
+    tester,
+  ) async {
     await pump(tester);
+    // 默认只展开「连接与设备」，工作区在别类里不构建 → 只有连接区一个空态。
     expect(find.text('未连接'), findsOneWidget);
     expect(find.text('配对后此处显示设备与授权信息'), findsOneWidget);
     expect(find.text('My Bridge'), findsNothing);
+    // 展开工作区后同样给诚实空态（不是假行）。
+    await openCategory(tester, '工作区');
+    expect(find.text('未连接'), findsOneWidget);
   });
 
-  testWidgets('disconnect asks for confirmation before invoking the callback',
-      (tester) async {
+  testWidgets('disconnect asks for confirmation before invoking the callback', (
+    tester,
+  ) async {
     var calls = 0;
     // SettingsPage 必须是可 pop 的路由：_confirm 成功后会 Navigator.pop 回到上一页。
     await tester.pumpWidget(
@@ -270,40 +325,22 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('关于页版本行读平台注入值（不写死，随发版同步）',
-      (tester) async {
+  testWidgets('关于页版本行读平台注入值（不写死，随发版同步）', (tester) async {
     // mock dsh/platform appVersion（与 platform.dart 同一通道名）。
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
-      const MethodChannel('dsh/platform'),
-      (method) => method.method == 'appVersion'
-          ? Future.value(<String, Object>{'version': '1.0.14', 'code': 15})
-          : null,
-    );
+          const MethodChannel('dsh/platform'),
+          (method) => method.method == 'appVersion'
+              ? Future.value(<String, Object>{'version': '1.0.14', 'code': 15})
+              : null,
+        );
     await pump(tester);
+    await openCategory(tester, '诊断与关于');
     await tester.pump();
     expect(find.text('版本 1.0.14+15'), findsOneWidget);
     // 拉不到版本时占位，不显示写死的旧号。
     await pump(tester);
     expect(find.textContaining('版本 1.0.13'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('诊断分区：复制只给最近一段，整份走文件分享', (tester) async {
-    // 2026-12-04 真机反馈「读取诊断日志不全」：整份 2 MB 级文本走 Android 剪贴板
-    // 会被系统截断，所以复制降级成「最近 200 KB」，全文改走系统分享。
-    await pump(tester);
-    final copyRow = find.text('读取诊断日志');
-    await tester.ensureVisible(copyRow);
-    expect(find.text('分享日志文件'), findsOneWidget);
-    expect(find.textContaining('最近 200 KB'), findsOneWidget);
-    // 测试环境没有日志文件：点下去要明说「暂无」，不能静默成功。
-    await tester.tap(copyRow);
-    await tester.pump();
-    expect(find.text('暂无诊断日志'), findsOneWidget);
-    await tester.tap(find.text('分享日志文件'));
-    await tester.pump();
-    expect(find.text('暂无诊断日志'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 }

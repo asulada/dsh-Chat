@@ -39,8 +39,10 @@ void main() {
       expect(inlineVideoSupported('android', hasResolver: false), isFalse);
     });
 
-    test('鸿蒙 / iOS / 桌面 一律不内嵌', () {
-      for (final os in ['ohos', 'ios', 'macos', 'linux', 'windows']) {
+    test('鸿蒙 / iOS 也内嵌，桌面不内嵌', () {
+      expect(inlineVideoSupported('ohos', hasResolver: true), isTrue);
+      expect(inlineVideoSupported('ios', hasResolver: true), isTrue);
+      for (final os in ['macos', 'linux', 'windows']) {
         expect(inlineVideoSupported(os, hasResolver: true), isFalse, reason: os);
       }
     });

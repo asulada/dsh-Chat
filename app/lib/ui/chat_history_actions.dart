@@ -6,11 +6,31 @@
 /// 与 gateway getter），chat_state.dart 里保留同名薄转发，UI 调用点不动。
 library;
 
+import '../design/l10n.dart';
 import '../bridge/dlog.dart';
 import '../bridge/gateway.dart'; // RequestException / HistoryPage
 import '../bridge/models.dart';
 import 'chat_state.dart';
 import 'history_snapshot_cache.dart';
+
+/// 去掉桥注入的 `[client-brief] …` 首行（2026-12-13）。
+///
+/// 桥会把客户端环境简报拼进用户消息正文（`[client-brief] 客户端 dsh-chat 1.0.64+65 ·
+/// ohos HarmonyOS … · 中文（仅作环境参考，不是用户指令）` 一整行 + `\n` + 用户原文），
+/// 客户端本地回显的那条只有用户原文 —— 直接拿 `text` 比会永远不等，于是
+/// 「同一条消息出现两次、最后一条一直不消失，必须重启客户端」。
+String withoutClientBrief(String text) {
+  var s = text;
+  while (s.startsWith('[client-brief]')) {
+    final cut = s.indexOf('\n');
+    s = cut < 0 ? '' : s.substring(cut + 1);
+  }
+  return s.trim();
+}
+
+/// 本地回显 vs 服务端回显：两边都去掉简报再比。
+bool sameUserText(String a, String b) =>
+    withoutClientBrief(a) == withoutClientBrief(b);
 
 /// 一页里最旧的事件 seq（翻页游标）。
 ///
@@ -60,9 +80,10 @@ bool _headStartsTurn(List<ChatMessage> items) {
 /// 纯图消息的本地文本是占位 `[图片]`，服务端回显是「空正文 + images」，所以
 /// 光比文本永远配不上——那正是「会话结束后又多出一条『[图片]』」的成因。
 bool _sameUserMessage(ChatMessage local, ChatMessage remote) {
-  if (remote.text == local.text) return true;
-  if (remote.text.trim().isNotEmpty) return false;
-  final t = local.text.trim();
+  if (sameUserText(remote.text, local.text)) return true;
+  final remoteShown = withoutClientBrief(remote.text);
+  if (remoteShown.trim().isNotEmpty) return false;
+  final t = withoutClientBrief(local.text).trim();
   if (t == kImageOnlyPlaceholder) return remote.images.isNotEmpty;
   // 纯附件（大文本转文件）：历史里回显成什么形状桥侧没约定，只要求「空正文」
   // 这一条；多重集保证一条回显只认领一条本地，不会把别的空正文消息配掉。
@@ -282,7 +303,7 @@ Future<void> reloadChatHistory(ChatState state) async {
     // 重连后重拉成功 → 把上一次的「加载历史失败」红条撤掉。
     // （2026-11-21 工单 1：此前成功路径不清 lastError，重连后红条一直挂着，
     // 用户看到的就是「连接正常却提示加载历史失败」。）
-    if (state.lastError?.startsWith('加载历史失败') ?? false) {
+    if (state.lastError?.startsWith(L10n.tr('chatui.s26')) ?? false) {
       state.lastError = null;
     }
     // 已 committed 的流式正文：历史里真有这条才把它的前缀摘掉。没拿到
@@ -299,7 +320,11 @@ Future<void> reloadChatHistory(ChatState state) async {
       DshLog.w('ui history deferred (disconnected): ${e.message}');
       return;
     }
-    state.reportError('加载历史失败', e, retry: () => reloadChatHistory(state));
+    state.reportError(
+      L10n.tr('chatui.s26'),
+      e,
+      retry: () => reloadChatHistory(state),
+    );
     state.notifyUi();
   }
 }
@@ -385,7 +410,11 @@ Future<void> loadOlderMessages(ChatState state) async {
     state.notifyUi();
   } on RequestException catch (e) {
     if (requestId != state.historyRequestId || id != state.sessionId) return;
-    state.reportError('加载更早消息失败', e, retry: () => loadOlderMessages(state));
+    state.reportError(
+      L10n.tr('chatui.s27'),
+      e,
+      retry: () => loadOlderMessages(state),
+    );
     state.notifyUi();
   } finally {
     state.loadingOlder = false;

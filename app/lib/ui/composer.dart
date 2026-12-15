@@ -23,9 +23,11 @@ import '../bridge/platform.dart';
 import '../bridge/slash_commands.dart';
 import '../bridge/speech.dart';
 import '../design/tokens.dart';
+import '../design/l10n.dart';
 import 'composer_status.dart';
-import 'composer_drafts.dart';
 import 'image_viewer.dart';
+import 'composer_drafts.dart';
+import 'composer_paste.dart';
 import 'plus_panel.dart';
 import 'window_class.dart';
 
@@ -36,8 +38,8 @@ part 'composer_palette.dart';
 part 'composer_at_sessions.dart';
 part 'composer_bar.dart';
 part 'composer_images.dart';
-part 'composer_paste.dart';
 part 'composer_rows.dart';
+part 'composer_attachments.dart';
 part 'composer_editor.dart';
 part 'composer_permission.dart';
 part 'composer_slash.dart';
@@ -57,10 +59,10 @@ class Composer extends StatefulWidget {
     required this.colors,
     required this.onSend,
     required this.onSendWithImages,
-    this.onSendWithFiles,
+    this.onSendWithAttachments,
+    this.beforeSend,
     required this.onCancel,
     required this.onCommand,
-    this.beforeSend,
     this.enabled = true,
     this.streaming = false,
     this.sessionId,
@@ -80,10 +82,20 @@ class Composer extends StatefulWidget {
     this.pendingPlan,
     this.onPendingPlan,
     this.topGap = DsSpacing.blockGap,
+    this.hideDisclaimer = false,
   });
 
   /// 与上方组件（活动条 / 任务条）的间距；有 dock 时传小值，避免叠成一大块空白。
   final double topGap;
+
+  /// 收起「回答由 AI 生成，仅供参考」那行（2026-12-13 用户口径：软键盘弹出时
+  /// 整个栏目都可以不显示，键盘收起再出来）。
+  ///
+  /// 为什么由上层传、不在这里读 `MediaQuery.viewInsets`：输入条挂在 `Scaffold`
+  /// 的 body 里，`Scaffold` 会 `resizeToAvoidBottomInset` 把 body 的 bottom inset
+  /// **去掉**（它自己已经缩过高度），所以这里读到的永远是 0。判定要在 Scaffold
+  /// 之上做（`ChatPage._buildChatScaffold`）。
+  final bool hideDisclaimer;
 
   final DsColors colors;
   final ValueChanged<String> onSend;
@@ -91,25 +103,26 @@ class Composer extends StatefulWidget {
   /// 带图发送（2026-11-04 单图 / 2026-11-21 多图）：文本可空、图片 part 必带。
   final void Function(String text, List<PromptPart> images) onSendWithImages;
 
-  /// 带附件发送（2026-12-05：大文本粘贴自动转附件）：文本可空、图片可空、
-  /// 附件必带；上传换 receiptId 要走网络，所以在 ChatState 那侧完成。
-  /// 没接线时（老调用点、测试）附件不发出，界面提示一句。
+  /// 发送前守卫（2026-12-01 用户口径：新会话必须先选工作目录）：
+  /// 返回 false 时放弃本次发送，输入框文字与待发图片/附件原样保留。
+  final Future<bool> Function()? beforeSend;
+
+  /// 带附件发送：图片 part 与「粘贴转附件」的原始字节。
+  ///
+  /// 附件要先上传换 receiptId（`file-upload-*` 帧）才能进 message，所以
+  /// 交给上层（ChatState.send）而不是在这里拼 PromptPart。
   final void Function(
     String text,
     List<PromptPart> images,
-    List<TextFileDraft> files,
+    List<TextAttachment> files,
   )?
-  onSendWithFiles;
+  onSendWithAttachments;
 
   /// 运行中且输入为空时，发送键变成「停止」并回调这里（session-cancel）。
   final VoidCallback onCancel;
 
   /// 斜杠命令执行回调（整行 `/xxx args` 发送时走这里；chat_state.runCommand）。
   final ValueChanged<String> onCommand;
-
-  /// 发送前守卫（2026-12-01：新会话必须先选工作目录）：返回 false 时
-  /// 取消本次发送，输入框文字与待发图片原样保留（不丢草稿）。
-  final Future<bool> Function()? beforeSend;
   final bool enabled;
 
   /// 是否有回合在跑（对照 companion 的 ComposerSendPolicy 三态）。
@@ -186,8 +199,6 @@ class ComposerState extends State<Composer> {
       selection: TextSelection.collapsed(offset: text.length),
     );
     composerDrafts.setDraftText(widget.sessionId, text);
-    // 外部写进来的文字不是用户粘贴，别让下一次 onChanged 把它当「新插入」。
-    _lastText = text;
     _focus.requestFocus();
     notifyUiChanged();
   }
@@ -196,6 +207,13 @@ class ComposerState extends State<Composer> {
   void notifyUiChanged() => _refresh(() {});
 
   final _controller = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_watchPaste);
+  }
+
   final _focus = FocusNode();
   bool _loadingOptions = false;
 
@@ -255,19 +273,21 @@ class ComposerState extends State<Composer> {
   /// 待发送图片（选图后暂存，随下一条消息一起发）。
   final List<_PendingImage> _pendingImages = [];
 
-  /// 待发送附件（2026-12-05：粘贴超阈值的文本自动收成这里，见
-  /// composer_paste.dart）。不随草稿持久化：切会话就清空，文字还留在原文
-  /// 那段里，重新粘一次即可。
-  final List<TextFileDraft> _pendingTexts = [];
+  /// 待发送附件（粘贴长文本转来的）。只在内存里活到发出/切会话。
+  final List<TextAttachment> _pendingAttachments = [];
 
-  /// 上一帧的输入文本快照：粘进来的那一段靠「旧 vs 新」对消算出来。
+  /// 每次 controller 变化后的上一次全文：用来识别「这次是粘贴插入」。
+  // 写入发生在 part 扩展 `composer_attachments.dart`，分析器看不到写而误报 final。
+  // ignore: prefer_final_fields
   String _lastText = '';
+  // ignore: prefer_final_fields
+  bool _absorbingPaste = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _lastText = _controller.text;
-  }
+  /// 一次消息最多带几个粘贴附件。
+  static const _maxAttachments = 5;
+
+  /// 每份粘贴附件上限（字节）；超过直接提示，不静默截断。
+  static const _maxAttachmentBytes = 2 * 1024 * 1024;
 
   /// 供 part 文件的扩展刷新界面：setState 是 protected，扩展里不能直接调。
   void _refresh(VoidCallback fn) => setState(fn);
@@ -280,21 +300,16 @@ class ComposerState extends State<Composer> {
   /// 权限 chip 的显示标签：有当前值显示其本地化标签，否则「权限」。
   String get _permissionLabel {
     final v = widget.currentPermission;
-    if (v == null || v.isEmpty) return '权限';
+    if (v == null || v.isEmpty) return L10n.tr('composer.s37');
     return permissionLabelOf(v);
   }
 
   bool get _hasText => _controller.text.trim().isNotEmpty;
   bool get _hasImage => _pendingImages.isNotEmpty;
-  bool get _hasFile => _pendingTexts.isNotEmpty;
 
   /// 输入框 onChanged（_ComposerBar 回调）：刷新面板 + 按需拉命令/目录
   ///（m04149：失败不落缓存，下次输入自动重试）。
   void _onChanged(String _) {
-    // 一次性粘进来一大段（超过 8 KB / 200 行）就收成附件，别让它占着输入框
-    // 还跟着每帧重排（2026-12-05 用户拍板的口径）。
-    _absorbBigPaste(_lastText, _controller.text);
-    _lastText = _controller.text;
     setState(() {});
     // 输入变化即存草稿（chat-demo setDraftText 口径：随输入增量更新，
     // 切会话时拿到的就是最新文字）。
@@ -442,87 +457,20 @@ class ComposerState extends State<Composer> {
     );
   }
 
-  /// 发送键三态（对照 companion ComposerSendPolicy.resolve）。
-  ///
-  /// 老桥没有 turn-cancel-v1（或帧表没声明 session-cancel）时「停止」不出现：
-  /// 否则点了也不会应答，界面一直卡在生成中。
-  _SendKeyState get _sendKeyState {
-    if (_hasText || _hasImage || _hasFile) return _SendKeyState.send;
-    if (widget.streaming) {
-      final gw = widget.gateway;
-      if (gw == null ||
-          CapabilityGate.enabled(gw, DsCapabilities.turnCancel)) {
-        return _SendKeyState.stop;
-      }
-      return _SendKeyState.disabled;
-    }
-    return _SendKeyState.disabled;
-  }
-
   @override
   void dispose() {
+    _controller.removeListener(_watchPaste);
     _controller.dispose();
     _focus.dispose();
     super.dispose();
   }
 
-  Future<void> _send() async {
-    final text = _controller.text.trim();
-    if (text.isEmpty && _pendingImages.isEmpty && _pendingTexts.isEmpty) return;
-    // 发送前守卫（新会话要先选工作目录）：取消就原样保留输入与待发图片。
-    final guard = widget.beforeSend;
-    if (guard != null && !await guard()) return;
-    if (!mounted) return;
-    // 斜杠命令优先（真机反馈 2026-11-04 第 3 项）：`/xxx args` 不进聊天。
-    if (_trySendCommand()) return;
-    final imgs = List<_PendingImage>.of(_pendingImages);
-    final files = List<TextFileDraft>.of(_pendingTexts);
-    if (files.isNotEmpty) {
-      final sendFiles = widget.onSendWithFiles;
-      if (sendFiles == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('当前页面还不能发送附件：${files.first.name}')),
-        );
-        return;
-      }
-      sendFiles(text, _imagePartsOf(imgs), files);
-    } else if (imgs.isEmpty) {
-      widget.onSend(text);
-    } else {
-      // 每张图上限 8MiB 原始字节（companion MAX_SOURCE_IMAGE_BYTES 口径）。
-      for (final img in imgs) {
-        final bytes = File(img.path).lengthSync();
-        if (bytes > 8 * 1024 * 1024) {
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text('${img.name} 超过 8MB，请换一张')));
-          return;
-        }
-      }
-      widget.onSendWithImages(text, _imagePartsOf(imgs));
-    }
-    setState(() {
-      _controller.clear();
-      _lastText = '';
-      _pendingImages.clear();
-      _pendingTexts.clear();
-      // 发送成功即清草稿（chat-demo clearSentDraft 口径；命令分支不清编辑器，
-      // 草稿也随之保留，草稿始终与编辑器内容一致）。
-      composerDrafts.clearSentDraft(widget.sessionId);
-    });
-  }
-
-  /// 待发图片 → 协议 part（带图与带附件两条路共用）。
-  List<PromptPart> _imagePartsOf(List<_PendingImage> imgs) => [
-    for (final img in imgs)
-      PromptPart.image(img.mediaType, img.base64, name: img.name),
-  ];
-
   /// 调系统选择器选图 → 核对真实 mediaType → base64 暂存。
   /// 真实类型由原生侧按字节魔数判定并回传（HEIC 等已转码），这里不再按文件名
-  /// 扩展名猜类型（华为 DISPLAY_NAME 常无扩展名，见 huawei-heic-upload-report.md）。
+  /// 扩展名猜类型（华为 DISPLAY_NAME 常无扩展名）。
   /// 解析逻辑在 composer_widgets.dart 的 resolvePickedImage（同库顶层函数）。
   /// 会话从「新对话」变成有 id 后，命令面板要换一份带宿主命令的清单
-  /// （IKX5MV：新对话里 `/tunnel` 派发完会话才建出来）。
+  /// （IKX5MV：新对话里斜杠命令派发完会话才建出来）。
   ///
   /// 切会话时先把当前输入存进旧会话草稿，再载入新会话草稿
   /// （对照 chat-demo drafts.ts：草稿按会话各自保留，不串台）。
@@ -545,10 +493,6 @@ class ComposerState extends State<Composer> {
       _pendingImages
         ..clear()
         ..addAll(draft.images);
-      // 附件不跟着草稿走（见 _pendingTexts 注释），换会话就清掉；
-      // _lastText 也要对齐，否则新会话的第一次输入会被当成粘贴。
-      _pendingTexts.clear();
-      _lastText = _controller.text;
       // 会话变了命令清单也要换（IKX5MV），且载入草稿后若仍是斜杠命令
       // 需要立刻刷新面板数据源。
       if (parseSlashInput(_controller.text) != null) {

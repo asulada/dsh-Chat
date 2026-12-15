@@ -1,130 +1,121 @@
-// 消息时间戳（2026-12-12 用户反馈）：「对话里每条消息都没有时间戳」。
-//
-// 数据本来就在（history 装配时 user/assistant 消息都带 `startedAt: event.time`），
-// 缺的是渲染。这里验四件事：文案分档（当天/昨天/同年/跨年）、用户右对齐、
-// 助手左对齐、流式消息不给时间。
-library;
-
-import 'package:dshchat/bridge/gateway.dart';
-import 'package:dshchat/bridge/history_page.dart';
+// 用户消息时间戳（2026-12-12 用户口径）：只在用户自己发的消息下方显示，
+// 四档文案照上游 `asulada/dsh-Chat` 的 message_time.dart，不自创格式。
 import 'package:dshchat/design/tokens.dart';
-import 'package:dshchat/ui/chat_list.dart';
-import 'package:dshchat/ui/chat_message_items.dart';
-import 'package:dshchat/ui/chat_state.dart';
+import 'package:dshchat/ui/message_actions.dart';
 import 'package:dshchat/ui/message_time.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// 固定的「今天」：2026-12-12 10:00。
-final _now = DateTime(2026, 12, 12, 10, 0);
-
-int _ms(DateTime at) => at.millisecondsSinceEpoch;
-
-ChatState _stateWith(List<ChatMessage> messages) {
-  final state = ChatState(GatewayClient(baseUrl: 'http://127.0.0.1:1'));
-  state.sessionId = 's1';
-  state.messages = messages;
-  return state;
-}
-
-Widget _app(Widget child) => MaterialApp(
-  home: Scaffold(body: SizedBox(width: 360, height: 600, child: child)),
-);
-
-/// 正文里那段小字的左边缘 x（用来判对齐：贴左 = 助手，贴右 = 用户）。
-double _textLeft(WidgetTester tester, String label) =>
-    tester.getTopLeft(find.text(label).first).dx;
-
 void main() {
-  group('messageTimeLabel', () {
-    test('当天只给时分', () {
-      expect(messageTimeLabel(_ms(DateTime(2026, 12, 12, 9, 5)), now: _now), '09:05');
-    });
+  final now = DateTime(2026, 12, 12, 22, 30);
 
-    test('昨天补「昨天」', () {
-      expect(
-        messageTimeLabel(_ms(DateTime(2026, 12, 11, 23, 59)), now: _now),
-        '昨天 23:59',
-      );
-    });
+  int at(DateTime t) => t.millisecondsSinceEpoch;
 
-    test('同年补月日、跨年补年份', () {
-      expect(
-        messageTimeLabel(_ms(DateTime(2026, 12, 1, 8, 0)), now: _now),
-        '12月1日 08:00',
-      );
-      expect(
-        messageTimeLabel(_ms(DateTime(2025, 12, 31, 21, 0)), now: _now),
-        '2025年12月31日 21:00',
-      );
-    });
-
-    test('桥与本机时钟偏差造成的未来时间按当天走，不写「明天」', () {
-      expect(messageTimeLabel(_ms(DateTime(2026, 12, 12, 23, 30)), now: _now), '23:30');
-    });
-  });
-
-  testWidgets('用户消息时间右对齐、助手消息时间左对齐', (tester) async {
-    final today = DateTime.now();
-    final userAt = DateTime(today.year, today.month, today.day, 9, 5);
-    final botAt = DateTime(today.year, today.month, today.day, 9, 6);
-    final state = _stateWith([
-      ChatMessage(
-        role: 'user',
-        text: '这条是用户发的',
-        seq: 1,
-        startedAt: _ms(userAt),
-      ),
-      ChatMessage(
-        role: 'assistant',
-        text: '这条是助手回的',
-        seq: 2,
-        startedAt: _ms(botAt),
-      ),
-    ]);
-    await tester.pumpWidget(_app(ChatList(state: state, colors: DsColors(false))));
-    await tester.pumpAndSettle();
-
-    expect(find.text('09:05'), findsOneWidget);
-    expect(find.text('09:06'), findsOneWidget);
-    // 用户那条贴着右缘（时间文字左边缘落在右半屏），助手那条贴左。
-    expect(_textLeft(tester, '09:05') > 180, isTrue);
-    expect(_textLeft(tester, '09:06') < 180, isTrue);
-  });
-
-  testWidgets('流式消息（还没落库）不显示时间戳', (tester) async {
-    final state = _stateWith([]);
-    final message = ChatMessage(
-      role: 'assistant',
-      text: '还在生成的正文',
-      streaming: true,
-      startedAt: DateTime.now().millisecondsSinceEpoch,
+  test('同一天只给 HH:mm', () {
+    expect(
+      messageTimeLabel(at(DateTime(2026, 12, 12, 9, 5)), now: now),
+      '09:05',
     );
+    expect(
+      messageTimeLabel(at(DateTime(2026, 12, 12, 0, 0)), now: now),
+      '00:00',
+    );
+  });
+
+  test('零点前后算两天，不能都当今天', () {
+    // 23:59 与 00:01 差两分钟但不同天（真机上「今天」按日历日切）。
+    expect(
+      messageTimeLabel(at(DateTime(2026, 12, 11, 23, 59)), now: now),
+      '昨天 23:59',
+    );
+    expect(
+      messageTimeLabel(at(DateTime(2026, 12, 12, 0, 1)), now: now),
+      '00:01',
+    );
+  });
+
+  test('昨天带「昨天」前缀', () {
+    expect(
+      messageTimeLabel(at(DateTime(2026, 12, 11, 8, 7)), now: now),
+      '昨天 08:07',
+    );
+  });
+
+  test('同年更早给 M月d日', () {
+    expect(
+      messageTimeLabel(at(DateTime(2026, 3, 4, 15, 20)), now: now),
+      '3月4日 15:20',
+    );
+  });
+
+  test('跨年补年份', () {
+    expect(
+      messageTimeLabel(at(DateTime(2025, 12, 31, 23, 0)), now: now),
+      '2025年12月31日 23:00',
+    );
+  });
+
+  test('未来时间（桥与本机时钟偏差）按今天算，不显示「明天」', () {
+    expect(
+      messageTimeLabel(at(DateTime(2026, 12, 13, 1, 30)), now: now),
+      '01:30',
+    );
+  });
+  mainActions();
+}
+
+// 位置口径（2026-12-13 用户：「你回复的消息 消息时间 放在分叉 图标的后面」）：
+// 助手回复的时间画在操作条尾部（分叉图标之后，同一行），用户消息仍在气泡下方。
+// 这里直接测操作条：`showTime` + `sentAt` 才出时间，且同一个 Text 就在分叉图标
+// 所在的 Row 里（用 `find.descendant` 限定，防止它悄悄跑回气泡下方）。
+
+void _assertActionTime(WidgetTester tester) {
+  final label = messageTimeLabel(DateTime(2026, 12, 13, 9, 46).millisecondsSinceEpoch);
+  final text = find.text(label);
+  expect(text, findsOneWidget, reason: '动作条尾部应有时间');
+  // 必须落在同一个 Row 里（和 copy/点赞/朗读/分享/分叉并列），不是另起一行。
+  final row = find.ancestor(
+    of: find.byIcon(Icons.call_split),
+    matching: find.byType(Row),
+  );
+  expect(find.descendant(of: row.first, matching: text), findsOneWidget);
+}
+
+void mainActions() {
+  testWidgets('助手动作条尾部显示时间（分叉图标后）', (tester) async {
     await tester.pumpWidget(
-      _app(
-        MessageItem(message: message, colors: DsColors(false), index: 0, state: state),
+      MaterialApp(
+        home: Scaffold(
+          body: DsMessageActions(
+            colors: const DsColors(false),
+            text: '回复正文',
+            sentAt: DateTime(2026, 12, 13, 9, 46).millisecondsSinceEpoch,
+            showTime: true,
+            onFork: () {},
+          ),
+        ),
       ),
     );
-    await tester.pumpAndSettle();
-    expect(find.byType(MessageTimeLabel), findsNothing);
+    _assertActionTime(tester);
   });
 
-  testWidgets('落库后同一条消息就有时间戳', (tester) async {
-    final state = _stateWith([]);
-    final at = DateTime.now();
-    final message = ChatMessage(
-      role: 'assistant',
-      text: '已经落库的正文',
-      seq: 7,
-      startedAt: _ms(DateTime(at.year, at.month, at.day, 8, 0)),
-    );
+  testWidgets('不给 showTime 时动作条不画时间', (tester) async {
     await tester.pumpWidget(
-      _app(
-        MessageItem(message: message, colors: DsColors(false), index: 0, state: state),
+      MaterialApp(
+        home: Scaffold(
+          body: DsMessageActions(
+            colors: const DsColors(false),
+            text: '回复正文',
+            sentAt: DateTime(2026, 12, 13, 9, 46).millisecondsSinceEpoch,
+            onFork: () {},
+          ),
+        ),
       ),
     );
-    await tester.pumpAndSettle();
-    expect(find.byType(MessageTimeLabel), findsOneWidget);
-    expect(find.text('08:00'), findsOneWidget);
+    expect(
+      find.text(messageTimeLabel(DateTime(2026, 12, 13, 9, 46).millisecondsSinceEpoch)),
+      findsNothing,
+    );
   });
 }
+

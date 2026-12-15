@@ -88,7 +88,7 @@ void _onGatewayEvent(ChatState state, GatewayEvent event) {
       // 没有 requestId / requestType 可归属的错误帧：retryable 与 details
       // 之前在这一层就丢了，UI 既不知道能不能重试，也不知道限流要等多久。
       state.reportError(
-        error.rateLimited ? '请求过于频繁' : '请求失败',
+        error.rateLimited ? L10n.tr('chatui.s34') : L10n.tr('chatui.s35'),
         error,
         retry: error.retryable && !error.rateLimited
             ? () => state.retryLast()
@@ -149,10 +149,16 @@ void _onGatewayEvent(ChatState state, GatewayEvent event) {
       }
       state._toolBuffer.handleResult(result);
       state._notify();
-    case SessionEventReceived(:final sessionId):
+    case SessionEventReceived(:final sessionId, :final eventType):
       // 实时流只有 eventType（无事件体）：低频事件与老桥（工具调用还没有
       // 独立帧的版本）靠防抖重拉 history 拿完整明细，800ms 防抖限流。
       if (!state._isCurrent(sessionId)) return;
+      // 纯流式事件**不许**触发重拉（2026-12-13 真机卡顿实测）：
+      // `assistant/chunk` 每 0.5s 一条，重拉是「600 条历史整份 JSON 解析 +
+      // 重新派生行 + 整列表重排」，防抖 800ms 挡不住持续到来的 chunk，
+      // 结果是每秒一次全量重建 —— 设备日志里 `ui history raw≈600` 就是这么来的，
+      // 界面表现为滑动/打字都发黏。正文增量本来就走 delta 帧，重拉没有收益。
+      if (_silentSessionEvent(eventType)) return;
       state._scheduleToolRefresh();
     case QuestionRequestedEvent(:final question):
       // HITL 提问（含 replay 补推）：按 callId 去重入表（全连接）。
@@ -176,12 +182,14 @@ void _onGatewayEvent(ChatState state, GatewayEvent event) {
       // 上限不再硬编码 1 MiB：用事件里带的本次连接实际上限（老桥才回退默认值）。
       DshLog.w('ui link closed code=$code reason=$reason');
       if (event.revoked) {
-        state.lastError = '设备已被吊销（close 4001），请重新配对';
+        state.lastError = L10n.tr('chatui.s36');
       } else if (event.frameTooLarge) {
         final limit = event.limitBytes ?? state.gateway.frameLimitBytes;
-        state.lastError = '${frameLimitHint(limit)}；连接已重置';
+        state.lastError = L10n.tr('chatui.s37', {
+          'hint': frameLimitHint(limit),
+        });
       } else if (event.serverBusy) {
-        state.lastError = '服务端连接数已满，请稍后再试';
+        state.lastError = L10n.tr('chatui.s38');
       }
       state._notify();
     case QueueUpdatedEvent(:final sessionId, :final queue):
@@ -193,13 +201,24 @@ void _onGatewayEvent(ChatState state, GatewayEvent event) {
       // 模型目录推送（桥 v2.11.0，issue #1）：模型面板打开时必重拉
       // models 帧，这里无需处理；显式 case 保 switch 穷尽并留扩展点。
       break;
-    case ApprovalBroadcastEvent(:final sessionId, :final approvalId, :final outcome):
+    case ApprovalBroadcastEvent(
+      :final sessionId,
+      :final approvalId,
+      :final outcome,
+    ):
       // `approval-resolved` 是**广播**（ws-hitl.ts:51）：同设备多端都会收到，
       // 包括本端自己刚决策过的那一条，所以必须幂等——onApprovalResolved 只在
       // 表里真有这条时才 notify，重复到达不会抖动。
-      DshLog.w('ui approval broadcast id=$approvalId outcome=$outcome sid=$sessionId');
+      DshLog.w(
+        'ui approval broadcast id=$approvalId outcome=$outcome sid=$sessionId',
+      );
       state.hitl.onApprovalResolved(approvalId);
-    case GoalUpdatedEvent(:final sessionId, :final goal, :final activation, :final clearedAt):
+    case GoalUpdatedEvent(
+      :final sessionId,
+      :final goal,
+      :final activation,
+      :final clearedAt,
+    ):
       // `goal-updated` 整份推送（ws-pushes.ts:280-320）：目标态随时可能被
       // 别的端改（启动/暂停/完成/清除），不处理的话目标条要等下一次
       // reloadHistory 才更新。只认当前会话，其余会话的推送丢弃（切回去
@@ -207,7 +226,11 @@ void _onGatewayEvent(ChatState state, GatewayEvent event) {
       if (!state._isCurrent(sessionId)) return;
       state.applyGoalPush(goal, activation: activation, clearedAt: clearedAt);
       state._notify();
-    case TurnOutlineUpdatedEvent(:final sessionId, :final asOfSeq, :final outline):
+    case TurnOutlineUpdatedEvent(
+      :final sessionId,
+      :final asOfSeq,
+      :final outline,
+    ):
       // 轮大纲（turn-outline-v1）：整份推送、asOfSeq 单调，旧版丢弃。
       if (!state._isCurrent(sessionId)) return;
       state.applyTurnOutline(asOfSeq, outline);
@@ -219,3 +242,11 @@ void _onGatewayEvent(ChatState state, GatewayEvent event) {
       state.markSubscribed(sessionId);
   }
 }
+
+/// 这些 `chat.session.event` 的 eventType 只表示「文本又流了一点」，
+/// 事件体由 delta 帧承担，**不需要**重拉历史。新增流式类事件往这里加。
+bool _silentSessionEvent(String eventType) =>
+    eventType == 'assistant/chunk' ||
+    eventType == 'assistant/thinking' ||
+    eventType == 'assistant/reasoning' ||
+    eventType.endsWith('/chunk');

@@ -25,17 +25,13 @@ class _Section extends StatelessWidget {
             padding: const EdgeInsets.only(bottom: 8),
             child: Text(
               title,
-              style: DsTypography.smallStrong.copyWith(
-                color: c.labelSecondary,
-              ),
+              style: DsTypography.smallStrong.copyWith(color: c.labelSecondary),
             ),
           ),
           Container(
             decoration: BoxDecoration(
               color: c.settingsSurface,
-              borderRadius: BorderRadius.circular(
-                DsSpacing.settingsCardRadius,
-              ),
+              borderRadius: BorderRadius.circular(DsSpacing.settingsCardRadius),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -91,9 +87,7 @@ class _LinkRow extends StatelessWidget {
                     subtitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: DsTypography.small.copyWith(
-                      color: c.labelTertiary,
-                    ),
+                    style: DsTypography.small.copyWith(color: c.labelTertiary),
                   ),
                 ],
               ),
@@ -145,9 +139,7 @@ class _InfoRow extends StatelessWidget {
                   subtitle,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: DsTypography.small.copyWith(
-                    color: c.labelTertiary,
-                  ),
+                  style: DsTypography.small.copyWith(color: c.labelTertiary),
                 ),
               ],
             ),
@@ -193,15 +185,11 @@ class _ActionRow extends StatelessWidget {
                 children: [
                   Text(
                     title,
-                    style: DsTypography.base.copyWith(
-                      color: c.labelPrimary,
-                    ),
+                    style: DsTypography.base.copyWith(color: c.labelPrimary),
                   ),
                   Text(
                     subtitle,
-                    style: DsTypography.small.copyWith(
-                      color: c.labelTertiary,
-                    ),
+                    style: DsTypography.small.copyWith(color: c.labelTertiary),
                   ),
                 ],
               ),
@@ -249,18 +237,12 @@ class _SwitchRow extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   description,
-                  style: DsTypography.caption.copyWith(
-                    color: c.labelTertiary,
-                  ),
+                  style: DsTypography.caption.copyWith(color: c.labelTertiary),
                 ),
               ],
             ),
           ),
-          Switch(
-            value: value,
-            onChanged: onChanged,
-            activeThumbColor: c.brand,
-          ),
+          Switch(value: value, onChanged: onChanged, activeThumbColor: c.brand),
         ],
       ),
     );
@@ -291,6 +273,14 @@ class _SegmentedRow<T extends Enum> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = colors;
+    // 四档在窄屏一行放不下（鸿蒙 360dp 会把末档切掉，英文更长），拆两行等分；
+    // 三档及以下一行等分铺满。等分后每档都能整词显示，不再需要横向滚动。
+    final rows = values.length > 3
+        ? [
+            values.sublist(0, (values.length + 1) ~/ 2),
+            values.sublist((values.length + 1) ~/ 2),
+          ]
+        : [values];
     return Padding(
       padding: const EdgeInsets.symmetric(
         horizontal: DsSpacing.settingsCardPadH,
@@ -299,10 +289,7 @@ class _SegmentedRow<T extends Enum> extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            label,
-            style: DsTypography.base.copyWith(color: c.labelPrimary),
-          ),
+          Text(label, style: DsTypography.base.copyWith(color: c.labelPrimary)),
           if (description != null) ...[
             const SizedBox(height: 2),
             Text(
@@ -311,39 +298,65 @@ class _SegmentedRow<T extends Enum> extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 8),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: SegmentedButton<T>(
-              segments: [
-                for (final v in values)
-                  ButtonSegment<T>(
-                    value: v,
-                    label: Text(labels[v] ?? v.name),
-                  ),
-              ],
-              selected: <T>{selected},
-              onSelectionChanged: (s) => onChanged(s.first),
-              showSelectedIcon: false,
-              style: _segmentedStyle(c),
-            ),
-          ),
+          for (var i = 0; i < rows.length; i++) ...[
+            if (i > 0) const SizedBox(height: DsSpacing.settingsChipGap),
+            _pillRow(c, rows[i]),
+          ],
         ],
       ),
     );
   }
 
-  ButtonStyle _segmentedStyle(DsColors c) => ButtonStyle(
-        backgroundColor: WidgetStateProperty.resolveWith<Color?>((states) =>
-            states.contains(WidgetState.selected)
-                ? c.chipSelectedBg
-                : c.settingsField),
-        foregroundColor: WidgetStateProperty.resolveWith<Color?>((states) =>
-            states.contains(WidgetState.selected)
-                ? c.chipSelectedFg
-                : c.labelPrimary),
-        side: WidgetStateProperty.all(BorderSide.none),
-        textStyle: WidgetStateProperty.all(DsTypography.small),
-      );
+  Widget _pillRow(DsColors c, List<T> row) {
+    // IntrinsicHeight + stretch：同一行两个药丸等高（长标签换行后不出现高低不齐）。
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (var i = 0; i < row.length; i++) ...[
+            if (i > 0) const SizedBox(width: DsSpacing.settingsChipGap),
+            Expanded(child: _pill(c, row[i])),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _pill(DsColors c, T value) {
+    final isSelected = value == selected;
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      container: true,
+      child: GestureDetector(
+        onTap: () => onChanged(value),
+        behavior: HitTestBehavior.opaque,
+        child: Container(
+          constraints: const BoxConstraints(
+            minHeight: DsSpacing.settingsPillHeight,
+          ),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(
+            horizontal: DsSpacing.settingsChipPadH,
+            vertical: DsSpacing.settingsChipPadV,
+          ),
+          decoration: BoxDecoration(
+            color: isSelected ? c.chipSelectedBg : c.settingsField,
+            borderRadius: BorderRadius.circular(DsSpacing.settingsChipRadius),
+          ),
+          child: Text(
+            labels[value] ?? value.name,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: DsTypography.small.copyWith(
+              color: isSelected ? c.chipSelectedFg : c.labelPrimary,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _ScopeChip extends StatelessWidget {
@@ -371,23 +384,28 @@ class _ScopeChip extends StatelessWidget {
     );
   }
 
-  static String _labelFor(String scope) => const {
-        'chat.read': '聊天读取',
-        'chat.write': '聊天写入',
-        'files.read': '文件读取',
-        'files.write': '文件写入',
-        'files.delete': '文件删除',
-        'settings.read': '设置读取',
-        'settings.write': '设置写入',
+  static String _labelFor(String scope) =>
+      {
+        'chat.read': L10n.tr('settings.s52'),
+        'chat.write': L10n.tr('settings.s53'),
+        'files.read': L10n.tr('settings.s54'),
+        'files.write': L10n.tr('settings.s55'),
+        'files.delete': L10n.tr('settings.s56'),
+        'settings.read': L10n.tr('settings.s57'),
+        'settings.write': L10n.tr('settings.s58'),
       }[scope] ??
       scope;
 }
 
 class _WarningBanner extends StatelessWidget {
-  const _WarningBanner({required this.colors, required this.text});
+  const _WarningBanner({required this.colors, required this.text, this.title});
 
   final DsColors colors;
   final String text;
+
+  /// 可选标题行（2026-12-13 加）：来源类提示（如「内核版本过低」）要有抬头，
+  /// 不然一段长文案看不出是警告什么。不传就还是单段文案，行为不变。
+  final String? title;
 
   @override
   Widget build(BuildContext context) {
@@ -403,10 +421,28 @@ class _WarningBanner extends StatelessWidget {
           color: c.settingsWarnBg,
           borderRadius: BorderRadius.circular(DsSpacing.inlineCodeRadius),
         ),
-        child: Text(
-          text,
-          style: DsTypography.small.copyWith(color: c.settingsWarnFg),
-        ),
+        child: title == null
+            ? Text(
+                text,
+                style: DsTypography.small.copyWith(color: c.settingsWarnFg),
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    title!,
+                    style: DsTypography.small.copyWith(
+                      color: c.settingsWarnFg,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    text,
+                    style: DsTypography.small.copyWith(color: c.settingsWarnFg),
+                  ),
+                ],
+              ),
       ),
     );
   }

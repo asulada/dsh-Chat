@@ -18,6 +18,7 @@
 | 知道某目录干什么 | 本文件 §3 + `docs/STRUCTURE.md` |
 | 复刻得像不像 | `ref/md-shot-*.png`（官方 6 屏基准）、`ref/official-*.png`（空态/深色/抽屉）与装机截图对比 |
 | 离屏看渲染（不装机） | `flutter test test/render_md_test.dart` / `render_mark_test.dart` |
+| 踩过的坑 / 排障触发词 | `docs/project/PITFALLS.md` |
 
 ## 1. 本项目是什么（边界）
 
@@ -48,7 +49,8 @@
 ```
 dsh-Chat/
   AGENTS.md            ← 本文件（工程根 = 宪法所在）
-  docs/                ← design-tokens.md / STRUCTURE.md（平铺，不加子目录）
+  docs/                ← design-tokens.md / STRUCTURE.md（平铺）
+  docs/project/         ← README（索引）/ RELEASE（发版手册）/ PITFALLS（坑位台账）
   ref/                 ← 官方基准材料（css/apk/截图），只读，不参与构建
   app/                 ← flutter 工程根（Android+iOS+鸿蒙，Android 已发版）
     lib/
@@ -104,7 +106,7 @@ flutter test             # 有测试后提交前必绿
 flutter build apk --debug          # Android 真机验证前
 flutter build hap --debug --no-codesign   # 鸿蒙 HAP（本机无签名，走 unsigned）
 flutter build apk --release --target-platform android-arm64   # 发版 APK（只 arm64）
-flutter build hap --release --no-codesign  # 发版 HAP（AOT；需先补 product 版 patched SDK，见 §11）
+flutter build hap --release --no-codesign  # 发版 HAP（AOT；需先补 product 版 patched SDK，见 `docs/project/PITFALLS.md`）
 ```
 
 文档与 Git 门禁（仓库根执行）：
@@ -119,16 +121,16 @@ git push origin <tag>           # tag 逐个推，不用 --tags
 - **工具链根目录（2026-11-25 起，AGENTS.md §7 用户要求「正式使用的非源码类工具统一放 tools/」）**：
   `/media/wangke/OFFICE/workspace/tools/`
   - `env.sh` —— 唯一入口，先 `source` 它再跑任何构建命令。里面设了
-    `FLUTTER_ROOT=$DSH_TOOLS/flutter-oh`（**Flutter-OH 3.50.0+ohos-1.3.3，三端统一 SDK**）、
+    `FLUTTER_ROOT=$DSH_TOOLS/flutter-oh`（**Flutter-OH 3.50.0+ohos-1.4.3，三端统一 SDK**）、
     `JAVA_HOME=$DSH_TOOLS/jdk17`、`ANDROID_HOME=$DSH_TOOLS/sdk`、
     `GRADLE_USER_HOME=$DSH_TOOLS/gradle-home`、`DEVECO_SDK_HOME=$DSH_TOOLS/ohos-sdk/sdk`、
     `HOS_SDK_HOME`、`HDC_HOME`、`DEVECO_HOME`、`DEVECO_NODE_HOME`、
     `FLUTTER_OHOS_STORAGE_BASE_URL=https://flutter-ohos.obs.cn-south-1.myhuaweicloud.com`，
     并把 ohos-sdk 的 bin/ohpm/hvigor/tool/node 与 hdc 加进 PATH。
-  - `flutter-oh/` —— Flutter-OH SDK（atomgit.com/oh-flutter/flutter_flutter，tag `3.50.0+ohos-1.3.3`）。
-    **只能用这一个 SDK 跑三端**：material_ui/cupertino_ui 已切 CPF ohos fork（§11 `material_ui 穷尽 switch`），
+  - `flutter-oh/` —— Flutter-OH SDK（atomgit.com/oh-flutter/flutter_flutter，tag `3.50.0+ohos-1.4.3`）。
+    **只能用这一个 SDK 跑三端**：material_ui/cupertino_ui 已切 CPF ohos fork（见 `docs/project/PITFALLS.md` 的 material_ui 穷尽 switch），
     上游 Flutter 编译不过 `case TargetPlatform.ohos:`。
-  - `ohos-sdk/` —— HarmonyOS SDK **API 26**（26.0.0.105）。**API 18 不够**，OH-Flutter 1.3.3 要求 26。
+  - `ohos-sdk/` —— HarmonyOS SDK **API 26**（26.0.0.105）。**API 18 不够**，OH-Flutter 1.4.3 要求 26。
   - `sdk/`（Android）、`jdk17/`、`gradle-home/`、`npm-cache/`、`dsh-home/`。
   - gradle 依赖走国内镜像（腾讯 gradle wrapper 镜像），pub 走 flutter-io.cn。
   - ⚠️ **不 source `tools/env.sh` 就构建会踩**：用系统 `/usr/lib/android-sdk` 报
@@ -226,6 +228,13 @@ flutter build hap --debug --no-codesign    # 产物 app/build/ohos/hap/entry-def
   `git remote add westanke https://github.com/westanke/dsh-Chat.git`
   （**别跑 `scripts/setup-remotes.sh`**，它配的是上游那三个远端）。
 
+**版本号口径（2026-12-13 用户口径：学桥的 semver，认 major/minor 就够）**：
+
+- `major` = 不兼容（协议主版本跳号、对外契约改语义、本地存储/分享格式不可迁移）；
+  `minor` = 向后兼容的新能力（新页面/新设置/消费新能力位/读新字段）；`patch` = 修 bug、文案、重构。
+- 唯一真源 `app/pubspec.yaml` 的 `version: <name>+<code>`；同提交同步 `app/ohos/AppScope/app.json5`
+  的 `versionName`/`versionCode`，`versionCode` 必须比上个 Release 大。详见 `docs/project/RELEASE.md` §2.5。
+
 **推送纪律（铁律）**：
 
 - **禁止**：推送（push / release / tag / 上传产物）未经用户**明确同意**。
@@ -245,14 +254,14 @@ flutter build hap --debug --no-codesign    # 产物 app/build/ohos/hap/entry-def
   含真实 token/配对码/会话 id，已在 `.gitignore` 拉黑。往 git 历史里塞一次就得改写历史。
 - **绝不提交上架资质与主体材料**：《安全评估报告》、`DSH-CHAT自评估.pdf`、标识说明函、
   `审核报告/` 等含**主体实名**与资质办理细节的材料，只在仓库外保管（`.gitignore` 已拉黑）。
-  这类文件一旦入库，光 `git rm` 治不了远端历史 —— 按 §11「历史里的隐私文件」清理。
+  这类文件一旦入库，光 `git rm` 治不了远端历史 —— 按 `docs/project/PITFALLS.md` 的「隐私文件进过库」清理。
 
 **CI 口径**（`.github/workflows/ci.yml`，三道闸门）：
 
 | 闸门 | 命令 | 说明 |
 |---|---|---|
 | 文档 | `bash scripts/ci/docs-check.sh` | STRUCTURE.md 覆盖全部 lib/、app/ohos ets/ts 文件、无死链、无旧仓名 |
-| 代码（Android/iOS/鸿蒙） | `flutter analyze` → `flutter test` | 在 `app/` 下跑；**用 Flutter-OH SDK**（`3.50.0+ohos-1.3.3`，CI 里 clone 自 atomgit + 改 `dart-sdk-url.ohos` 指向 CPF 的 linux-x64 定制 Dart SDK）。**不能用上游 stable**：material_ui/cupertino_ui 的 ohos fork 里 `TargetPlatform.ohos` 有 89 处引用，上游 SDK 直接报 `undefined_enum_constant` |
+| 代码（Android/iOS/鸿蒙） | `flutter analyze` → `flutter test` | 在 `app/` 下跑；**用 Flutter-OH SDK**（`3.50.0+ohos-1.4.3`，CI 里 clone 自 atomgit；CI 与 release.yml 都用 `scripts/ci/setup-flutter-oh.sh` 引导，Linux x64 会覆盖成 CPF 工件，见 `docs/project/PITFALLS.md`）。**不能用上游 stable**：material_ui/cupertino_ui 的 ohos fork 里 `TargetPlatform.ohos` 有 89 处引用，上游 SDK 直接报 `undefined_enum_constant` |
 
 刻意不跑 `flutter build apk` 与 `hvigorw assembleHap`：产物不入库，验收在本机真机，
 CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工具链，runner 上没有
@@ -293,7 +302,18 @@ CI 构建没人用（理由见 ci.yml 头注释）；鸿蒙构建需 DevEco 工�
 
 ---
 
-## 11. 坑位索引（名字 = 触发词；新坑加这里）
+## 11. 坑位索引
+
+**上游 2026-12 新增红线（同源三仓，务必遵守）**：
+
+1. **行上不许挂 GlobalKey** —— 聊天页正文是两段 `SliverList`，`jumpTo` 会把行搬进另一段，GlobalKey 一跨 sliver 就 `Duplicate GlobalKey` → release 画成灰块。量行高走「回调报高度」/`_mountedRows()` 遍历，不用 GlobalKey。
+2. **派生行必须 key 唯一** —— `deriveRows` 末尾过 `_dedupe()`；新行类型别拿可能重复的锚点拼 key。
+3. **带 `data.requestId` 的帧要结算在途请求** —— 否则 `gateway.request()` 等到超时（发附件会一直失败）。
+4. **`DsTranslateBlock` 的子项槽位恒定**（5 槽，空位用 `SizedBox.shrink()`），不许按状态改 `Column` 长度。
+5. **长文本一律 `DsClampedText`**，卡片里禁止内嵌竖直滚动（会把外层列表的手势吃掉）。
+6. **`keyboardUp` 必须在 Scaffold 之上算** `MediaQuery.viewInsetsOf(context).bottom > 0`（body 里被抹成 0）。
+7. **翻译别照抄 `auto` 往下发**（Bing `?to=auto` 直接 400），且要按宿主 `maxTextChars` 分段。
+8. **AGENTS.md 有 65,536 B 的工作区指令预算**，超了会被截尾；加条目前先 `wc -c`。
 
 - `vivo 装机拦截` —— 安装后出现 PackageInterceptActivity：先点 checkbox「已了解应用的风险检测结果」再点「继续安装」。
 - `剪贴板注入` —— vivo 拒绝后台读剪贴板，中文输入走 ADBKeyboard 或输入法直发；自动化测试用 ASCII。

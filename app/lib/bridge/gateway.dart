@@ -18,16 +18,20 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 
 import 'dlog.dart';
+import '../design/l10n.dart';
 
 import 'package:web_socket_channel/status.dart' as ws_status;
 import 'package:web_socket_channel/io.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'binary_frames.dart';
+import 'capabilities.dart';
+import 'client_brief.dart';
 import 'delta_dedup.dart';
 import 'device.dart';
 import 'endpoint_select.dart';
 import 'gateway_events.dart';
+import 'cot_translation.dart';
 import 'gateway_kernel.dart';
 import 'gateway_liveness.dart';
 import 'files_transfer.dart' show fileFrameRouterFor;
@@ -37,9 +41,12 @@ import 'models.dart';
 import 'mobile_channel.dart';
 import 'questions.dart';
 import 'queue.dart';
+import 'session_read.dart';
 export 'gateway_api.dart';
 export 'gateway_events.dart';
 export 'gateway_http.dart';
+export 'cot_translation.dart';
+export 'plugin_market.dart';
 export 'gateway_kernel.dart';
 export 'gateway_pending.dart';
 export 'gateway_rest.dart';
@@ -77,16 +84,20 @@ List<Map<String, Object?>> subscriptionFrames(String? current, String? next) {
 String gatewayDownMessage(int? code, String? reason) {
   if (code == 4001) {
     return switch (reason) {
-      'Device revoked' => '这台设备已被吊销，请重新配对',
-      'TOKEN_INVALID' || 'AUTH_FAILED' => '配对令牌已失效，请重新配对',
-      'AUTH_REQUIRED' => '这条记录没有令牌，请重新配对',
-      'DEVICE_ID_REQUIRED' => '缺少设备标识，请重新配对',
-      'PAIRING_FAILED' => '配对失败，配对码可能已过期',
-      _ => '服务端拒绝连接：${reason ?? '未知原因'}',
+      'Device revoked' => L10n.tr('bridge-net.s4'),
+      'TOKEN_INVALID' || 'AUTH_FAILED' => L10n.tr('bridge-net.s5'),
+      'AUTH_REQUIRED' => L10n.tr('bridge-net.s6'),
+      'DEVICE_ID_REQUIRED' => L10n.tr('bridge-net.s7'),
+      'PAIRING_FAILED' => L10n.tr('bridge-net.s8'),
+      _ => L10n.tr('bridge-net.s9', {
+        'reason': reason ?? L10n.tr('bridge-net.s9unknown'),
+      }),
     };
   }
-  if (code == 429) return '连接数已满，稍后再试';
-  return '连接被服务端关闭${code == null ? '' : '（close $code）'}';
+  if (code == 429) return L10n.tr('bridge-net.s10');
+  return code == null
+      ? L10n.tr('bridge-net.s11a')
+      : L10n.tr('bridge-net.s11', {'code': code});
 }
 
 /// 老桥（2026-11-23 之前）hello 不带 maxFrameBytes 时的回退值：
@@ -195,8 +206,10 @@ class GatewayClient {
   HttpClient? _http;
   GatewayState _state = GatewayState.idle;
   int _deltaCount = 0;
+
   /// 文本增量双路仲裁（桥 2026-12-03 起对 text 增量同时发二进制块 + JSON 事件）。
   final DeltaSourceArbiter _deltaArbiter = DeltaSourceArbiter();
+
   /// 被丢弃的复本 JSON 文本增量条数（诊断用）。
   int _deltaDupJson = 0;
   String? token;
@@ -205,6 +218,17 @@ class GatewayClient {
 
   /// hello.data.device（配对后的设备档案：name/id/scopes/rootIds/platform/model）。
   Map<String, dynamic>? device;
+
+  /// 当前连接的设备授权是否包含 [scope]（读 hello.data.device.scopes）。
+  ///
+  /// 快照缺失（老桥不发 device）时**不当「缺权」处理**返回 true——
+  /// 据此置灰按钮的调用方宁可放过也不误拦，真正的缺权由主机的
+  /// SCOPE_REQUIRED 应答兜底。
+  bool hasScope(String scope) {
+    final scopes = device?['scopes'];
+    if (scopes is! List) return true;
+    return scopes.contains(scope);
+  }
 
   /// hello.data.capabilities（`<能力>-v<主版本>`，只增不撤）。协议要求**用能力位
   /// 探测特性、不硬比版本**；位名权威来源 bridge `src/host/capabilities.ts`。
@@ -262,6 +286,30 @@ class GatewayClient {
   void debugSetKernelCatalog(List<KernelEndpoint> endpoints) =>
       _catalog.value = endpoints;
 
+  /// 测试用：喂一帧进来 —— 与真从 WS 收到的路径完全一致（同样的 `_onFrame`）。
+  ///
+  /// 用来钉「帧到了却没结算在途请求」这类协议时序回归：真机日志里能同时看到
+  /// `gw <- kind=…` 与 30 秒后的「请求 … 超时」，但单测里没有真桥。
+  @visibleForTesting
+  void debugIngestFrame(Map<String, dynamic> frame) =>
+      _onFrame(jsonEncode(frame));
+
+  /// 测试用：登记一条在途请求（不发送，只为等 [debugIngestFrame] 结算它）。
+  @visibleForTesting
+  (String, Completer<Map<String, dynamic>>) debugExpect(String type) {
+    final requestId = 'debug-${++_requestSeq}';
+    final completer = Completer<Map<String, dynamic>>();
+    _pending.add(requestId, type, completer);
+    return (requestId, completer);
+  }
+
+  /// 思考与回复翻译（`cotTranslation/*`，走上面的通用调用面）。懒建：没人用翻译
+  /// 就不占内存，也免得在构造期碰 [kernelCall] 的初始化顺序。
+  CotTranslator? _translator;
+
+  /// 这台连接的翻译器。每次调用都确认它绑的还是当前网关。
+  CotTranslator get translator => _translator ??= CotTranslator(this);
+
   final Liveness _live = Liveness();
   Timer? _heartbeat;
   Timer? _reconnectTimer;
@@ -300,6 +348,14 @@ class GatewayClient {
   /// 走旁路流：原始帧交给 [SpeechController]，不进 [events]。
   final _speechCtrl = StreamController<Map<String, dynamic>>.broadcast();
 
+  /// 会话已读推送（能力位 `session-read-v1`）走旁路流：三条
+  /// `session-read` / `session-read-marked` / `session-read-end` 帧不进
+  /// [events] 的穷尽分派，由 [ChatState] 订阅做未读集合替换。
+  final _sessionReadCtrl = StreamController<SessionReadFrame>.broadcast();
+
+  /// 本连接是否已发过 `session-read-subscribe`（断线清掉，重连重订）。
+  bool _sessionReadSubscribed = false;
+
   /// 二进制帧（桥 src/host/binary-framing.ts）：上传/下载/图片块走旁路流，
   /// 消息增量块（kind=3）就地翻译成 [DeltaEvent] 进 [events]。
   final _binaryCtrl = StreamController<BinaryChunk>.broadcast();
@@ -315,6 +371,12 @@ class GatewayClient {
 
   /// 语音推送原始帧（kind + data），供 `SpeechController.attachPushStream`。
   Stream<Map<String, dynamic>> get speechPushes => _speechCtrl.stream;
+
+  /// 会话已读/未读帧（能力位 `session-read-v1`）。
+  Stream<SessionReadFrame> get sessionReadFrames => _sessionReadCtrl.stream;
+
+  /// 本连接是否已订阅会话阅读记录。
+  bool get sessionReadSubscribed => _sessionReadSubscribed;
 
   /// 二进制块（上传/下载/图片），供传输层按 [BinaryChunk.id] 归集。
   Stream<BinaryChunk> get binaryChunks => _binaryCtrl.stream;
@@ -339,6 +401,8 @@ class GatewayClient {
     await _connect(
       protocols: _subprotocols('dsh-pair.$code'),
       headers: {
+        'Accept-Language': L10n.acceptLanguage,
+        ...await ClientBrief.headers(),
         'X-DSH-Device-ID': deviceId,
         'X-DSH-Device-Name': base64Encode(utf8.encode(deviceName)),
         ...channel.headers,
@@ -349,11 +413,15 @@ class GatewayClient {
   /// 用已保存的 token 连接（子协议 dsh-auth，token 放子协议第二位）。
   Future<void> connect() async {
     final t = token;
-    if (t == null || t.isEmpty) throw RequestException('NO_TOKEN', '尚未配对');
+    if (t == null || t.isEmpty) {
+      throw RequestException('NO_TOKEN', L10n.tr('bridge-net.s12'));
+    }
     final name = DshDevice.deviceName.trim();
     await _connect(
       protocols: _subprotocols('dsh-auth.$t'),
       headers: <String, String>{
+        'Accept-Language': L10n.acceptLanguage,
+        ...await ClientBrief.headers(),
         if (name.isNotEmpty)
           'X-DSH-Device-Name': base64Encode(utf8.encode(DshDevice.displayName)),
         ...channel.headers,
@@ -406,7 +474,7 @@ class GatewayClient {
       await _helloFuture.timeout(helloTimeout);
     } on TimeoutException {
       await _teardown();
-      throw RequestException('TIMEOUT', '连接或握手超时');
+      throw RequestException('TIMEOUT', L10n.tr('bridge-net.s13'));
     } catch (e) {
       await _teardown();
       // 已经是我们自己映射好的原因（掉线/鉴权）就原样抛：再包一层 CONNECT_FAIL
@@ -468,7 +536,10 @@ class GatewayClient {
         final protocol = (data['protocol'] ?? 0) as int;
         if (protocol != 3) {
           _helloCompleter?.completeError(
-            RequestException('PROTOCOL', '协议版本不符：server=$protocol, client=3'),
+            RequestException(
+              'PROTOCOL',
+              L10n.tr('bridge-net.s14', {'server': protocol}),
+            ),
           );
           _helloCompleter = null;
           return;
@@ -492,6 +563,9 @@ class GatewayClient {
         // 目录跟着 hello 作废：重连后桥可能换了内核版本、或这次没协商上
         // dshrb-v1。留着上一轮的目录会让 UI 以为端点还在，点了才报端点不存在。
         _catalog.value = const [];
+        // 翻译的主机偏好与译文缓存同理作废：换了主机 / 换了内核版本，
+        // 上一轮读到的 provider 与目标语言可能已经不对了。
+        _translator?.clearCache();
         DshLog.w(
           'gw hello caps=${capabilities.length} '
           'frames=${supportedFrames.length} port=$listenerPort',
@@ -502,6 +576,13 @@ class GatewayClient {
         final resubscribe = _subscribedSessionId;
         if (resubscribe != null) {
           _sendRaw({'type': 'subscribe', 'sessionId': resubscribe});
+        }
+        // 会话阅读记录是独立订阅（能力位 session-read-v1）；老桥没有这个位
+        // 就不发，未读退回纯本地 Set。桥的订阅幂等，重订阅会 abort 旧流。
+        _sessionReadSubscribed = false;
+        if (hasCapability(DsCapabilities.sessionRead)) {
+          _sendRaw({'type': 'session-read-subscribe'});
+          _sessionReadSubscribed = true;
         }
         _backoffIndex = 0;
         _authDead = false;
@@ -565,7 +646,9 @@ class GatewayClient {
                 ? Map<String, dynamic>.from(data['goal'] as Map)
                 : null,
             activation: (data['activation'] ?? '') as String,
-            clearedAt: data['clearedAt'] is int ? data['clearedAt'] as int : null,
+            clearedAt: data['clearedAt'] is int
+                ? data['clearedAt'] as int
+                : null,
           ),
         );
       case 'turn-outline-updated':
@@ -600,15 +683,56 @@ class GatewayClient {
         final subSid = (data['sessionId'] ?? '') as String;
         DshLog.w('gw subscribed sid=$subSid');
         _eventCtrl.add(SubscribedEvent(subSid));
+      case 'session-read':
+        // 会话阅读记录推送（能力位 session-read-v1），**不带 requestId**。
+        // data 有两种形状：baseline/changed（带 type），或 marked 的
+        // {sessionId, mark}（桥把 `session-read-marked` 也折进这个 kind 时）。
+        if (data['mark'] is Map) {
+          DshLog.w('gw session-read-marked(alt) sid=${data['sessionId']}');
+          break;
+        }
+        final parsed = SessionReadFrame.fromData(
+          Map<String, dynamic>.from(data),
+        );
+        if (parsed == null) {
+          DshLog.w('gw session-read bad shape');
+          break;
+        }
+        DshLog.w('gw session-read ${parsed.runtimeType}');
+        _sessionReadCtrl.add(parsed);
+      case 'session-read-marked':
+        // mark 应答（同上，无需回传 UI）。
+        DshLog.w(
+          'gw session-read-marked sid=${data['sessionId']} '
+          'mark=${data['mark']}',
+        );
+      case 'session-read-end':
+        // 流结束：closed 可重订阅，unavailable 表示内核没这个服务。
+        final ended = SessionReadFrame.fromData(
+          Map<String, dynamic>.from(data),
+        );
+        DshLog.w(
+          'gw session-read-end reason=${data['reason']} '
+          'code=${data['code']}',
+        );
+        _sessionReadSubscribed = false;
+        if (ended != null) _sessionReadCtrl.add(ended);
       case 'file-upload-chunk-accepted':
-        // 上传块确认（桥 src/host/ws-file-transfer.ts:715）。**不回显 requestId**，
-        // 但数据里带 requestId（handler 自己写的）+ nextOffset —— 断点续传
-        // 要靠 nextOffset 校验「服务端收到哪了」。
+        // 上传块确认（桥 src/host/ws-file-transfer.ts:715）。**不进注入层的
+        // requestId 回显表**（`REQUEST_ID_ECHO_EXCLUDED`），但 handler 自己把
+        // 请求里的 requestId 原样写进了 data —— 所以它既要喂给分块归集器，
+        // 也要结算在途请求。
         DshLog.w(
           'gw upload-chunk-accepted upload=${data['uploadId']} '
           'next=${data['nextOffset']}',
         );
-        fileFrameRouterFor(this).ingestFrame('file-upload-chunk-accepted', data);
+        fileFrameRouterFor(this)
+            .ingestFrame('file-upload-chunk-accepted', data);
+        // 2026-12-12 真机（鸿蒙）：桥明明回了 accepted（日志有此帧），客户端
+        // 30 秒后仍报「发送失败：请求 file-upload-chunk 超时」，附件一直发不出去。
+        // 根因就是这里只喂归集器、`_pending` 没结算 —— `uploadAttachmentWs`
+        // 走的是 `request()`，它等的正是这条 requestId。
+        _completeByRequestId(requestId, data);
         break;
       case 'file-download-chunk':
         // 下载块元数据（桥 src/host/ws-file-transfer.ts:533）。**不回显 requestId**。
@@ -625,9 +749,7 @@ class GatewayClient {
         // **带 requestId 但绝不能结算在途请求**：结算掉的话随后真正的
         // `plugin-update-result` 会被当成「没人等的应答」丢弃，调用方永远挂到超时。
         // 进度由 `PluginUpdateProgress.onProgressFrame` 从 [rawFrames] 里筛。
-        DshLog.w(
-          'gw plugin-update-state rid=$requestId step=${data['step']}',
-        );
+        DshLog.w('gw plugin-update-state rid=$requestId step=${data['step']}');
         break;
       case 'device-tool-invoke':
       case 'device-tool-cancel':
@@ -700,10 +822,18 @@ class GatewayClient {
         // 应答帧：requestId 回显关联（协议统一规则）。排除表见 bridge
         // REQUEST_ID_ECHO_EXCLUDED_KINDS：subscribed / event /
         // approval-resolved / kernel-endpoints 等不回显，它们各有分支。
-        final p = _pending.take(requestId);
-        if (p != null && !p.isCompleted) {
-          p.completer.complete(data);
-        }
+        _completeByRequestId(requestId, data);
+    }
+  }
+
+  /// 按 requestId 结算一条在途请求（没有这一条就什么都不做）。
+  ///
+  /// 只给「帧本身带 requestId、但 kind 在回显排除表里」的分支用（如
+  /// `file-upload-chunk-accepted`：handler 自己写 requestId）。
+  void _completeByRequestId(String? requestId, Map<String, dynamic> data) {
+    final pending = _pending.take(requestId);
+    if (pending != null && !pending.isCompleted) {
+      pending.completer.complete(data);
     }
   }
 
@@ -785,7 +915,7 @@ class GatewayClient {
         _eventCtrl.add(
           TurnFailedEvent(
             (payload['sessionId'] ?? '') as String,
-            (payload['message'] ?? '执行失败') as String,
+            (payload['message'] ?? L10n.tr('bridge-net.s15')) as String,
           ),
         );
       case 'chat.turn.start':
@@ -923,14 +1053,23 @@ class GatewayClient {
     _helloCompleter = null;
     final revoked = code == 4001;
     if (revoked) _authDead = true;
+    _sessionReadSubscribed = false;
     DshLog.w('gw down code=$code reason=$reason');
     // 在途请求立刻失败，别让它们各自干挂到 30s 超时（companion 坑
     // 「请求悬挂」：掉线后按钮一直转圈，用户以为卡死）。
-    _pending.failAll('连接已断开${code == null ? '' : '（close $code）'}');
+    _pending.failAll(
+      code == null
+          ? L10n.tr('bridge-net.s16a')
+          : L10n.tr('bridge-net.s16', {'code': code}),
+    );
     // 内核调用面同理：在途的 kernel-call 也不会再等到结果帧（桥换了连接就认不出
     // 那批 callId 了），挂着只会拖到 35s 超时。取消过的 callId 已从表里取走，
     // 晚到的结果帧按协议静默丢弃。
-    _kernelCalls.failAll('连接已断开${code == null ? '' : '（close $code）'}');
+    _kernelCalls.failAll(
+      code == null
+          ? L10n.tr('bridge-net.s16a')
+          : L10n.tr('bridge-net.s16', {'code': code}),
+    );
     if (code != null && code != 1000 && code != 1005) {
       _eventCtrl.add(
         LinkClosedEvent(code, reason, limitBytes: frameLimitBytes),
@@ -1109,7 +1248,9 @@ class GatewayClient {
     if (ws == null) return false;
     if (bytes.length > frameLimitBytes) {
       _lastSendTooLarge = true;
-      DshLog.w('gw binary too large bytes=${bytes.length} limit=$frameLimitBytes');
+      DshLog.w(
+        'gw binary too large bytes=${bytes.length} limit=$frameLimitBytes',
+      );
       return false;
     }
     try {
@@ -1188,13 +1329,17 @@ class GatewayClient {
           frameLimitHint(frameLimitBytes),
         );
       }
-      throw RequestException('NOT_CONNECTED', '连接未建立，发送失败');
+      throw RequestException('NOT_CONNECTED', L10n.tr('bridge-net.s18'));
     }
     return completer.future.timeout(
       timeout,
       onTimeout: () {
         _pending.take(requestId);
-        throw RequestException('TIMEOUT', '请求 $type 超时', retryable: true);
+        throw RequestException(
+          'TIMEOUT',
+          L10n.tr('bridge-net.s19', {'type': type}),
+          retryable: true,
+        );
       },
     );
   }
@@ -1244,6 +1389,7 @@ class GatewayClient {
     _eventCtrl.close();
     _jobCtrl.close();
     _speechCtrl.close();
+    _sessionReadCtrl.close();
     _catalog.dispose();
   }
 }

@@ -112,80 +112,74 @@ class _PendingImageTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 文件名只挂在 Tooltip 里（长按可见、读屏可读），不上屏：缩略图本身
-    // 就说明「哪张图」，多写一行字反而把输入区撑高。
     return Tooltip(
       message: image.name,
       child: SizedBox(
-        width: DsSpacing.composerImageThumb,
-        height: DsSpacing.composerImageThumb,
-        child: Stack(
-          children: [
-            Positioned.fill(
-              // 点缩略图看图、点右上角的叉删图：两者分开命中区。
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: bytes == null
-                    ? null
-                    : () => unawaited(openImageViewer(context, bytes: bytes!)),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(
-                    DsSpacing.composerImageThumbRadius,
-                  ),
-                  child: bytes == null
-                      ? _thumbPlaceholder()
-                      : ColoredBox(
-                          // 透明 PNG / 加载首帧时先垫一层，免得透出底下的气泡白。
-                          color: colors.chipSelectedBg,
-                          child: Image.memory(
-                            bytes!,
-                            fit: BoxFit.cover,
-                            gaplessPlayback: true,
-                            filterQuality: FilterQuality.low,
-                            // 字节是从相册读到的图片，正常解得出；个别损坏文件
-                            // 退成占位图标，不让整条输入区跟着抛异常。
-                            errorBuilder: (_, _, _) => _thumbPlaceholder(),
-                          ),
-                        ),
+      width: DsSpacing.composerImageThumb,
+      height: DsSpacing.composerImageThumb,
+      child: Stack(
+        children: [
+          Positioned.fill(
+            // 点缩略图看图、点右上角的叉删图：两者分开命中区。
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: bytes == null
+                  ? null
+                  : () => unawaited(openImageViewer(context, bytes: bytes!)),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(
+                  DsSpacing.composerImageThumbRadius,
                 ),
-              ),
-            ),
-            Positioned(
-              top: 0,
-              right: 0,
-              child: SizedBox(
-                width: DsSpacing.composerImageRemoveHit,
-                height: DsSpacing.composerImageRemoveHit,
-                child: Center(
-                  child: GestureDetector(
-                    key: pendingImageRemoveKey(index),
-                    behavior: HitTestBehavior.opaque,
-                    onTap: onRemove,
-                    child: Semantics(
-                      button: true,
-                      label: '移除 ${image.name}',
-                      child: Container(
-                        width: DsSpacing.composerImageRemoveSize,
-                        height: DsSpacing.composerImageRemoveSize,
-                        decoration: BoxDecoration(
-                          // 半透明黑底 + 白叉：浅色截图上也看得见。
-                          color: const Color(0x99000000),
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          Icons.close,
-                          size: 12,
-                          color: colors.onBrand,
+                child: bytes == null
+                    ? _thumbPlaceholder()
+                    : ColoredBox(
+                        // 透明 PNG / 加载首帧时先垫一层，免得透出底下的气泡白。
+                        color: colors.chipSelectedBg,
+                        child: Image.memory(
+                          bytes!,
+                          fit: BoxFit.cover,
+                          gaplessPlayback: true,
+                          filterQuality: FilterQuality.low,
+                          // 字节是从相册读到的图片，正常解得出；个别损坏文件
+                          // 退成占位图标，不让整条输入区跟着抛异常。
+                          errorBuilder: (_, _, _) => _thumbPlaceholder(),
                         ),
                       ),
+              ),
+            ),
+          ),
+          Positioned(
+            top: 0,
+            right: 0,
+            child: SizedBox(
+              width: DsSpacing.composerImageRemoveHit,
+              height: DsSpacing.composerImageRemoveHit,
+              child: Center(
+                child: GestureDetector(
+                  key: pendingImageRemoveKey(index),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onRemove,
+                  child: Semantics(
+                    button: true,
+                    label: L10n.tr('composer.s57', {'name': image.name}),
+                    child: Container(
+                      width: DsSpacing.composerImageRemoveSize,
+                      height: DsSpacing.composerImageRemoveSize,
+                      decoration: BoxDecoration(
+                        // 半透明黑底 + 白叉：浅色截图上也看得见。
+                        color: const Color(0x99000000),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(Icons.close, size: 12, color: colors.onBrand),
                     ),
                   ),
                 ),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
+    ),
     );
   }
 
@@ -200,3 +194,81 @@ class _PendingImageTile extends StatelessWidget {
     ),
   );
 }
+
+/// 粘贴附件的横向条（粘贴长文本转出来的 `.txt`）。
+///
+/// 没有缩略图可看，只给「文件名 + 大小 + 删除」：用户能确认自己贴了哪一段，
+/// 也能在发出前拿掉。
+class _PendingAttachmentStrip extends StatelessWidget {
+  const _PendingAttachmentStrip({
+    required this.attachments,
+    required this.colors,
+    required this.onRemove,
+  });
+
+  final List<TextAttachment> attachments;
+  final DsColors colors;
+  final ValueChanged<int> onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = colors;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: DsSpacing.composerKeyGap),
+      child: Wrap(
+        spacing: DsSpacing.tabChipGap,
+        runSpacing: DsSpacing.tabChipGap,
+        children: [
+          for (var i = 0; i < attachments.length; i++)
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: DsSpacing.chipPadH,
+                vertical: DsSpacing.chipIconGap,
+              ),
+              decoration: BoxDecoration(
+                color: c.bgLayer2,
+                borderRadius: BorderRadius.circular(DsSpacing.chipRadius),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.attach_file,
+                    size: DsSpacing.chipIconSize,
+                    color: c.labelSecondary,
+                  ),
+                  const SizedBox(width: DsSpacing.chipIconGap),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 180),
+                    child: Text(
+                      '${attachments[i].name} · '
+                      '${attachmentSizeLabel(attachments[i].bytes.length)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: DsTypography.small.copyWith(
+                        color: c.labelSecondary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: DsSpacing.chipIconGap),
+                  InkWell(
+                    key: pendingAttachmentRemoveKey(i),
+                    onTap: () => onRemove(i),
+                    child: Icon(
+                      Icons.close,
+                      size: DsSpacing.chipIconSize,
+                      color: c.labelTertiary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 第 [index] 个粘贴附件删除叉的稳定句柄（测试用）。
+Key pendingAttachmentRemoveKey(int index) =>
+    ValueKey<String>('pending-attachment-remove-$index');

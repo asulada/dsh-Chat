@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/promo-16x9.png" alt="dsh-Chat：新会话、会话抽屉与设置（Android / iOS / HarmonyOS）" width="100%">
+  <img src="assets/promo-16x9.png" alt="dsh-Chat 客户端主界面与设置页（示意）" width="100%">
 </p>
 
 <p align="center">
@@ -40,12 +40,12 @@
 <p align="center">
   <a href="assets/screenshots/chat.png"><img src="assets/screenshots/chat.png" width="270" alt="新会话：工作目录、建议卡片与输入条"></a>
   <a href="assets/screenshots/sessions.png"><img src="assets/screenshots/sessions.png" width="270" alt="会话抽屉：搜索、分组、运行中/待确认/未读筛选与已归档开关"></a>
-  <a href="assets/screenshots/settings.png"><img src="assets/screenshots/settings.png" width="270" alt="设置页：外观、字号与工作步骤展示"></a>
+  <a href="assets/screenshots/settings.png"><img src="assets/screenshots/settings.png" width="270" alt="设置页：六类折叠分区（连接与设备 / 工作区 / 外观与语言 / 对话与工作流 / 通知 / 诊断与关于）"></a>
 </p>
 
 左：新会话页，工作目录、四张建议卡片与输入条；顶部胶囊点一下能看这一轮的信息与统计。
 中：会话抽屉，搜索、日期分组、运行中/待确认/未读筛选，以及「显示已归档」开关。
-右：设置页，界面风格、应用内字号缩放与工作步骤展示。三张均为整屏等比缩放，未裁切。
+右：设置页，六类分区折叠（连接与设备 / 工作区 / 外观与语言 / 对话与工作流 / 通知 / 诊断与关于），同时只展开一类。三张均为整屏等比缩放，未裁切。
 
 > 截图来自 HarmonyOS 真机（API 26）。Android 与鸿蒙共用同一套 Flutter UI；
 > iOS 已补齐原生桥、尚未做真机视觉验收。
@@ -60,7 +60,7 @@
   只进无障碍文案不占行、退出码徽标；展开后按工具类型给专属视图（Bash 等宽命令 + IO 区、
   diff `+N -M` 与行内差异、read 行窗口、search 命中、web 结果、提问卡）。实时帧驱动，不靠防抖重拉。
 - **过程组**：连续调用收成一行标题，运行中带实时参数与闪烁；四档展示（简洁/标准/详细/完全展开）
-  与收起时机都由设置驱动；轮尾一行 `已完成，用时 X` / `处理失败`。
+  与收起时机都由设置驱动；轮尾一行 `已完成 · 用时 X` / `处理失败`。
 - **思考流**：呼吸光点环 + 扫光亮标 + 三行高实时窗口；正文开始后收成首行摘要，轮结束自动收起；
   点一下展开全文（Markdown），再点收回。
 - **改动与产出**：每轮结束补「改动了 N 个文件」（逐文件 `+N −M`，点开进 diff 页）与
@@ -73,6 +73,15 @@
 - **连接与重连择优**：局域网 / 虚拟网（Tailscale 等）/ Cloudflare 隧道 / IPv6 直连
   （`http://[<IPv6>]:3090`）都可作候选端点；重连前逐个探活，选最快可用的那个，
   失败原因内联显示。IPv6 全球单播按公网直连处理。
+- **iroh 隧道（实验性，图省事就走它）**：桥与手机各自起 iroh 端点、QUIC 打洞直连，
+  打不通再经中继 —— 只有 4G/5G、没有公网 IP 也能连。ticket 由会合服务随地址一起下发，
+  手机上把「设置 → 连接与设备 → iroh 隧道」打开即可，**不用再抄 `DSH1:` 长码**。隧道起不来自动回落
+  地址表，永远不会因此连不上桥。
+- **多服务端**：同一个 Gitee 账号下挂着几台桥（家里一台、公司一台、以后更多）时，连接页会把它们
+  都列出来（名字 / 桥版本 / 地址数 / 更新时间），选一台再配对；连上以后在会话抽屉底部
+  「切换主机」里换另一台，也能「添加主机」「移除」。切换是**先连上新桥、成功才拆旧的**，
+  失败只弹提示，当前会话不动。**要看到账号下全部机器，每台桥都需要 ≥ 2.27.0**
+  （没升级的那台仍走老的单文件路径，客户端会自动去重）。
 - **设备能力**：本地通知（回答完成/失败/待审批/待回答）、TTS 朗读、系统分享、相册选图、
   打开文件、私有目录；Android 支持 App 内下载更新，iOS / 鸿蒙走 App Store / AppGallery。
 - **深色模式、侧边抽屉、失败可见、自动重连**：跟随系统两套色板；抽屉即时搜索 + 日期分组 + 设备账号栏；
@@ -82,11 +91,13 @@
 
 | 平台 | 现在到哪一步 |
 |---|---|
-| **Android** | **已真机验证**：配对、自动重连、流式对话、Markdown、工具行五态与详情、过程组四档、思考预览、提问卡、抽屉、深色模式、分享。v1.0.39 APK 26.8 MB |
+| **Android** | **已真机验证**：配对、自动重连、流式对话、Markdown、工具行五态与详情、过程组四档、思考预览、提问卡、抽屉、深色模式、分享。v1.0.62 APK 18.0 MB |
 | **iOS** | 原生桥已补齐 IANA 时区、私有目录、通知、TTS、分享、选图、打开文件；CI 已构建出未签名 IPA。**未在 iPhone 真机验证**；安装/更新走 App Store |
-| **HarmonyOS** | **Flutter-OH 版已真机验证**（API 26）：配对、聊天、会话、分享、TTS、选图、通知与点击回跳均通过。正式 release HAP 需 AGC 正式签名 |
+| **HarmonyOS** | **Flutter-OH 版已真机验证**（API 26，HUAWEI Mate X6）：配对、聊天、会话、分享、TTS、选图、通知与点击回跳均通过；**iroh 隧道走 dart:ffi 进程内**，真机已连上（设置页显示 `已连接 http://127.0.0.1:<port>` 即为隧道）。正式 release HAP 需 AGC 正式签名 |
 
-当前版本：`app/pubspec.yaml` 为 `1.0.47-asulada.3+54`，tag `v1.0.47-asulada.3` —— 版本号 = 上游版本 + `-asulada.N` 预发布后缀，既贴上游的线、又能区分是谁打的包（见 [`docs/project/RELEASE.md`](docs/project/RELEASE.md) §0.1）。本仓的包发在[本仓 Release](https://github.com/asulada/dsh-Chat/releases)；上游线已发到 `v1.0.48`，源码已并入本仓，下一版接在 `v1.0.48-asulada.N` 上。
+当前版本：`app/pubspec.yaml` 为 `1.0.55-asulada.3+61`，tag `v1.0.55-asulada.3` —— 版本号 = 上游版本 + `-asulada.N` 预发布后缀，既贴上游的线、又能区分是谁打的包（见 [`docs/project/RELEASE.md`](docs/project/RELEASE.md) §0.1）。本仓的包发在[本仓 Release](https://github.com/asulada/dsh-Chat/releases)；上游线已发到 `v2.0.0`，源码已并入本仓，下一版接在 `2.0.0-asulada.N` 上。
+
+DSH 最低版本：**`0.3.0-rc.1`**（上游 2.0.0 与 bridge `3.0.0` 配套）。内核仍低于该版本的部署**建议使用上一版本（`v1.0.64`）**，不要升级到本版。协议与内核门槛的权威说明见 bridge 仓 README。
 
 未验证的功能不会被写成“已完成”。真机截图是唯一验收证据。
 
@@ -110,11 +121,38 @@
 ## 第一次使用
 
 1. 在桌面端安装并启用 [`dsh-remote-bridge`](https://github.com/asulada/dsh-remote-bridge)
-   （要求 **≥ 2.10.0**，协议 v3），打开「手机设置 → 远程访问」。
+   （要求 **≥ 3.0.0**，协议 v3；bridge 3.0.0 要求 DSH 内核 ≥ `0.3.0-rc.1`），打开「手机设置 → 远程访问」。
 2. 手机打开 dsh-Chat，进入「连接到 DSH Bridge」页，填 bridge 地址
    （局域网形如 `http://<主机地址>:3090`，IPv6 写成 `http://[<IPv6>]:3090`；Android 也可用
    `adb reverse tcp:3090 tcp:3090` 后填 `http://127.0.0.1:3090`）。
 3. 粘贴桌面端生成的一次性配对码，点「配对并连接」。配对成功后凭证落本地，之后自动重连。
+
+  如果桌面端开了「会合服务」（`手机设置 → 公网服务 → 会合服务`），也可以第 2、3 步一起省掉：
+  点「用 Gitee 账号自动获取地址」，登录同一个 Gitee 账号，App 自己拉地址、自己配对；
+  地址变了会跟着变。账号下有多台桥时会先让你选一台（见上方「多服务端」）。
+
+## iroh 隧道（实验性，不需要公网 IP）
+
+IPv6 直连、Cloudflare 隧道、端口映射都要求「外面能进来」。iroh 反过来：两边都主动往外打洞。
+
+**什么时候用它**：手机只有 4G/5G、家里宽带是运营商 CGNAT、又没有公网 IPv6。
+此时上面那些办法都做不了，而 iroh 只要双方能出网。
+
+**怎么开**
+
+1. 电脑侧：DSH WebUI「手机设置 → iroh 隧道」打开开关。桥会确保 `iroh-serve` 就位
+   （缺失时自动下载校验），拿到 ticket 后由会合服务随地址一起下发。
+2. 手机侧：「设置 → 连接与设备 → iroh 隧道」打开开关，**不用填任何东西**。连接时 App 先在进程内起隧道，
+   把 `127.0.0.1:<port>` 当作桥地址 —— 之后 WS/REST 全部走这条隧道，协议层没变。
+3. 判断走没走隧道：设置页「已连接」后面是 `127.0.0.1:<port>` 就是隧道；是 `192.168.x.x` /
+   `[2409:...]` 就是原来的地址表。隧道起不来会自动回落，界面上只会多一句原因。
+
+**三种中继模式**：公共中继（默认，n0 托管、海外节点为主）／自建中继（必须 `https://`）／
+关闭中继（只走直连，同网段或双方都有公网 IPv6 时用）。国内没有公共中继，跨网段时延取决于
+中继位置 —— 这是实验阶段最大的体验变量。
+
+**平台**：Android 走 JNI、鸿蒙走 `dart:ffi`，两端都是**进程内**（沙箱不允许从应用目录 fork 可执行文件）；
+桌面端仍是随包的 sidecar 可执行文件。iOS 暂不支持（沙箱不允许把 `.so` 带进进程跑这套 socket 逻辑）。
 
 ## 远程访问：IPv6 直连（可选）
 
@@ -204,13 +242,13 @@
 
 ## 从源码构建
 
-需要 Flutter-OH `3.50.0+ohos-1.3.3`、Android SDK、JDK 17；构建鸿蒙包还需要 HarmonyOS SDK API 26。仓库不附带这些 SDK。
+需要 Flutter-OH `3.50.0+ohos-1.4.3`、Android SDK、JDK 17；构建鸿蒙包还需要 HarmonyOS SDK API 26。仓库不附带这些 SDK。
 
 ```sh
 cd app
 flutter pub get             # 依赖变更后必跑
 flutter analyze             # 提交前必绿
-flutter test                # 616 例
+flutter test                # 1381 例
 
 flutter build apk --release --target-platform android-arm64
 flutter build hap --release --no-codesign   # 鸿蒙 HAP（未签名）
@@ -225,7 +263,7 @@ flutter build hap --release --no-codesign   # 鸿蒙 HAP（未签名）
 
 | 工作流 | 内容 |
 |---|---|
-| [`ci.yml`](.github/workflows/ci.yml) | `docs-check` + `flutter analyze` + `flutter test`（616 例）；用 Flutter-OH SDK |
+| [`ci.yml`](.github/workflows/ci.yml) | `docs-check` + `flutter analyze` + `flutter test`（1381 例）；用 Flutter-OH SDK |
 | [`release.yml`](.github/workflows/release.yml) | tag 触发：Ubuntu 出 APK、`macos-15` 出未签名 IPA；HAP 为可选 self-hosted job（需 `BUILD_HAP=true` 与真实鸿蒙 SDK） |
 
 本仓的源码、Issue、Release 与 CI 都在 GitHub：打 tag → `release.yml` 出包并建 Release。

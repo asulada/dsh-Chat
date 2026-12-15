@@ -1,4 +1,4 @@
-/// 会话信息面板里的「插件」页：列表、开关与说明文档。
+/// 会话信息面板里的「插件」页：列表、开关、安装、卸载与说明文档。
 ///
 /// 不带 Scaffold / 弹层外壳，直接嵌进 `SessionInfoContent` 的滚动 Column；
 /// 数据与错误文案全部由 [PluginCenter] 提供。
@@ -9,9 +9,17 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../bridge/gateway.dart';
+import '../bridge/plugin_catalog.dart' show PluginRegistriesConfig;
 import '../bridge/plugin_center.dart';
+import '../bridge/settings_namespaces.dart';
 import '../design/tokens.dart';
+import '../design/l10n.dart';
 import 'chat_state.dart';
+import 'plugin_install_sheet.dart';
+import 'plugin_settings_page.dart';
+import 'plugin_update_sheet.dart';
+import 'plugins_exemptions_tab.dart';
+import 'plugins_market_tab.dart';
 import 'window_class.dart';
 
 /// 插件管理面板。
@@ -48,8 +56,14 @@ class _PluginsPanelState extends State<PluginsPanel> {
   /// 正在切换开关的插件（内核 bundle name），用于防连点。
   final Set<String> _busy = <String>{};
 
+  /// 正在切换的组件 entryId（与整包 `_busy` 分开，两者互不阻塞）。
+  final Set<String> _entryBusy = <String>{};
+
   /// 请求序号：重试时丢弃过期应答。
   int _request = 0;
+
+  /// 顶部分段：0 = 已安装，1 = 发现（issue #9），2 = 豁免（版本豁免，2026-12-11）。
+  int _tab = 0;
 
   @override
   void initState() {
@@ -97,7 +111,7 @@ class _PluginsPanelState extends State<PluginsPanel> {
       if (!mounted || seq != _request) return;
       setState(() {
         _loading = false;
-        _error = '插件列表加载失败，请重试';
+        _error = L10n.tr('ui-plugins.s104');
       });
     }
   }
@@ -122,7 +136,7 @@ class _PluginsPanelState extends State<PluginsPanel> {
       _toast(e.message);
     } catch (_) {
       if (!mounted) return;
-      _toast('插件开关失败，请重试');
+      _toast(L10n.tr('ui-plugins.s105'));
     } finally {
       if (mounted) setState(() => _busy.remove(bundle.id));
     }
@@ -143,20 +157,219 @@ class _PluginsPanelState extends State<PluginsPanel> {
       builder: (_) => _PluginDetailSheet(
         bundle: bundle,
         detail: _center.pluginDetail(bundle.id),
+        registries: bundle.updateAvailable
+            ? _center.registries()
+            : Future<PluginRegistriesConfig>.value(
+                PluginRegistriesConfig.fromJson(const <String, dynamic>{}),
+              ),
         colors: colors,
+        onEntryToggle: bundle.manageable
+            ? (entry, enabled) =>
+                  unawaited(_toggleEntry(bundle, entry, enabled))
+            : null,
+        busyEntries: _entryBusy,
+        onUpdate: bundle.manageable
+            ? () async {
+                final navigator = Navigator.of(context);
+                final updated = await showPluginUpdateSheet(
+                  context,
+                  center: _center,
+                  bundle: bundle,
+                  colors: colors,
+                );
+                if (updated) {
+                  // 更新成功：关掉详情并重拉列表（版本号要变）。
+                  navigator.pop();
+                  if (mounted) await _load();
+                }
+              }
+            : null,
       ),
     );
   }
 
-  void _toast(String message) {
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(content: Text(message)),
+  /// 「添加插件」：走预检 → 安装 → 轮询进度的完整流程。
+  ///
+  /// [initialSpec] 用于官方可选插件（内核给了 `installTarget`）：预填并直接预检。
+  Future<void> _openInstall({String initialSpec = ''}) async {
+    final installed = await showPluginInstallSheet(
+      context,
+      center: _center,
+      colors: widget.colors,
+      initialSpec: initialSpec,
     );
+    if (installed && mounted) await _load();
+  }
+
+  /// 「插件配置」入口是否可用：读帧的能力位 + 设置写权限都齐了才给。
+  bool get _settingsEntryAvailable {
+    final gateway = widget.state.gateway;
+    return gateway.settingsNamespacesAvailable &&
+        gateway.settingsWriteAvailable;
+  }
+
+  /// 打开插件配置页（读 REST、写 `plugin-settings-mutate`）。
+  Future<void> _openSettings() async {
+    await showPluginSettingsPage(
+      context,
+      gateway: widget.state.gateway,
+      colors: widget.colors,
+    );
+  }
+
+  /// 卸载前二次确认：内核的卸载不可撤销，且会立刻停掉插件提供的功能。
+  Future<void> _confirmRemove(PluginBundle bundle) async {
+    final c = widget.colors;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: c.bgLayer1,
+        title: Text(L10n.tr('ui-plugins.s106', {'name': bundle.displayTitle})),
+        content: Text(
+          L10n.tr('ui-plugins.s107'),
+          style: DsTypography.small.copyWith(color: c.labelSecondary),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(L10n.tr('ui-plugins.s108')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(L10n.tr('ui-plugins.s109')),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+
+    setState(() => _busy.add(bundle.id));
+    try {
+      final change = await _center.remove(bundle.id);
+      if (!mounted) return;
+      // restart-required 也算卸掉了：宿主下次启动才换包，但列表里不该再留着。
+      setState(() {
+        _plugins = <PluginBundle>[
+          for (final plugin in _plugins)
+            if (plugin.id != bundle.id) plugin,
+        ];
+      });
+      if (change.restartReason != null) {
+        _toast(L10n.tr('ui-plugins.s110'));
+      }
+    } on RequestException catch (e) {
+      if (!mounted) return;
+      _toast(e.message);
+    } catch (_) {
+      if (!mounted) return;
+      _toast(L10n.tr('ui-plugins.s111'));
+    } finally {
+      if (mounted) setState(() => _busy.remove(bundle.id));
+    }
+  }
+
+  /// 切换**单个组件**（内核 `setPluginEnabled`，id 是 loader entry id）。
+  ///
+  /// 内核只对「这一行恰好由一个活跃条目承载」的情况放行，否则 `entryId` 为空
+  /// ——那行不给开关，避免点了才报错。
+  Future<void> _toggleEntry(
+    PluginBundle bundle,
+    PluginEntry entry,
+    bool enabled,
+  ) async {
+    if (entry.entryId.isEmpty || _entryBusy.contains(entry.entryId)) return;
+    setState(() => _entryBusy.add(entry.entryId));
+    try {
+      await _center.setEntryEnabled(entry.entryId, enabled);
+      if (!mounted) return;
+      _toast(
+        enabled
+            ? L10n.tr('ui-plugins.s112', {'name': entry.label})
+            : L10n.tr('ui-plugins.s198', {'name': entry.label}),
+      );
+    } on RequestException catch (e) {
+      if (!mounted) return;
+      _toast(e.message);
+    } catch (_) {
+      if (!mounted) return;
+      _toast(L10n.tr('ui-plugins.s113'));
+    } finally {
+      if (mounted) setState(() => _entryBusy.remove(entry.entryId));
+    }
+  }
+
+  void _toast(String message) {
+    ScaffoldMessenger.maybeOf(context)
+        ?.showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
   Widget build(BuildContext context) {
     final c = widget.colors;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        _segmented(c),
+        const SizedBox(height: DsSpacing.liGap),
+        if (_tab == 0)
+          _installedBody(c)
+        else if (_tab == 1)
+          _marketBody()
+        else
+          PluginsExemptionsTab(center: _center, colors: c),
+      ],
+    );
+  }
+
+  /// 「已安装 / 发现」分段。两个页签互相独立，切换不重建另一侧的状态。
+  Widget _segmented(DsColors c) {
+    Widget item(int index, String label) {
+      final selected = _tab == index;
+      return Expanded(
+        child: InkWell(
+          onTap: selected ? null : () => setState(() => _tab = index),
+          borderRadius: BorderRadius.circular(DsSpacing.settingsCardRadius),
+          child: Container(
+            height: DsSpacing.fabSize,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: selected ? c.bgOverlay : null,
+              borderRadius: BorderRadius.circular(DsSpacing.settingsCardRadius),
+            ),
+            child: Text(
+              label,
+              style: DsTypography.baseStrong.copyWith(
+                color: selected ? c.labelPrimary : c.labelTertiary,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(DsSpacing.nestedListGap),
+      decoration: BoxDecoration(
+        color: c.bgOverlay.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(DsSpacing.settingsCardRadius),
+      ),
+      child: Row(
+        children: <Widget>[
+          item(0, L10n.tr('ui-plugins.s72')),
+          item(1, L10n.tr('ui-plugins.s114')),
+          item(2, L10n.tr('ui-plugins.s115')),
+        ],
+      ),
+    );
+  }
+
+  /// 「发现」页自己管加载与错误，面板这边不介入。
+  Widget _marketBody() {
+    return PluginsMarketTab(state: widget.state, colors: widget.colors);
+  }
+
+  Widget _installedBody(DsColors c) {
     if (_loading) {
       return SizedBox(
         height: DsSpacing.settingsRowMinHeight * 2,
@@ -176,9 +389,9 @@ class _PluginsPanelState extends State<PluginsPanel> {
       return _messageBox(
         c,
         icon: Icons.extension_off_outlined,
-        title: '当前连接不支持插件管理',
-        body: '需要主机启用 kernel-call-v1，并开放 pluginManager 端点。',
-        retryLabel: '重试',
+        title: L10n.tr('ui-plugins.s116'),
+        body: L10n.tr('ui-plugins.s117'),
+        retryLabel: L10n.tr('ui-plugins.s55'),
         onRetry: () => unawaited(_load()),
       );
     }
@@ -186,9 +399,9 @@ class _PluginsPanelState extends State<PluginsPanel> {
       return _messageBox(
         c,
         icon: Icons.error_outline,
-        title: '插件列表加载失败',
+        title: L10n.tr('ui-plugins.s118'),
         body: _error!,
-        retryLabel: '重试',
+        retryLabel: L10n.tr('ui-plugins.s55'),
         onRetry: () => unawaited(_load()),
       );
     }
@@ -196,9 +409,9 @@ class _PluginsPanelState extends State<PluginsPanel> {
       return _messageBox(
         c,
         icon: Icons.extension_outlined,
-        title: '还没有安装插件',
-        body: '连接的主机没有可管理的插件包。',
-        retryLabel: '刷新',
+        title: L10n.tr('ui-plugins.s119'),
+        body: L10n.tr('ui-plugins.s120'),
+        retryLabel: L10n.tr('ui-plugins.s63'),
         onRetry: () => unawaited(_load()),
       );
     }
@@ -206,6 +419,36 @@ class _PluginsPanelState extends State<PluginsPanel> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
+        if (_center.usedInventoryFallback)
+          Padding(
+            padding: const EdgeInsets.only(bottom: DsSpacing.liGap),
+            child: Text(
+              L10n.tr('ui-plugins.s225'),
+              style: DsTypography.small.copyWith(color: c.labelTertiary),
+            ),
+          ),
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: Text(
+                L10n.tr('ui-plugins.s121', {'count': _plugins.length}),
+                style: DsTypography.small.copyWith(color: c.labelTertiary),
+              ),
+            ),
+            if (_settingsEntryAvailable)
+              TextButton.icon(
+                onPressed: () => unawaited(_openSettings()),
+                icon: const Icon(Icons.tune, size: DsSpacing.fabIconSize),
+                label: Text(L10n.tr('ui-plugins.s211')),
+              ),
+            if (!_center.usedInventoryFallback)
+              TextButton.icon(
+                onPressed: () => unawaited(_openInstall()),
+                icon: const Icon(Icons.add, size: DsSpacing.fabIconSize),
+                label: Text(L10n.tr('ui-plugins.s122')),
+              ),
+          ],
+        ),
         for (var i = 0; i < _plugins.length; i++) ...<Widget>[
           if (i > 0) const SizedBox(height: DsSpacing.liGap),
           _PluginRow(
@@ -214,6 +457,9 @@ class _PluginsPanelState extends State<PluginsPanel> {
             busy: _busy.contains(_plugins[i].id),
             onOpen: () => unawaited(_openDetail(_plugins[i])),
             onToggle: (value) => unawaited(_toggle(_plugins[i], value)),
+            onRemove: () => unawaited(_confirmRemove(_plugins[i])),
+            onInstall: () =>
+                unawaited(_openInstall(initialSpec: _plugins[i].installTarget)),
           ),
         ],
       ],
@@ -260,6 +506,8 @@ class _PluginRow extends StatelessWidget {
     required this.busy,
     required this.onOpen,
     required this.onToggle,
+    required this.onRemove,
+    required this.onInstall,
   });
 
   final PluginBundle bundle;
@@ -267,6 +515,10 @@ class _PluginRow extends StatelessWidget {
   final bool busy;
   final VoidCallback onOpen;
   final ValueChanged<bool> onToggle;
+  final VoidCallback onRemove;
+
+  /// 官方可选插件（未安装）的安装入口。
+  final VoidCallback onInstall;
 
   @override
   Widget build(BuildContext context) {
@@ -297,6 +549,23 @@ class _PluginRow extends StatelessWidget {
             Text(
               'v${bundle.version}',
               style: DsTypography.caption.copyWith(color: c.labelTertiary),
+            ),
+          ],
+          if (bundle.official) ...<Widget>[
+            const SizedBox(width: DsSpacing.settingsChipGap),
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: DsSpacing.settingsChipGap,
+                vertical: DsSpacing.drawerItemSubtitleGap,
+              ),
+              decoration: BoxDecoration(
+                color: c.chipSelectedBg,
+                borderRadius: BorderRadius.circular(DsSpacing.settingsChipGap),
+              ),
+              child: Text(
+                L10n.tr('ui-plugins.s199'),
+                style: DsTypography.caption.copyWith(color: c.chipSelectedFg),
+              ),
             ),
           ],
         ],
@@ -333,11 +602,32 @@ class _PluginRow extends StatelessWidget {
                 ],
               ),
             ),
-      trailing: Switch(
-        value: bundle.enabled,
-        activeThumbColor: c.brand,
-        onChanged: busy || !bundle.manageable ? null : onToggle,
-      ),
+      trailing: bundle.installable
+          ? FilledButton.tonal(
+              onPressed: busy ? null : onInstall,
+              child: Text(L10n.tr('ui-plugins.s200')),
+            )
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                // 只读/需主机端管理的包不给卸载入口：内核会拒，界面不该给假承诺。
+                if (bundle.manageable)
+                  IconButton(
+                    tooltip: L10n.tr('ui-plugins.s109'),
+                    onPressed: busy ? null : onRemove,
+                    icon: Icon(
+                      Icons.delete_outline,
+                      size: DsSpacing.fabIconSize,
+                      color: c.labelTertiary,
+                    ),
+                  ),
+                Switch(
+                  value: bundle.enabled,
+                  activeThumbColor: c.brand,
+                  onChanged: busy || !bundle.manageable ? null : onToggle,
+                ),
+              ],
+            ),
     );
   }
 }
@@ -346,12 +636,29 @@ class _PluginDetailSheet extends StatelessWidget {
   const _PluginDetailSheet({
     required this.bundle,
     required this.detail,
+    required this.registries,
     required this.colors,
+    this.onUpdate,
+    this.onEntryToggle,
+    this.busyEntries = const <String>{},
   });
 
   final PluginBundle bundle;
   final Future<PluginDetail> detail;
+
+  /// 插件源（`plugin-registries`）：内核的 `registry` / `fallbackRegistries` /
+  /// `resolved`。只读展示 —— 改源是主机侧配置，手机上不给写。
+  final Future<PluginRegistriesConfig> registries;
   final DsColors colors;
+
+  /// 只读/需主机端管理的包不给更新入口（传 null 即隐藏）。
+  final Future<void> Function()? onUpdate;
+
+  /// 组件开关回调；为 null 时整块只读。
+  final void Function(PluginEntry entry, bool enabled)? onEntryToggle;
+
+  /// 正在切换的 entryId。
+  final Set<String> busyEntries;
 
   @override
   Widget build(BuildContext context) {
@@ -390,7 +697,7 @@ class _PluginDetailSheet extends StatelessWidget {
                     ),
                   ),
                   IconButton(
-                    tooltip: '关闭',
+                    tooltip: L10n.tr('ui-plugins.s123'),
                     icon: const Icon(Icons.close),
                     color: c.labelSecondary,
                     onPressed: () => Navigator.of(context).maybePop(),
@@ -398,23 +705,72 @@ class _PluginDetailSheet extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: DsSpacing.blockGap),
-              _field(c, '版本', bundle.version.isEmpty ? '未知' : bundle.version),
-              if (bundle.description.isNotEmpty)
-                _field(c, '说明', bundle.description),
-              if (bundle.entries.isNotEmpty)
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: _field(
+                      c,
+                      L10n.tr('ui-plugins.s124'),
+                      bundle.version.isEmpty
+                          ? L10n.tr('ui-plugins.s50')
+                          : bundle.version,
+                    ),
+                  ),
+                  if (onUpdate != null)
+                    TextButton(
+                      onPressed: () => unawaited(onUpdate!()),
+                      child: Text(L10n.tr('ui-plugins.s125')),
+                    ),
+                ],
+              ),
+              if (bundle.official)
                 _field(
                   c,
-                  '入口',
-                  bundle.entries
-                      .map((entry) => entry.label)
-                      .where((label) => label.isNotEmpty)
-                      .join('\n'),
+                  L10n.tr('ui-plugins.s201'),
+                  bundle.optional
+                      ? L10n.tr('ui-plugins.s202')
+                      : L10n.tr('ui-plugins.s203'),
                 ),
+              if (bundle.updateSource.isNotEmpty)
+                _field(c, L10n.tr('ui-plugins.s204'), bundle.updateSource),
+              if (bundle.description.isNotEmpty)
+                _field(c, L10n.tr('ui-plugins.s126'), bundle.description),
+              if (bundle.entries.isNotEmpty) ...<Widget>[
+                const SizedBox(height: DsSpacing.liGap),
+                Text(
+                  L10n.tr('ui-plugins.s127'),
+                  style: DsTypography.smallStrong.copyWith(
+                    color: c.labelSecondary,
+                  ),
+                ),
+                for (final entry in bundle.entries)
+                  _EntryRow(
+                    entry: entry,
+                    colors: c,
+                    busy: busyEntries.contains(entry.entryId),
+                    onToggle: (value) => onEntryToggle?.call(entry, value),
+                  ),
+              ],
               if (bundle.hasPermissions)
-                _field(c, '权限', bundle.permissions.join('\n')),
+                _field(
+                  c,
+                  L10n.tr('ui-plugins.s128'),
+                  bundle.permissions.join('\n'),
+                ),
+              if (bundle.updateAvailable) ...<Widget>[
+                const SizedBox(height: DsSpacing.liGap),
+                Text(
+                  L10n.tr('ui-plugins.s205'),
+                  style: DsTypography.smallStrong.copyWith(
+                    color: c.labelSecondary,
+                  ),
+                ),
+                const SizedBox(height: DsSpacing.drawerItemSubtitleGap),
+                _registryList(c),
+              ],
               const SizedBox(height: DsSpacing.liGap),
               Text(
-                '说明文档',
+                L10n.tr('ui-plugins.s129'),
                 style: DsTypography.smallStrong.copyWith(
                   color: c.labelSecondary,
                 ),
@@ -448,20 +804,70 @@ class _PluginDetailSheet extends StatelessWidget {
     );
   }
 
+  /// 只读插件源：显式源 + 回退源 + 最终解析到的源。
+  Widget _registryList(DsColors c) {
+    return FutureBuilder<PluginRegistriesConfig>(
+      future: registries,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return Text(
+            L10n.tr('ui-plugins.s130'),
+            style: DsTypography.small.copyWith(color: c.labelTertiary),
+          );
+        }
+        final error = snapshot.error;
+        if (error != null) {
+          return Text(
+            error is RequestException
+                ? error.message
+                : L10n.tr('ui-plugins.s206'),
+            style: DsTypography.small.copyWith(color: c.settingsWarnFg),
+          );
+        }
+        final config = snapshot.data;
+        if (config == null) {
+          return Text(
+            L10n.tr('ui-plugins.s207'),
+            style: DsTypography.small.copyWith(color: c.labelTertiary),
+          );
+        }
+        final lines = <String>[
+          if (config.registry != null)
+            L10n.tr('ui-plugins.s208', {'url': config.registry!}),
+          for (final url in config.fallbackRegistries)
+            L10n.tr('ui-plugins.s209', {'url': url}),
+          if (config.resolved != null)
+            L10n.tr('ui-plugins.s210', {'url': config.resolved!}),
+        ];
+        if (lines.isEmpty) {
+          return Text(
+            L10n.tr('ui-plugins.s207'),
+            style: DsTypography.small.copyWith(color: c.labelTertiary),
+          );
+        }
+        return Text(
+          lines.join('\n'),
+          style: DsTypography.small.copyWith(color: c.labelPrimary),
+        );
+      },
+    );
+  }
+
   Widget _doc(DsColors c) {
     return FutureBuilder<PluginDetail>(
       future: detail,
       builder: (context, snapshot) {
         if (snapshot.connectionState != ConnectionState.done) {
           return Text(
-            '正在读取说明…',
+            L10n.tr('ui-plugins.s130'),
             style: DsTypography.small.copyWith(color: c.labelTertiary),
           );
         }
         final error = snapshot.error;
         if (error != null) {
-          final message =
-              error is RequestException ? error.message : '插件文档加载失败';
+          final message = error is RequestException
+              ? error.message
+              : L10n.tr('ui-plugins.s131');
           return Text(
             message,
             style: DsTypography.small.copyWith(color: c.settingsWarnFg),
@@ -470,7 +876,7 @@ class _PluginDetailSheet extends StatelessWidget {
         final doc = snapshot.data;
         if (doc == null || !doc.hasMarkdown) {
           return Text(
-            '这个插件没有附带说明文档。',
+            L10n.tr('ui-plugins.s132'),
             style: DsTypography.small.copyWith(color: c.labelTertiary),
           );
         }
@@ -485,14 +891,60 @@ class _PluginDetailSheet extends StatelessWidget {
 
 /// 行内状态注脚：内核报错 > 只读原因 > 缺失。
 String? _bundleNote(PluginBundle bundle) {
-  if (bundle.errorText.isNotEmpty) return '状态异常：${bundle.errorText}';
+  if (bundle.errorText.isNotEmpty) {
+    return L10n.tr('ui-plugins.s133', {'error': bundle.errorText});
+  }
   if (bundle.readOnlyReason.isNotEmpty) {
     return switch (bundle.readOnlyReason) {
-      'management-required' => '需在主机端管理',
-      'unaddressable' => '当前连接无法定位该插件',
+      'management-required' => L10n.tr('ui-plugins.s134'),
+      'unaddressable' => L10n.tr('ui-plugins.s135'),
       _ => bundle.readOnlyReason,
     };
   }
-  if (bundle.availability == 'missing') return '插件包缺失';
+  if (bundle.availability == 'missing') return L10n.tr('ui-plugins.s136');
   return null;
+}
+
+/// 详情页里的一行组件：有 entryId 才能单独开关。
+class _EntryRow extends StatelessWidget {
+  const _EntryRow({
+    required this.entry,
+    required this.colors,
+    required this.busy,
+    required this.onToggle,
+  });
+
+  final PluginEntry entry;
+  final DsColors colors;
+  final bool busy;
+  final ValueChanged<bool> onToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = colors;
+    final switchable = entry.entryId.isNotEmpty;
+    return Row(
+      children: <Widget>[
+        Expanded(
+          child: Text(
+            entry.label,
+            style: DsTypography.small.copyWith(color: c.labelPrimary),
+          ),
+        ),
+        if (!switchable)
+          Text(
+            L10n.tr('ui-plugins.s137'),
+            style: DsTypography.caption.copyWith(color: c.labelTertiary),
+          )
+        else
+          Switch(
+            // 条目本身不带 enabled 字段；开关表达的是「可以单独控制」这件事，
+            // 真实状态以宿主为准，切完 toast 反馈、重进详情看效果。
+            value: true,
+            activeThumbColor: c.brand,
+            onChanged: busy ? null : (value) => onToggle(value),
+          ),
+      ],
+    );
+  }
 }

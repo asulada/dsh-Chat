@@ -14,6 +14,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'endpoint_select.dart';
+import '../design/l10n.dart';
 
 /// 一条主机记录（导入/配对成功后落库；点击即可直连）。
 class DshHost {
@@ -26,6 +27,7 @@ class DshHost {
     this.endpoints = const [],
     this.preferredEndpoint,
     this.rendezvousPath,
+    this.irohTicket,
   });
 
   factory DshHost.fromJson(Map<String, dynamic> j) => DshHost(
@@ -40,6 +42,7 @@ class DshHost {
     ],
     preferredEndpoint: j['preferredEndpoint'] as String?,
     rendezvousPath: j['rendezvousPath'] as String?,
+    irohTicket: cleanTicket(j['irohTicket']),
   );
 
   /// 幂等 id：FNV-1a 摘要 16 hex（同地址重复导入只更新不重复建行）。
@@ -65,6 +68,18 @@ class DshHost {
   /// 这台桥的会合文件路径（`devices/<hex>.json`）；多桥共用一个 Gitee 账号时用它区分。
   final String? rendezvousPath;
 
+  /// 桥的 iroh 端点 ticket（DSH1 配置码的 `iroh.ticket`）。
+  ///
+  /// 有了它 + 设置里打开 iroh，客户端会拉起本地 sidecar 走隧道；没有就照旧走地址。
+  final String? irohTicket;
+
+  /// 空串/空白一律折成 null —— 「有 ticket」这个判断不能靠空串。
+  static String? cleanTicket(Object? raw) {
+    if (raw is! String) return null;
+    final v = raw.trim();
+    return v.isEmpty ? null : v;
+  }
+
   /// 连接时该试的地址表：老记录只有 baseUrl，也要能照常连。
   List<String> get candidates {
     final list = <String>[];
@@ -83,6 +98,7 @@ class DshHost {
     int? lastUsedAt,
     String? token,
     String? rendezvousPath,
+    String? irohTicket,
   }) => DshHost(
     id: id,
     displayName: displayName,
@@ -92,6 +108,7 @@ class DshHost {
     endpoints: endpoints ?? this.endpoints,
     preferredEndpoint: preferredEndpoint ?? this.preferredEndpoint,
     rendezvousPath: rendezvousPath ?? this.rendezvousPath,
+    irohTicket: irohTicket ?? this.irohTicket,
   );
 
   Map<String, dynamic> toJson() => {
@@ -103,6 +120,7 @@ class DshHost {
     'endpoints': endpoints,
     'preferredEndpoint': ?preferredEndpoint,
     'rendezvousPath': ?rendezvousPath,
+    'irohTicket': ?irohTicket,
   };
 }
 
@@ -167,10 +185,7 @@ class DshHosts {
     hosts.sort((a, b) => b.lastUsedAt.compareTo(a.lastUsedAt));
     _cache = hosts;
     final sp = await SharedPreferences.getInstance();
-    await sp.setString(
-      _key,
-      jsonEncode(hosts.map((h) => h.toJson()).toList()),
-    );
+    await sp.setString(_key, jsonEncode(hosts.map((h) => h.toJson()).toList()));
   }
 
   /// 删除单条主机记录（连接页「移除过期/失效记录」）。
@@ -179,18 +194,19 @@ class DshHosts {
   static Future<bool> remove(DshHost host) async {
     final hosts = [...await load()];
     final before = hosts.length;
-    hosts.removeWhere((h) =>
-        h.baseUrl == host.baseUrl ||
-        (host.id.isNotEmpty && h.id == host.id));
+    hosts.removeWhere(
+      (h) =>
+          h.baseUrl == host.baseUrl || (host.id.isNotEmpty && h.id == host.id),
+    );
     if (hosts.length == before) return false;
     _cache = hosts;
     final sp = await SharedPreferences.getInstance();
-    await sp.setString(
-      _key,
-      jsonEncode(hosts.map((h) => h.toJson()).toList()),
-    );
+    await sp.setString(_key, jsonEncode(hosts.map((h) => h.toJson()).toList()));
     return true;
   }
+
+  /// 测试用：丢掉内存缓存，让下一次 [load] 重新读 prefs。
+  static void clearCache() => _cache = null;
 
   static Future<void> clear() async {
     _cache = const [];
@@ -253,8 +269,13 @@ DshHost? decodeDsh1(String text) {
     if (candidates.isEmpty) return null;
     final baseUrl = candidates.first;
     final displayName =
-        (parsed['displayName'] as String?)?.trim() ?? '导入的主机';
+        (parsed['displayName'] as String?)?.trim() ?? L10n.tr('bridge-net.s66');
     final token = parsed['token'] as String?;
+    // iroh 隧道（实验性第二 provider）：桥在 enabled 且拿到 ticket 时才带这个字段。
+    final rawIroh = parsed['iroh'];
+    final irohTicket = rawIroh is Map
+        ? DshHost.cleanTicket(rawIroh['ticket'])
+        : null;
     return DshHost(
       id: DshHost.stableId(baseUrl),
       displayName: displayName,
@@ -263,8 +284,62 @@ DshHost? decodeDsh1(String text) {
       lastUsedAt: DateTime.now().millisecondsSinceEpoch,
       endpoints: candidates,
       preferredEndpoint: baseUrl,
+      irohTicket: irohTicket,
     );
   } on Object {
     return null;
   }
+}
+
+/// 合并「桥此刻的地址清单」与本地旧候选（真机反馈 2026-12-12）：
+///
+/// - 清单里的**隧道地址**（trycloudflare/ngrok 之类）只对当次隧道有效：桥一重启就换新域名，
+///   旧域名必然探不通，留着只会让每次重连白探 2.5s、记录越堆越长；
+///   清单一旦给出隧道地址，旧的隧道地址全部丢弃。
+/// - 回环地址（iroh 隧道 `127.0.0.1:port`）离开当次隧道就失效，一律不落库。
+/// - 其余（局域网/虚拟网/IPv6/公网）清单里没有时保留，作为兜底候选。
+/// - [keep] 是当前正在用的地址，非回环时排到首位；[max] 给候选表封顶。
+List<String> mergeEndpointTable(
+  Iterable<String> fresh,
+  Iterable<String> old, {
+  String? keep,
+  int max = 6,
+}) {
+  String norm(String url) => url.trim().replaceAll(RegExp(r'/+$'), '');
+  bool loopback(String url) {
+    final host = Uri.tryParse(url)?.host ?? '';
+    return host == '127.0.0.1' || host == 'localhost' || host == '::1';
+  }
+
+  final freshList = <String>[];
+  for (final url in fresh) {
+    final v = norm(url);
+    if (v.isEmpty || loopback(v) || freshList.contains(v)) continue;
+    freshList.add(v);
+  }
+  final stale = <String>[];
+  for (final url in old) {
+    final v = norm(url);
+    if (v.isEmpty ||
+        loopback(v) ||
+        freshList.contains(v) ||
+        stale.contains(v)) {
+      continue;
+    }
+    stale.add(v);
+  }
+  final merged = <String>[...freshList];
+  final freshHasTunnel = freshList.any(
+    (u) => classifyEndpoint(u) == EndpointKind.tunnel,
+  );
+  for (final v in stale) {
+    if (freshHasTunnel && classifyEndpoint(v) == EndpointKind.tunnel) {
+      continue;
+    }
+    merged.add(v);
+    if (merged.length >= max) break;
+  }
+  final k = keep == null ? '' : norm(keep);
+  if (k.isNotEmpty && !loopback(k) && !merged.contains(k)) merged.insert(0, k);
+  return merged;
 }

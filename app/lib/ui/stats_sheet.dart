@@ -9,6 +9,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../design/l10n.dart';
 import '../bridge/models.dart';
 import '../design/tokens.dart';
 import 'chat_state.dart';
@@ -36,21 +37,21 @@ Map<String, int> chatStatsOf(List<ChatMessage> messages) {
     if (m.reasoning.isNotEmpty) thinks++;
   }
   return <String, int>{
-    '消息总数': messages.length,
-    '用户消息': users,
-    '助手回复': assistants,
-    '工具过程组': processes,
-    '错误提示': errors,
-    '工具调用': tools,
-    '思考块': thinks,
+    L10n.tr('ui-schedule.s1'): messages.length,
+    L10n.tr('ui-schedule.s2'): users,
+    L10n.tr('ui-schedule.s3'): assistants,
+    L10n.tr('ui-schedule.s4'): processes,
+    L10n.tr('ui-schedule.s5'): errors,
+    L10n.tr('ui-schedule.s6'): tools,
+    L10n.tr('ui-schedule.s7'): thinks,
   };
 }
 
 /// 服务端统计的三个容器（桥的 `session-stats` 帧）与它们的显示标题。
-const Map<String, String> _serverGroups = <String, String>{
-  'sessionStats': '服务端统计',
-  'tokenUsage': 'Token 用量',
-  'contextPressure': '上下文占用',
+Map<String, String> get _serverGroups => <String, String>{
+  'sessionStats': L10n.tr('ui-schedule.s8'),
+  'tokenUsage': L10n.tr('ui-schedule.s9'),
+  'contextPressure': L10n.tr('ui-schedule.s10'),
 };
 
 
@@ -330,13 +331,12 @@ class _StatsBodyState extends State<StatsBody> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                '会话统计',
+                L10n.tr('ui-schedule.s13'),
                 style: DsTypography.h4.copyWith(color: c.labelPrimary),
               ),
               const SizedBox(height: DsSpacing.liGap),
               Text(
-                '本地统计由已加载消息计算，不产生网络请求；'
-                '服务端统计来自桥的 session-stats 投影。',
+                L10n.tr('ui-schedule.s14') + L10n.tr('ui-schedule.s15'),
                 style: DsTypography.small.copyWith(color: c.labelSecondary),
               ),
               for (final group in server.entries) ...[
@@ -350,7 +350,7 @@ class _StatsBodyState extends State<StatsBody> {
                   ),
               ],
               const SizedBox(height: DsSpacing.blockGap),
-              _GroupTitle(title: '本地统计', colors: c),
+              _GroupTitle(title: L10n.tr('ui-schedule.s16'), colors: c),
               for (final entry in local.entries)
                 _StatRow(
                   label: entry.key,
@@ -361,10 +361,8 @@ class _StatsBodyState extends State<StatsBody> {
                 Padding(
                   padding: const EdgeInsets.only(top: DsSpacing.liGap),
                   child: Text(
-                    '服务端统计不可用（桥未提供 session-stats，或尚未加载完）。',
-                    style: DsTypography.small.copyWith(
-                      color: c.labelTertiary,
-                    ),
+                    L10n.tr('ui-schedule.s17'),
+                    style: DsTypography.small.copyWith(color: c.labelTertiary),
                   ),
                 ),
             ],

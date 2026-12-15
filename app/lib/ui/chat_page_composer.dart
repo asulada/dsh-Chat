@@ -45,6 +45,7 @@ Widget buildChatComposer({
   required VoidCallback onPickModel,
   bool showSchedule = false,
   VoidCallback? onOpenSchedule,
+  bool hideDisclaimer = false,
 }) {
   // model-catalog-v1 缺失时模型 chip 整块不出现：点开只会弹「清单获取失败」，
   // 不如不给入口（发送仍走默认模型）。
@@ -55,13 +56,13 @@ Widget buildChatComposer({
   final composer = Composer(
     key: composerKey,
     colors: colors,
+    hideDisclaimer: hideDisclaimer,
     // 上方已有活动条/任务条时，间距收到 6（dsh-go dock 与输入条之间 6），
     // 否则保留 16 的正文间隔。
     topGap: (activity != null || todoDock != null)
         ? DsSpacing.dockStackGap
         : DsSpacing.blockGap,
     enabled: state.connectionState == GatewayState.ready,
-    // 发送前先确认工作目录（新会话必选；老对话已有 sessionId 直接放行）。
     beforeSend: () => _ensureLocation(context, state, colors),
     onSend: (text) {
       final quote = state.quote;
@@ -77,11 +78,10 @@ Widget buildChatComposer({
       state.clearQuote();
       state.sendWithImages(text, images);
     },
-    // 带附件发送（大文本粘贴转附件）：附件要走会话里的上传换 receiptId；
-    // 引用同理不拼（附件 + 引用没有产品定义）。
-    onSendWithFiles: (text, images, files) {
+    // 粘贴长文本转出的附件：和图片一起走同一条发送路径（附件要先上传）。
+    onSendWithAttachments: (text, images, files) {
       state.clearQuote();
-      state.sendWithFiles(text, images, files);
+      state.send(text, imageParts: images, textFiles: files);
     },
     onCancel: state.cancelTurn,
     onCommand: state.runCommand,
@@ -135,13 +135,14 @@ Widget buildChatComposer({
           quote: quote,
           colors: colors,
           onClear: state.clearQuote,
-          // 横幅只有两行，长引用看不全（2026-12-08 用户反馈）：点它跳回原文。
-          // 正文框选出来的引用没有锚点行，退一步把全文弹出来。
-          onTap: () {
-            if (!state.jumpToQuote(quote)) {
-              showQuoteTextSheet(context, quote, colors);
-            }
-          },
+          // 点横幅滚到原消息（真机反馈：引用了想回看原文只能手翻）。
+          // 正文选段没有锚点（seq = -1），点了不跳。
+          onTap: quote.rowKey == null
+              ? null
+              : () => state.revealMessage(
+                    seq: quote.messageSeq,
+                    fromUser: quote.author == QuoteAuthor.you,
+                  ),
         ),
       ),
       composer,

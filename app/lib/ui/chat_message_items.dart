@@ -5,6 +5,7 @@ library;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../design/l10n.dart';
 import '../bridge/capabilities.dart';
 import '../bridge/capability_gate.dart';
 import '../bridge/gateway.dart';
@@ -13,19 +14,45 @@ import '../design/app_settings.dart';
 import '../design/tokens.dart';
 import 'ai_origin_mark.dart';
 import 'chat_expand_state.dart';
+import 'chat_history_actions.dart';
 import 'chat_image.dart';
 import 'chat_media.dart';
 import 'media_player.dart';
 import 'chat_state.dart';
-import 'chat_sticky_collapse.dart';
 import 'chat_thinking.dart';
+import 'translate_block.dart';
 import 'file_open.dart';
 import 'md_view.dart';
 import 'workspace_link.dart';
 import 'message_actions.dart';
+import 'message_attachment.dart';
 import 'message_time.dart';
 import 'process_group.dart';
 import 'work_steps.dart';
+
+/// 正文外套一层「译」（能力可用、且这段够长才套）。
+///
+/// 回复正文 + 「译」胶囊：胶囊**挂在 AI 角标右边同一行**（2026-12-12 用户口径），
+/// 正文由 [builder] 产出、把胶囊作为 `aiTail` 传进去。
+///
+/// 与思考行的区别：思考块是一整段控件，胶囊在它下方（[DsTranslateBlock]）；
+/// 回复是 Markdown 流，胶囊必须进流里，否则会另起一行白占高度。
+Widget _withTranslation(
+  ChatState state,
+  DsColors colors,
+  String text,
+  Widget Function(Widget? aiTail) builder,
+) {
+  final t = state.translatorIfSupported;
+  if (t == null || !shouldOfferTranslation(text)) return builder(null);
+  return DsTranslatedBody(
+    translator: t,
+    text: text,
+    colors: colors,
+    sessionId: state.sessionId,
+    builder: builder,
+  );
+}
 
 class MessageItem extends StatelessWidget {
   const MessageItem({
@@ -134,7 +161,7 @@ class MessageItem extends StatelessWidget {
     await Clipboard.setData(ClipboardData(text: text));
     if (!context.mounted) return;
     ScaffoldMessenger.of(context)
-        .showSnackBar(const SnackBar(content: Text('已复制整条消息')));
+        .showSnackBar(SnackBar(content: Text(L10n.tr('chatui.s28'))));
   }
 
   @override
@@ -154,8 +181,13 @@ class MessageItem extends StatelessWidget {
               DsToolRow(
                 call: call,
                 colors: colors,
+                translator: state.translatorIfSupported,
+                sessionId: state.sessionId,
                 allowDetail: true,
                 answerable: _answerable,
+                // verbose 没有过程组包着，单行也要能在滑出屏顶后钉住。
+                stickyState: state,
+                stickyKey: 'tool${call.callId}',
               ),
           ],
         );
@@ -170,29 +202,20 @@ class MessageItem extends StatelessWidget {
           turnRunning &&
           detail.foldCompletedTurns &&
           !state.isForceOpenDismissed(key);
-      // 粘性收起条：展开的组滑出视口顶后，顶部留一条「收起」快捷条。
-      final stickyKey = 'proc$key';
+      // 粘性收起条只给组内**单条命令行**（用户 2026-12-10：过程组可以不接）。
       bool isOpen() => state.isGroupExpanded(key) || forceOpen;
       return DsProcessGroup(
         group: message,
         colors: colors,
+        translator: state.translatorIfSupported,
+        sessionId: state.sessionId,
         detail: detail,
         expanded: state.isGroupExpanded(key),
         forceOpen: forceOpen,
-        onToggle: () {
-          // 展开时跟踪该块（旧的解除锁定但保持展开）。
-          final opening = !isOpen();
-          state.toggleProcessGroup(key, open: isOpen());
-          if (opening) state.trackStickyBlock(stickyKey);
-        },
+        onToggle: () => state.toggleProcessGroup(key, open: isOpen()),
         reasoningHint: _reasoningHint(turn, index),
         answerable: _answerable,
-        sticky: StickyCollapseWiring(
-          state: state,
-          blockKey: stickyKey,
-          onCollapse: () => state.collapseProcessGroup(key),
-          isExpanded: isOpen,
-        ),
+        stickyState: state,
       );
     }
     // 文件卡（第四轮反馈 6）：present 工具交付的文件列表。
@@ -252,14 +275,15 @@ class MessageItem extends StatelessWidget {
             // 复制整张命令卡（首行命令 + 结果全文）：命令输出常在别处要复用，
             // 长按选词对卡里的小字不好使（IKX5MV 验收要求「带复制」）。
             Tooltip(
-              message: '复制命令与结果',
+              message: L10n.tr('chatui.s29'),
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () async {
                   await Clipboard.setData(ClipboardData(text: message.text));
                   if (!context.mounted) return;
-                  ScaffoldMessenger.of(context)
-                      .showSnackBar(const SnackBar(content: Text('已复制命令与结果')));
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(L10n.tr('chatui.s30'))),
+                  );
                 },
                 child: Padding(
                   padding: const EdgeInsets.only(left: 8),
@@ -294,6 +318,9 @@ class MessageItem extends StatelessWidget {
     // 用户气泡宽度随可见页面宽度缩放（issue #1：固定 280dp 不随屏宽走）。
     // LayoutBuilder 取父级可用宽 × userBubbleMaxFraction，自动涵盖列表
     // padding 与平板分栏；360dp 屏 ≈ 279dp 与官方基准一致。
+    // 桥会给用户消息首行拼一段 `[client-brief] …` 环境简报（2026-12-13 实测）；
+    // 那是元信息，气泡里只显示用户真正打的字。
+    final userShownText = withoutClientBrief(message.text);
     final bubble = message.role == 'user'
         ? LayoutBuilder(
             builder: (context, box) {
@@ -328,6 +355,14 @@ class MessageItem extends StatelessWidget {
                             fetcher: imageFetcher!,
                           ),
                         ),
+                      // 随消息发出的附件（粘贴长文 / 选中的文件）：历史里只带
+                      // 引用与名字，画成文件卡即可（2026-12-12「自己发的文件
+                      // 看不到」）。
+                      for (final ref in message.attachments)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: DsAttachmentCard(ref: ref, colors: colors),
+                        ),
                       // 排队中的消息：内核等本轮结束才落 user/message，界面先把
                       // 状态说清楚（运行中 + 排队模式 + 尚未落库的用户消息；对照
                       // dsh-go PendingPrompt.queued 的排队气泡）。
@@ -335,7 +370,7 @@ class MessageItem extends StatelessWidget {
                         Padding(
                           padding: const EdgeInsets.only(bottom: 4),
                           child: Text(
-                            '排队中 · 本轮结束后发送',
+                            L10n.tr('chatui.s31'),
                             style: DsTypography.caption.copyWith(
                               color: colors.userBubbleText.withValues(
                                 alpha: 0.6,
@@ -343,9 +378,9 @@ class MessageItem extends StatelessWidget {
                             ),
                           ),
                         ),
-                      if (message.text.isNotEmpty)
+                      if (userShownText.isNotEmpty)
                         Text(
-                          message.text,
+                          userShownText,
                           style: DsTypography.base.copyWith(
                             color: colors.userBubbleText,
                             height: 24 / 16,
@@ -370,6 +405,8 @@ class MessageItem extends StatelessWidget {
                   // 粘性收起条：展开的思考全文滑出视口顶后，顶部留快捷收起。
                   stickyState: state,
                   stickyKey: 'think${message.seq}_$index',
+                  translator: state.translatorIfSupported,
+                  sessionId: state.sessionId,
                 ),
               // 助手消息自带的图片块（桥把正文里的图片标记换成 {type:'image'}，
               // 见 bridge chat/assistant-images.ts）。用户气泡早就渲染 message.images，
@@ -396,17 +433,25 @@ class MessageItem extends StatelessWidget {
                 ),
               // AI 显式标识：行内挂在正文最后一个字后面（鸿蒙 50104 §12.17），
               // 见 ui/ai_origin_mark.dart 与 DsMarkdownView 的 aiMark。
-              DsMarkdownView(
-                text: message.text,
-                colors: colors,
-                aiMark: true,
-                cwd: sessionCwdOf(state),
-                cwdOf: () => sessionCwdOf(state),
-                loadImageBytes: (path) => loadWorkspaceImageBytes(state, path),
-                // 正文里的工作区路径（`/abs/x.md`、`docs/x.md`）点击进全屏查看；
-                // http/https 仍走系统浏览器（见 md_view 的兜底分支）。
-                onOpenPath: (raw) =>
-                    openWorkspacePath(context, state, raw, colors: colors),
+              _withTranslation(
+                state,
+                colors,
+                message.text,
+                (aiTail) => DsMarkdownView(
+                  text: message.text,
+                  colors: colors,
+                  aiMark: true,
+                  // 「译」胶囊跟角标同行（用户 2026-12-12 口径）。
+                  aiMarkTail: aiTail,
+                  cwd: sessionCwdOf(state),
+                  cwdOf: () => sessionCwdOf(state),
+                  loadImageBytes: (path) =>
+                      loadWorkspaceImageBytes(state, path),
+                  // 正文里的工作区路径（`/abs/x.md`、`docs/x.md`）点击进全屏查看；
+                  // http/https 仍走系统浏览器（见 md_view 的兜底分支）。
+                  onOpenPath: (raw) =>
+                      openWorkspacePath(context, state, raw, colors: colors),
+                ),
               ),
               // 助手正文里提到的媒体（桥 media-blocks-v1，2026-11-27）：
               // 图片出图、视频/音频出文件行；块里只有路径，字节走
@@ -416,9 +461,10 @@ class MessageItem extends StatelessWidget {
                 colors: colors,
                 text: message.text,
                 sentAt: message.startedAt,
+                // 2026-12-13 用户口径：回复的时间挂在动作条尾（分叉图标后面）。
+                showTime: true,
                 messageSeq: message.seq,
                 onQuote: message.seq >= 0 ? state.quoteFrom : null,
-                onRegenerate: () => state.regenerateAt(index),
                 // 只有已落库的消息才有服务端 seq；流式消息 seq=-1 不给入口。
                 // session-fork-v1 缺失时「从此消息分叉」也不给（fork 帧会 404）。
                 onFork:
@@ -436,17 +482,17 @@ class MessageItem extends StatelessWidget {
       onDoubleTap: () => _copyAll(context),
       child: bubble,
     );
-    // 每条消息的时间戳（2026-12-12 用户反馈）：气泡/正文下方一行小字。
-    // 流式消息还没落库、时间未定，不给；过程组、错误行、文件卡在上面各分支
-    // 已经返回，这里只剩用户与助手消息。
-    final sentAt = message.startedAt ?? message.finishedAt;
-    if (message.streaming || sentAt == null) return body;
+    // 时间戳：用户消息挂气泡下方；助手回复的时间在动作条尾部（分叉图标后），
+    // 这里不再重复画（2026-12-13 用户口径）。
+    final sentAt = message.startedAt;
+    if (message.isUser == false || message.streaming || sentAt == null) {
+      return body;
+    }
     return Column(
-      crossAxisAlignment:
-          message.isUser ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.end,
       children: [
         body,
-        MessageTimeLabel(at: sentAt, colors: colors, alignEnd: message.isUser),
+        MessageTimeLabel(at: sentAt, colors: colors, alignEnd: true),
       ],
     );
   }
@@ -471,18 +517,26 @@ class StreamingItem extends StatelessWidget {
             answerStarted: state.streamText.isNotEmpty,
             stickyState: state,
             stickyKey: 'thinkStream',
+            translator: state.translatorIfSupported,
+            sessionId: state.sessionId,
           ),
         // 流式回复同样带行内 AI 显式标识（内容一边生成一边可读）。
-        DsMarkdownView(
-          text: state.streamText,
-          colors: colors,
-          streaming: true,
-          aiMark: true,
-          cwd: sessionCwdOf(state),
-          cwdOf: () => sessionCwdOf(state),
-          loadImageBytes: (path) => loadWorkspaceImageBytes(state, path),
-          onOpenPath: (raw) =>
-              openWorkspacePath(context, state, raw, colors: colors),
+        _withTranslation(
+          state,
+          colors,
+          state.streamText,
+          (aiTail) => DsMarkdownView(
+            text: state.streamText,
+            colors: colors,
+            streaming: true,
+            aiMark: true,
+            aiMarkTail: aiTail,
+            cwd: sessionCwdOf(state),
+            cwdOf: () => sessionCwdOf(state),
+            loadImageBytes: (path) => loadWorkspaceImageBytes(state, path),
+            onOpenPath: (raw) =>
+                openWorkspacePath(context, state, raw, colors: colors),
+          ),
         ),
       ],
     );

@@ -25,11 +25,36 @@ class DsSpacing {
   /// 不再固定 280dp——issue #1 会话气泡宽度反馈）。
   static const userBubbleMaxFraction = 0.82;
 
-  // 2026-11-28 移除 hitlPanelMaxFraction：HITL 提问/审批卡不再是一个钉在列表
-  // 上方、按比例限高内滚的独立面板，改成排进正文流末尾（ChatList.trailing）的
-  // 一张卡，跟消息一起滚、高度由内容决定。按比例限高在键盘弹起时必然撑破正文槽
-  // （屏高不变、正文槽被挤矮），用户反馈「待选项卡片占整屏、滑不动上下文」。
-  /// 顶栏条高度（不含状态栏安全区）。host-go `chat_header.dart:89`
+  /// 用户气泡与它下面那行时间戳的间距（2026-12-12 用户口径：时间只加在
+  /// 自己发的消息里，挂在气泡下方右对齐的小字）。
+  static const messageTimeGap = 4.0;
+
+  /// 用户气泡里附件卡的内边距（图标与文字之间的呼吸）。
+  static const attachmentCardPad = 8.0;
+
+  /// 附件卡最大宽度：比气泡正文窄一档，长文件名省略号截断。
+  static const attachmentCardMaxWidth = 240.0;
+
+  /// HITL 挂起卡面板（提问/审批）最大高度占屏比；超出面板内滚动。
+  /// （无官方基准，App 自定；2026-11-15 用户反馈提交按钮被推出屏幕。）
+  static const hitlPanelMaxFraction = 0.5;
+
+  /// 动作条尾部时间与最后一个图标之间的间距（2026-12-13：助手消息时间
+  /// 挪到分叉图标后面，与图标同基线）。
+  static const actionTimeGap = 8.0;
+
+  /// HITL 挂起卡面板最多吃 body 区高度的多少（软键盘弹出时 body 会被压矮，
+  /// 必须再按实际高度收一次，否则卡片撑破 Column —— 2026-12-13 真机
+  /// `BOTTOM OVERFLOWED BY 159 PIXELS`）。留出列表与输入条的余量。
+  static const hitlPanelBodyFraction = 0.7;
+
+  /// 审批卡里 reason/detail（工具命令预览，桥侧已截 1200 字）收起时的最大
+  /// 高度；超长给「展开全文」。2026-12-13 用户反馈「工具审批都没显示完整」：
+  /// 长命令把卡片撑到超过面板上限，底部的「拒绝/允许一次」被裁掉。
+  static const approvalDetailMaxHeight = 96.0;
+
+  /// 顶栏条高度（不含状态栏安全区）。dsh-go `chat_header.dart:89`
+  /// `barHeight = 56.0`——2026-11-22 按用户要求逐项对齐源码尺寸，原本 44。
   static const topBarHeight = 56.0;
   static const thinkHMargin = 12.0; // 思考流内 h* margin
 
@@ -387,6 +412,13 @@ class DsSpacing {
   static const settingsChipPadH = 10.0;
   static const settingsChipPadV = 6.0;
   static const settingsChipRadius = 16.0;
+  // 设置页分段药丸（2026-12-12）：四档在窄屏一行放不下，改两行等分后
+  // 每档的最小高度；与 M3 SegmentedButton 的 40dp 对齐。
+  static const settingsPillHeight = 40.0;
+
+  // 设置页分类折叠（2026-12-12）：分类头图标边长、标题与展开体之间的间距。
+  static const settingsIconSize = 20.0;
+  static const settingsCategoryBodyGap = 14.0;
 
   // ---- 正文目录（本工程自定义，2026-12-04 移植）----
   /// 正文右侧「点开目录」的边条宽度（2026-12-01：按轮次跳转）。
@@ -510,6 +542,11 @@ class DsSpacing {
   /// ioCard 分段内边距（官方 .ioSection{padding:12px 16px}）。
   static const ioSectionPadV = 12.0;
   static const ioSectionPadH = 16.0;
+
+  /// 「思考」伪工具行的正文卡：段高上限与上下内边距（2026-12-12 用户口径
+  /// 「展示的内容区域大点、上下区域也大点」——思考正文比工具输出更该多露几行）。
+  static const thinkCardMaxHeight = 420.0;
+  static const thinkCardPadV = 16.0;
 
   /// 命令卡输出最大高度（terminalBody --dsl-terminal-output-max-height）。
   static const terminalMaxHeight = 224.0;
@@ -635,10 +672,6 @@ class DsSpacing {
 
   /// 浮标里转圈的大小。
   static const jumpHintSpinnerSize = 14.0;
-
-  /// 消息时间戳与上方气泡/正文的间距（2026-12-12）。4dp：够与气泡 8dp 竖
-  /// 内边距区分开，又不会让每条消息的块高变松。
-  static const messageTimeGap = 4.0;
 
   /// 顶部粘性收起条的实测高度：`DsTypography.small` 行高 24 + `stickyBarPadV`
   /// × 2 + 底部 1dp 描边。跳转浮标要让位给它（见 `chat_list.dart` 的 Stack）。

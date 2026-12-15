@@ -8,18 +8,19 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../design/tokens.dart';
+import '../design/l10n.dart';
 
 /// 抽屉列表的状态筛选档位。
 enum DrawerFilter {
-  all('全部'),
-  running('运行中'),
-  pending('待确认'),
-  unread('未读');
+  all('sessions.s150'),
+  running('sessions.s151'),
+  pending('sessions.s152'),
+  unread('sessions.s88');
 
-  const DrawerFilter(this.label);
+  const DrawerFilter(this.labelKey);
 
-  /// 胶囊上的中文。
-  final String label;
+  /// 胶囊文案的 l10n 键（enum 常量必须是编译期常量，不能直接存译文）。
+  final String labelKey;
 }
 
 class DrawerFilterBar extends StatelessWidget {
@@ -52,15 +53,16 @@ class DrawerFilterBar extends StatelessWidget {
   final VoidCallback onScopeTap;
 
   int _countOf(DrawerFilter f) => switch (f) {
-        DrawerFilter.all => 0,
-        DrawerFilter.running => runningCount,
-        DrawerFilter.pending => pendingCount,
-        DrawerFilter.unread => unreadCount,
-      };
+    DrawerFilter.all => 0,
+    DrawerFilter.running => runningCount,
+    DrawerFilter.pending => pendingCount,
+    DrawerFilter.unread => unreadCount,
+  };
 
   String _labelOf(DrawerFilter f) {
     final n = _countOf(f);
-    return n > 0 ? '${f.label} $n' : f.label;
+    final label = L10n.tr(f.labelKey);
+    return n > 0 ? '$label $n' : label;
   }
 
   @override
@@ -108,22 +110,19 @@ class DrawerFilterBar extends StatelessWidget {
             ),
           ),
         ),
-        // 胶囊行（横向可滚，大字号时不挤爆）。
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
+        // 胶囊行：能一行放下就一行，放不下（英文 / 大字号）自动换行 ——
+        // 原来横向滚动会把末档切一半，看起来像按钮坏了（2026-12-12）。
+        Padding(
           padding: const EdgeInsets.fromLTRB(
             DsSpacing.drawerFilterPadH,
             DsSpacing.drawerFilterPadTop,
             DsSpacing.drawerFilterPadH,
             DsSpacing.drawerFilterPadBottom,
           ),
-          child: Row(
-            children: [
-              for (final (i, f) in DrawerFilter.values.indexed) ...[
-                if (i > 0) const SizedBox(width: DsSpacing.drawerFilterGap),
-                _capsule(f),
-              ],
-            ],
+          child: Wrap(
+            spacing: DsSpacing.drawerFilterGap,
+            runSpacing: DsSpacing.drawerFilterGap,
+            children: [for (final f in DrawerFilter.values) _capsule(f)],
           ),
         ),
       ],
@@ -151,7 +150,9 @@ class DrawerFilterBar extends StatelessWidget {
               padding: const EdgeInsets.symmetric(
                 horizontal: DsSpacing.drawerFilterChipPadH,
               ),
+              // widthFactor: 1 —— Wrap 里按文字宽度收紧，否则胶囊会被拉满整行。
               child: Center(
+                widthFactor: 1,
                 child: Text(
                   _labelOf(f),
                   style: DsTypography.caption.copyWith(

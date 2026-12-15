@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.0.55-asulada.3+61
+version: 2.0.0-asulada.1+67
 
 environment:
   sdk: ^3.13.7
@@ -34,6 +34,11 @@ dependencies:
   shared_preferences: ^2.3.0
   flutter:
     sdk: flutter
+
+  # `Pointer<Utf8>` / `toNativeUtf8`：鸿蒙端 iroh 隧道走 dart:ffi 直接调 .so
+  # （`lib/bridge/iroh_ffi.dart`），Android 端走 MethodChannel+JNI 不需要它。
+  # 零传递依赖，纯 Dart 封装。
+  ffi: ^2.1.1
 
   # 中文本地化（真机反馈 2026-11-04 第二轮 D）：TextField 长按粘贴/选择菜单中文。
   flutter_localizations:
@@ -56,12 +61,10 @@ dependencies:
   url_launcher: ^6.3.0
   # 会合服务（Gitee 地址上报）解密：AES-256-GCM + HKDF，纯 Dart 实现，
   # 三端（Android/iOS/鸿蒙）共用，不引入平台插件。
-  # 2026-12-09 随上游同步引入（bridge/rendezvous.dart / bridge/gitee_account.dart）。
   cryptography: ^2.7.0
-  # 视频内嵌播放（2026-11-27 用户要求「Android 能播放」）：Android 侧走
-  # ExoPlayer，直接用 content 端点的 Range 流式播放（不整段进内存）。
-  # 鸿蒙/桌面没有对应实现，所以 ui/media_player.dart 按平台开闸，
-  # 其它平台仍是文件行。传递依赖 <10，未触发 AGENTS.md §8 的重量级登记。
+  # 助手回复里的视频块（桥 media-blocks-v1）内嵌播放：Android 走 ExoPlayer、
+  # iOS 走 AVFoundation，都是官方实现；鸿蒙没有 video_player_ohos，按平台闸
+  # 降级成文件行（判据只在 lib/ui/media_player.dart 的 inlineVideoSupported）。
   video_player: ^2.9.2
 
   # Flutter 3.50 拆包：Material/Cupertino 组件库独立发布（dart fix 自动加
@@ -93,6 +96,19 @@ dependencies:
 #   （^1.3.0 / ^1.0.1），直接改主依赖会与传递依赖的 hosted 源冲突导致
 #   version solving failed。override 能把整棵树统一到 git 源。
 dependency_overrides:
+  # video_player 的鸿蒙实现由 CPF 维护的 openharmony-sig 分支提供
+  # （`video_player_ohos` 走 Flutter Texture，内嵌播放跟 Android/iOS 一致）。
+  # 2.11.1 起导出 `VideoViewType`（Android 兼容层的 platformView 兜底要用）。
+  video_player:
+    git:
+      url: https://gitcode.com/CPF-Flutter/flutter_packages.git
+      path: packages/video_player/video_player
+      ref: video_player-v2.11.1-ohos-1.0.1
+  video_player_ohos:
+    git:
+      url: https://gitcode.com/CPF-Flutter/flutter_packages.git
+      path: packages/video_player/video_player_ohos
+      ref: video_player-v2.11.1-ohos-1.0.1
   material_ui:
     git:
       url: https://gitcode.com/CPF-Flutter/flutter_packages.git
@@ -103,6 +119,11 @@ dependency_overrides:
       url: https://gitcode.com/CPF-Flutter/flutter_packages.git
       path: packages/cupertino_ui
       ref: oh-3.47.7-dev
+  # video_player 的 iOS 实现：2.12.6 用了 iOS 26 SDK 才有的
+  # `load(_:isolation:)` 是 Swift 6.2 API，GitHub Actions 的 macos-15（Xcode 16）
+  # 直接报 "Extra argument 'isolation'"。**2.12.2 起就有**（2.12.4 一样），
+  # 能编过 Xcode 16 的最新版是 2.12.1（2.12.2/2.12.4/2.12.5 实测都带 isolation）。
+  video_player_avfoundation: 2.12.1
   shared_preferences:
     git:
       url: https://gitcode.com/CPF-Flutter/flutter_packages.git
@@ -115,13 +136,6 @@ dependency_overrides:
       ref: oh-3.47.7-dev
   gpt_markdown:
     path: vendor/gpt_markdown
-  # video_player_avfoundation 2.12.6（2026-12-03 发）把 AVAsset 的异步读取换成
-  # `load(_:isolation:)` 与 `#isolation`，那是 iOS 26 SDK / Swift 6.2 才有的签名；
-  # GitHub 的 macos-15 runner 自带 Xcode 16.x，编出来就是
-  # `Extraneous argument label 'isolation:' in call`（AVFactory.swift:120、
-  # VideoPlayer.swift:565）。钉在 2.12.5：它还是 ObjC→Swift 迁移阶段的代码，
-  # 不碰这套 API。哪天 runner 换成 Xcode 26（macos-26 镜像）再去掉这条。
-  video_player_avfoundation: 2.12.5
 
 dev_dependencies:
   flutter_test:
@@ -144,6 +158,9 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  assets:
+    - assets/l10n/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

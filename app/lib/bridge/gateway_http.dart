@@ -7,6 +7,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../design/l10n.dart';
+import 'client_brief.dart';
 import 'gateway.dart';
 import 'gateway_retry.dart';
 
@@ -18,7 +20,7 @@ import 'gateway_retry.dart';
 Future<List<int>> gatewayHttpBytes(GatewayClient gateway, String path) async {
   final token = gateway.token;
   if (token == null || token.isEmpty) {
-    throw RequestException('NO_TOKEN', '尚未配对');
+    throw RequestException('NO_TOKEN', L10n.tr('bridge-net.s12'));
   }
   final base = gateway.baseUrl.replaceAll(RegExp(r'/+$'), '');
   final uri = Uri.parse('$base$path');
@@ -26,13 +28,23 @@ Future<List<int>> gatewayHttpBytes(GatewayClient gateway, String path) async {
   try {
     return await withRateLimitRetry(() async {
       final resp = await client
-          .get(uri, headers: {'Authorization': 'Bearer $token'})
+          .get(
+            uri,
+            headers: {
+              'Authorization': 'Bearer $token',
+              'Accept-Language': L10n.acceptLanguage,
+              ...await ClientBrief.headers(),
+            },
+          )
           .timeout(const Duration(seconds: 30));
       if (resp.statusCode == 200) return resp.bodyBytes;
-      throw httpFailure(resp, message: '附件下载失败（HTTP ${resp.statusCode}）');
+      throw httpFailure(
+        resp,
+        message: L10n.tr('bridge-net.s58', {'status': resp.statusCode}),
+      );
     });
   } on TimeoutException {
-    throw RequestException('TIMEOUT', '附件下载超时');
+    throw RequestException('TIMEOUT', L10n.tr('bridge-net.s59'));
   } finally {
     client.close();
   }
@@ -47,24 +59,33 @@ Future<Map<String, dynamic>> gatewayHttpJson(
 ) async {
   final token = gateway.token;
   if (token == null || token.isEmpty) {
-    throw RequestException('NO_TOKEN', '尚未配对');
+    throw RequestException('NO_TOKEN', L10n.tr('bridge-net.s12'));
   }
   final base = gateway.baseUrl.replaceAll(RegExp(r'/+$'), '');
   final uri = Uri.parse('$base$path');
   final client = http.Client();
   try {
     final resp = await client
-        .get(uri, headers: {'Authorization': 'Bearer $token'})
+        .get(
+          uri,
+          headers: {
+            'Authorization': 'Bearer $token',
+            'Accept-Language': L10n.acceptLanguage,
+            ...await ClientBrief.headers(),
+          },
+        )
         .timeout(const Duration(seconds: 30));
     if (resp.statusCode == 200) {
       return jsonDecode(utf8.decode(resp.bodyBytes)) as Map<String, dynamic>;
     }
     throw RequestException(
       resp.statusCode == 404 ? 'SUBAGENT_404' : 'HTTP_${resp.statusCode}',
-      resp.statusCode == 404 ? '子会话不存在或不可见' : '请求失败（HTTP ${resp.statusCode}）',
+      resp.statusCode == 404
+          ? L10n.tr('bridge-net.s60')
+          : L10n.tr('bridge-net.s61', {'status': resp.statusCode}),
     );
   } on TimeoutException {
-    throw RequestException('TIMEOUT', '请求超时');
+    throw RequestException('TIMEOUT', L10n.tr('bridge-net.s62'));
   } finally {
     client.close();
   }

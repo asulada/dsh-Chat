@@ -1,38 +1,40 @@
-/// 视频播放（Android 内嵌；其它平台仍是文件行）。
+/// 媒体播放的核心：地址解析、平台闸、控制器启动。
 ///
 /// ## 为什么不下载整段字节
 ///
-/// 图片是「取回来再解码」，视频不一样：桥的 `GET /api/v1/roots/{rootId}/content`
-/// 支持 `Range`（files.ts:374-397，回 206 + `Content-Range` + `ETag`，并用
-/// `streamContent().pipe(res)` 边读边发），所以播放器可以直接拿这个 URL 边下边播。
-/// 反过来，把几百 MB 读进内存再播，既慢又会把手机打爆——
-/// 这也是 [maxMediaFetchBytes] 只服务图片的原因。
+/// 图片是「取回来再解码」，视频不一样：桥的
+/// `GET /api/v1/roots/{rootId}/content` 支持 `Range`（回 206 + `Content-Range`
+/// + `ETag`，边读边发），所以播放器直接拿这个 URL 边下边播。把几百 MB 读进
+/// 内存再播既慢又会把手机打爆——[maxMediaFetchBytes] 只服务图片。
 ///
-/// ## 为什么只给 Android
+/// ## 平台口径（2026-12-09）
 ///
-/// 播放要靠平台解码器：Android 侧 `video_player` 走 ExoPlayer，开箱可用；
-/// 本仓的鸿蒙线用的是 Flutter-OH 分支，插件生态里没有对应的 ohos 实现，
-/// 硬接会变成「编得过、点了没反应」。所以这里按平台开闸：
-/// 只有 `Platform.isAndroid` 才装播放器，其它平台退回文件行（说明见
-/// [inlineVideoSupported]）。将来要补别的平台，只改这一个判据。
+/// - Android：`video_player` 走 ExoPlayer；纹理失败时可换 platformView（见
+///   [openMediaController]）。
+/// - iOS：`video_player_avfoundation` 可用（钉 2.12.1，见 pubspec 注释），只有纹理。
+/// - 鸿蒙：CPF `video_player_ohos`（Flutter Texture）接管；`inlineVideoSupported`
+///   只在这里判一次。加平台就改这里，别在 UI 里散落判据。
 ///
 /// ## Token 怎么过去
 ///
-/// 播放地址就是 content 端点，鉴权和 REST 一样是 `Authorization: Bearer <token>`。
-/// `VideoPlayerController.networkUrl` 支持 `httpHeaders`，所以凭证跟着请求头走，
-/// 既不进 URL（会落进日志），也不需要桥开新端点。
+/// 播放地址就是 content 端点，鉴权和 REST 一样是 `Authorization: Bearer`。
+/// `VideoPlayerController.networkUrl` 支持 `httpHeaders`，凭证跟请求头走，
+/// 不进 URL（会落日志）。
+///
+/// 具体界面在 [DsVideoTile]（`media_video_tile.dart`）、
+/// `FullscreenVideoPage`（`media_fullscreen.dart`）、
+/// `FullscreenAudioPage`（`media_audio.dart`）。
 library;
 
 import 'dart:io' show Platform;
 
 import 'package:flutter/services.dart' show PlatformException;
-import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
 
 import '../bridge/dlog.dart';
 import '../bridge/gateway.dart';
 import '../bridge/media.dart';
-import '../design/tokens.dart';
+import '../design/l10n.dart';
 
 /// 一次播放需要的全部材料：地址 + 请求头。
 class MediaSource {
@@ -42,11 +44,11 @@ class MediaSource {
   final Map<String, String> headers;
 }
 
-/// 由 `ChatPage` 注入（拿到 gateway 才能 resolve 并带 token）。
+/// 由聊天页注入（拿到 gateway 才能 resolve 并带 token）。
 typedef MediaSourceResolver = Future<MediaSource> Function(ContentMediaRef ref);
 
-/// content 端点的完整地址。**纯函数**，方便单测（`Uri.encodeComponent`
-/// 处理中文与空格；`rootId` 也是路径段，同样要编码）。
+/// content 端点的完整地址。**纯函数**（`Uri.encodeComponent` 处理中文/空格；
+/// `rootId` 是路径段，同样要编码）。
 Uri mediaContentUri(String baseUrl, String rootId, String wirePath) {
   final base = baseUrl.replaceAll(RegExp(r'/+$'), '');
   return Uri.parse(
@@ -55,15 +57,19 @@ Uri mediaContentUri(String baseUrl, String rootId, String wirePath) {
   );
 }
 
-/// 这台平台是否内嵌播放视频。**纯函数**：判据只有「平台 + 有没有解析器」两条。
+/// 这台平台是否内嵌播放视频。**纯函数**：判据只有「平台 + 有没有解析器」。
 ///
-/// 目前只认 Android（ExoPlayer）。iOS/macOS 理论上 `video_player` 也支持，
-/// 但本仓没有对应验证；鸿蒙没有实现。要加平台就改这里，别在 UI 里散落判据。
+/// 2026-12-09 起三端都开：鸿蒙由 CPF 维护的 `video_player_ohos`
+/// （`packages/video_player/video_player_ohos`，走 Flutter Texture）接管，
+/// 与 Android/iOS 同一套 `VideoPlayerController`。
 bool inlineVideoSupported(String operatingSystem, {required bool hasResolver}) {
-  return hasResolver && operatingSystem == 'android';
+  return hasResolver &&
+      (operatingSystem == 'android' ||
+          operatingSystem == 'ios' ||
+          operatingSystem == 'ohos');
 }
 
-/// 当前进程能不能播视频。UI 层用它决定「出播放器还是出文件行」。
+/// 当前进程能不能播视频（UI 层用它决定「出播放器还是出文件行」）。
 bool get inlineVideoEnabled =>
     inlineVideoSupported(Platform.operatingSystem, hasResolver: true);
 
@@ -72,7 +78,7 @@ MediaSourceResolver gatewayMediaSource(GatewayClient gateway) {
   return (ContentMediaRef ref) async {
     final token = gateway.token;
     if (token == null || token.isEmpty) {
-      throw RequestException('NO_TOKEN', '尚未配对');
+      throw RequestException('NO_TOKEN', L10n.tr('chatrender.s160'));
     }
     final resolved = await gatewayResolvePath(gateway, ref.path);
     return MediaSource(
@@ -82,240 +88,59 @@ MediaSourceResolver gatewayMediaSource(GatewayClient gateway) {
   };
 }
 
-/// 视频块：点一下才初始化播放器（一屏多条视频时不会同时起解码器）。
-class DsVideoTile extends StatefulWidget {
-  const DsVideoTile({
-    super.key,
-    required this.block,
-    required this.colors,
-    required this.resolver,
-  });
+/// 原生异常的可读描述（日志用，不含 token）。
+String describeMediaError(Object e) =>
+    e is PlatformException ? '${e.code} | ${e.message} | ${e.details}' : '$e';
 
-  final ContentMediaRef block;
-  final DsColors colors;
-  final MediaSourceResolver resolver;
-
-  @override
-  State<DsVideoTile> createState() => _DsVideoTileState();
-}
-
-class _DsVideoTileState extends State<DsVideoTile> {
-  VideoPlayerController? _controller;
-  String? _error;
-  bool _loading = false;
-
-  @override
-  void dispose() {
-    _controller?.removeListener(_onTick);
-    _controller?.dispose();
-    super.dispose();
-  }
-
-  void _onTick() {
-    if (mounted) setState(() {});
-  }
-
-  Future<void> _start() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    // 播放器是原生解码器，它抛的错以前只有一句「视频打不开」上屏、日志里啥也
-    // 没有（vivo/ColorOS 又滤 logcat）—— 2026-12-05 真机只能靠猜。这里把地址
-    // （不含 token）与原生异常原样记进 dsh.log，诊断页可以整份分享出来。
-    Uri? uri;
+/// 打开一个已解析的媒体地址，返回**已 initialize** 的控制器。
+///
+/// ## 顺序是「纹理优先，失败才 platformView」——不能反过来
+///
+/// Android 的 platformView 实现（`video_player_android` 2.13.0 的
+/// `PlatformViewExoPlayerEventListener.sendInitialized`）直接从
+/// `exoPlayer.videoFormat` 取宽高，`videoFormat == null` 时**在原生主线程抛
+/// `IllegalStateException: sendInitialized called with no video playing`**。
+/// 这个异常没有任何 Dart 侧 try/catch 接得住，进程当场退出：
+/// 2026-12-09 真机（JEF-AN20）点 mp3 文件卡闪退，根因就是它。
+///
+/// 纯音频（mp3/m4a/wav…）和「只有音轨的 mp4 容器」都没有 videoFormat，
+/// 所以绝不能走 platformView。纹理路径取的是 `exoPlayer.videoSize`
+/// （`TextureExoPlayerEventListener.sendInitialized`），宽高为 0 也安全，
+/// 音频能正常播。
+///
+/// 反过来，纹理真的初始化失败（华为兼容层实测 `setPortMode DynamicANWBuffer
+/// failed`）说明容器里确实有视频轨，此时 platformView 的 `videoFormat` 必然
+/// 非空，换过去才安全。iOS/鸿蒙没有 platformView 兜底（[allowPlatformView]）。
+Future<VideoPlayerController> openMediaController(
+  MediaSource source, {
+  required String label,
+  bool? allowPlatformView,
+}) async {
+  final fallback = allowPlatformView ?? Platform.isAndroid;
+  Object? firstError;
+  for (final type in <VideoViewType>[
+    VideoViewType.textureView,
+    if (fallback) VideoViewType.platformView,
+  ]) {
+    final controller = VideoPlayerController.networkUrl(
+      source.uri,
+      httpHeaders: source.headers,
+      viewType: type,
+    );
     try {
-      final source = await widget.resolver(widget.block);
-      uri = source.uri;
-      final controller = VideoPlayerController.networkUrl(
-        source.uri,
-        httpHeaders: source.headers,
-      );
       await controller.initialize();
-      if (!mounted) {
-        await controller.dispose();
-        return;
-      }
-      controller.addListener(_onTick);
-      setState(() {
-        _controller = controller;
-        _loading = false;
-      });
-      await controller.play();
-    } on RequestException catch (e) {
-      DshLog.w(
-        'video refused: ${widget.block.name} ${e.code} ${e.message} uri=$uri',
-      );
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _error = e.message;
-      });
+      return controller;
     } catch (e) {
-      DshLog.w(
-        'video open failed: ${widget.block.name} '
-        '${e is PlatformException ? '${e.code} | ${e.message} | ${e.details}' : e} '
-        'uri=$uri',
-      );
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _error = '视频打不开';
-      });
+      firstError = e;
+      DshLog.w('media init failed ($type): $label ${describeMediaError(e)}');
+      await controller.dispose();
     }
   }
-
-  Future<void> _toggle() async {
-    final controller = _controller;
-    if (controller == null) return;
-    if (controller.value.isPlaying) {
-      await controller.pause();
-    } else {
-      if (controller.value.position >= controller.value.duration) {
-        await controller.seekTo(Duration.zero);
-      }
-      await controller.play();
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final controller = _controller;
-    if (controller == null || !controller.value.isInitialized) {
-      return _placeholder();
-    }
-    final value = controller.value;
-    final total = value.duration.inMilliseconds;
-    final progress = total <= 0
-        ? 0.0
-        : (value.position.inMilliseconds / total).clamp(0.0, 1.0).toDouble();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(DsSpacing.codeBlockRadius),
-          child: AspectRatio(
-            aspectRatio: value.aspectRatio,
-            child: GestureDetector(
-              onTap: _toggle,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  VideoPlayer(controller),
-                  if (!value.isPlaying)
-                    Container(
-                      width: 48,
-                      height: 48,
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.45),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(Icons.play_arrow, color: Colors.white, size: 28),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: DsSpacing.mediaGap),
-        Row(
-          children: [
-            InkWell(
-              onTap: _toggle,
-              borderRadius: BorderRadius.circular(DsSpacing.codeBlockRadius),
-              child: Icon(
-                value.isPlaying ? Icons.pause : Icons.play_arrow,
-                size: 20,
-                color: widget.colors.labelSecondary,
-              ),
-            ),
-            const SizedBox(width: DsSpacing.mediaGap),
-            Expanded(
-              child: LinearProgressIndicator(
-                value: progress,
-                minHeight: 2,
-                backgroundColor: widget.colors.mdCodeBlockBg,
-                color: widget.colors.labelTertiary,
-              ),
-            ),
-            const SizedBox(width: DsSpacing.mediaGap),
-            Text(
-              '${_clock(value.position)} / ${_clock(value.duration)}',
-              style: DsTypography.caption.copyWith(color: widget.colors.labelTertiary),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _placeholder() {
-    final failed = _error != null;
-    return InkWell(
-      onTap: failed ? _start : (_loading ? null : _start),
-      borderRadius: BorderRadius.circular(DsSpacing.codeBlockRadius),
-      child: Container(
-        width: 260,
-        padding: const EdgeInsets.symmetric(
-          horizontal: DsSpacing.codeBlockPad,
-          vertical: DsSpacing.codeBlockPadV,
-        ),
-        decoration: BoxDecoration(
-          color: widget.colors.mdCodeBlockBg,
-          borderRadius: BorderRadius.circular(DsSpacing.codeBlockRadius),
-        ),
-        child: Row(
-          children: [
-            if (_loading)
-              SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: widget.colors.labelTertiary,
-                ),
-              )
-            else
-              Icon(
-                failed ? Icons.error_outline : Icons.play_circle_outline,
-                size: 20,
-                color: failed ? widget.colors.link : widget.colors.labelTertiary,
-              ),
-            const SizedBox(width: DsSpacing.mediaGap),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    widget.block.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: DsTypography.base.copyWith(color: widget.colors.labelPrimary),
-                  ),
-                  Text(
-                    _error == null
-                        ? (_loading ? '正在打开视频…' : '视频 · 点按播放')
-                        : '$_error，点按重试',
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: DsTypography.caption.copyWith(
-                      color: failed ? widget.colors.link : widget.colors.labelTertiary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  throw firstError ?? StateError('media init failed: $label');
 }
 
 /// `m:ss` / `h:mm:ss`。播放器不显示毫秒，够用即可。
-String _clock(Duration value) {
+String mediaClock(Duration value) {
   final total = value.inSeconds;
   final hours = total ~/ 3600;
   final minutes = (total % 3600) ~/ 60;

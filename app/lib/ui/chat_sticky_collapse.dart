@@ -16,6 +16,7 @@ library;
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../design/l10n.dart';
 import '../design/tokens.dart';
 
 /// 粘性收起条的接线参数：把这个组件的标题行/展开体接到状态里。
@@ -50,7 +51,56 @@ class StickyCollapseWiring {
       );
 
   /// 展开体的定位键（量被折叠掉的高度，补偿滚动用）。
-  GlobalKey get bodyKey => state.stickyBodyKey(blockKey);
+  ///
+  /// **只用 `ValueKey`，绝不用 `GlobalKey`**：展开体在 sliver 子项里，行一旦跨段
+  /// 搬迁，GlobalKey 会被框架当成「搬到别处」去 retake，旧 sliver 当帧没重建就报
+  /// Duplicate GlobalKey / `_elements.contains(element)`，那一块直接画不出来
+  /// （release 灰块、debug 红块，2026-12-12 报告 §12）。要量高度按 key 遍历元素树即可。
+  Key get bodyKey => state.stickyBodyKey(blockKey);
+
+  /// 展开这个块时登记为被跟踪块（同时只跟踪一个）。
+  void track() => state.trackStickyBlock(blockKey);
+}
+
+/// 标题行在栈坐标里的位置采样结果。
+class StickyAnchor {
+  const StickyAnchor(this.top, this.height);
+
+  /// 标题行顶边相对列表 Stack 的 y（负数 = 已在视口上沿之外）。
+  final double top;
+
+  /// 标题行高度。
+  final double height;
+}
+
+/// 安全取 [context] 对应的 RenderBox；拿不到就返回 null，**绝不抛异常**。
+///
+/// 为什么不直接 `context.findRenderObject()`：调用点大多在帧回调里（滚动监听、
+/// `ChatState` 通知后的 post-frame 重算粘性条）。列表容器可能刚好处于
+/// 「已停用/构建失败」的状态——会话切换、空态↔列表互换、某一帧构建中途抛错后
+/// 框架留下一棵 failed 子树——此时 `findRenderObject()` 在 debug 下直接抛
+/// `Cannot get renderObject of inactive element.`，release 下则返回一个已 detach
+/// 的 RenderBox。两种都得挡：
+/// - `context.mounted == false`（已 unmount）；
+/// - 元素停用但仍挂着（`mounted` 仍为 true，这个坑最容易漏）；
+/// - 取到的 box 没挂在树上 / 还没 layout（`attached`、`hasSize`）。
+///
+/// 2026-12-13 真机红屏（`_elements.contains(element)` + 每帧刷
+/// `Cannot get renderObject of inactive element`）就是这条链：异常从帧回调抛进
+/// `SchedulerBinding._invokeFrameCallback`，每次 notify 再排一次回调，于是刷屏。
+RenderBox? liveRenderBox(BuildContext? context) {
+  if (context == null) return null;
+  if (context is Element && !context.mounted) return null;
+  final RenderObject? object;
+  try {
+    object = context.findRenderObject();
+  } catch (_) {
+    // inactive/failed 元素：debug 断言抛在这里，吞掉当作「没有容器」。
+    return null;
+  }
+  if (object is! RenderBox) return null;
+  if (!object.attached || !object.hasSize) return null;
+  return object;
 }
 
 /// 一个已登记的可钉顶展开块。
@@ -59,7 +109,8 @@ class StickyBlockEntry {
     required this.title,
     required this.onCollapse,
     required this.isExpanded,
-    required this.headerKey,
+    required this.measureHeader,
+    required this.headerContext,
     required this.bodyKey,
   });
 
@@ -72,17 +123,23 @@ class StickyBlockEntry {
   /// 当前是否仍展开（收起后顶栏就该消失）。
   final bool Function() isExpanded;
 
-  /// 标题行的定位键（判它是否滑出视口顶）。
-  final GlobalKey headerKey;
+  /// 标题行在栈坐标里的位置采样（判它是否滑出视口顶）。
+  ///
+  /// 用回调而不是 `GlobalKey`：标题行在 sliver 子项里，GlobalKey 跨段搬迁会被框架
+  /// retake，旧 sliver 当帧没重建就报 `_elements.contains(element)`（同 2026-12-12
+  /// 报告 §12 的灰块根因）。回调直接问 State 自己的 renderObject，零 GlobalKey。
+  final StickyAnchor? Function(RenderBox? stackBox) measureHeader;
 
-  /// 展开体的定位键（量被折叠掉的高度，补偿滚动用）。
-  final GlobalKey bodyKey;
+  /// 点顶栏标题要滚回去的那个点（State 自己产出，列表侧只做 `ensureVisible`）。
+  final BuildContext? Function() headerContext;
+
+  /// 展开体的定位键（`ValueKey`，量高度时按 key 遍历元素树找它）。
+  final Key bodyKey;
 }
 
 /// 粘性收起条的状态宿主（挂在 ChatState 上）。
 mixin StickyCollapseState on ChangeNotifier {
   final Map<String, StickyBlockEntry> _blocks = {};
-  final Map<String, GlobalKey> _bodyKeys = {};
   String? _trackedKey;
   bool _stickyVisible = false;
 
@@ -113,12 +170,18 @@ mixin StickyCollapseState on ChangeNotifier {
     _blocks[key] = entry;
   }
 
+  /// 标题行被回收：跟踪中的块保留登记（顶栏继续可用），其余直接清掉。
+  void detachStickyHeader(String key) {
+    if (_trackedKey == key) return;
+    unregisterStickyBlock(key);
+  }
+
   /// 注销一个块。
   ///
-  /// 通知一律推到帧末：`StickyHeader.dispose()` 也会走到这里，而 dispose 时
-  /// 树是**锁住**的，直接 `notifyListeners()` 会被监听方的 `setState` 撞上
-  /// 「setState() or markNeedsBuild() called when widget tree was locked」
-  /// （2026-12-12 展开思考全文后滑走、行被回收时实测）。
+  /// 通知一律推到帧末：`StickyHeader.dispose()` 与 `didUpdateWidget` 都会走到
+  /// 这里，那时树是**锁住**的，同步 `notifyListeners()` 会让监听方的
+  /// `setState` 撞上「widget tree was locked」（debug 断言；2026-12-12 展开
+  /// 思考全文后滑走、行被回收时复现）。修法与上游 asulada/dsh-Chat `496c202` 一致。
   void unregisterStickyBlock(String key) {
     _blocks.remove(key);
     if (_trackedKey != key) return;
@@ -152,9 +215,8 @@ mixin StickyCollapseState on ChangeNotifier {
     notifyListeners();
   }
 
-  /// 展开体的定位键（同一 key 恒定同一把，便于量高度）。
-  GlobalKey stickyBodyKey(String key) =>
-      _bodyKeys.putIfAbsent(key, GlobalKey.new);
+  /// 展开体的定位键（值相等即可，不持有 GlobalKey —— 见 [StickyCollapseWiring.bodyKey] 的注释）。
+  Key stickyBodyKey(String key) => ValueKey<String>('stickyBody:$key');
 }
 
 /// 展开块的标题行：包一层定位键 + 登记到状态里。
@@ -185,7 +247,16 @@ class StickyHeader extends StatefulWidget {
 }
 
 class _StickyHeaderState extends State<StickyHeader> {
-  final _headerKey = GlobalKey();
+  /// 标题行在栈坐标里的位置（栈 = 列表那层 Stack 的 RenderBox）。
+  StickyAnchor? _measureHeader(RenderBox? stackBox) {
+    if (!mounted || stackBox == null || !stackBox.attached) return null;
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null || !box.attached || !box.hasSize) return null;
+    final top = box.localToGlobal(Offset.zero, ancestor: stackBox).dy;
+    return StickyAnchor(top, box.size.height);
+  }
+
+  BuildContext? _headerContext() => mounted ? context : null;
 
   @override
   void initState() {
@@ -204,7 +275,7 @@ class _StickyHeaderState extends State<StickyHeader> {
 
   @override
   void dispose() {
-    widget.state.unregisterStickyBlock(widget.blockKey);
+    widget.state.detachStickyHeader(widget.blockKey);
     super.dispose();
   }
 
@@ -215,16 +286,15 @@ class _StickyHeaderState extends State<StickyHeader> {
         title: widget.title,
         onCollapse: widget.onCollapse,
         isExpanded: widget.isExpanded,
-        headerKey: _headerKey,
+        measureHeader: _measureHeader,
+        headerContext: _headerContext,
         bodyKey: widget.state.stickyBodyKey(widget.blockKey),
       ),
     );
   }
 
   @override
-  Widget build(BuildContext context) {
-    return KeyedSubtree(key: _headerKey, child: widget.child);
-  }
+  Widget build(BuildContext context) => widget.child;
 }
 
 /// 顶部粘性收起条：标题 + 「收起」。
@@ -270,7 +340,9 @@ class StickyCollapseBar extends StatelessWidget {
       child: Row(
         children: [
           if (onTapTitle != null)
-            Expanded(child: InkWell(onTap: onTapTitle, child: label))
+            Expanded(
+              child: InkWell(onTap: onTapTitle, child: label),
+            )
           else
             Expanded(child: label),
           const SizedBox(width: DsSpacing.chipIconGap),
@@ -287,7 +359,7 @@ class StickyCollapseBar extends StatelessWidget {
                   Icon(Icons.expand_less, size: 16, color: c.brand),
                   const SizedBox(width: DsSpacing.chipIconGap),
                   Text(
-                    '收起',
+                    L10n.tr('chatui.s88'),
                     style: DsTypography.small.copyWith(color: c.brand),
                   ),
                 ],

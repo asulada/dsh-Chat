@@ -13,8 +13,8 @@
 
 | 平台 | 产物 | 怎么出 | 能不能上架 | 当前状态 |
 |---|---|---|---|---|
-| Android | `.apk` | `flutter build apk --release --target-platform android-arm64` | 能（APK 直传 Gitee Release） | **已发版**（v1.0.39），已装机验证（vivo V2080A） |
-| 鸿蒙 | `.app`（上架，主流程）/ `.hap`（真机直装，备用） | `scripts/harmony-release.sh`（skill + hvigor assembleApp）/ `scripts/sign-hap.sh` | 本机可出**发布证书签名的 .app** 并上传 AGC | **已真机验证**（HUAWEI Mate X6 / API 26，debug 签名安装 v1.0.39；v1.0.39 实测相册大图发送成功） |
+| Android | `.apk` | `flutter build apk --release --target-platform android-arm64` | 能（APK 直传 Gitee Release） | **已发版**（v1.0.62），已装机验证（vivo V2080A） |
+| 鸿蒙 | `.app`（上架，主流程）/ `.hap`（真机直装，备用） | `scripts/harmony-release.sh`（skill + hvigor assembleApp）/ `scripts/sign-hap.sh` | 本机可出**发布证书签名的 .app** 并上传 AGC | **已真机验证**（HUAWEI Mate X6 / API 26，debug 签名安装 1.0.62；AGC 上架暂停，见 §5） |
 | iOS | `.ipa` | 本机 Linux **打不了** → GitHub Actions macOS（`release.yml` 已改用 Flutter-OH）打未签名 IPA | 需 Apple 开发者证书 | **2026-11-25 已在 `macos-15` runner 实跑成功**（未签名 IPA 12,128,741 字节，run 45613676673）；未真机；iOS 原生桥已补齐通知/TTS/分享/选图/打开文件，安装走 App Store |
 
 三端**共用一份 Dart 代码**（`app/lib/`）。平台差异全在两处：
@@ -113,7 +113,7 @@ source /media/wangke/OFFICE/workspace/tools/env.sh
 
 | 变量 | 值 | 为什么 |
 |---|---|---|
-| `FLUTTER_ROOT` | `tools/flutter-oh` | **Flutter-OH `3.50.0+ohos-1.3.3`**。三端必须统一用它——上游 Flutter 的 `TargetPlatform` 没有 `ohos` 常量，编不过 ohos fork 的 material_ui（`AGENTS.md` §11 `上游 Flutter 编不过 ohos fork`） |
+| `FLUTTER_ROOT` | `tools/flutter-oh` | **Flutter-OH `3.50.0+ohos-1.4.3`**。三端必须统一用它——上游 Flutter 的 `TargetPlatform` 没有 `ohos` 常量，编不过 ohos fork 的 material_ui（`AGENTS.md` §11 `上游 Flutter 编不过 ohos fork`） |
 | `JAVA_HOME` | `tools/jdk17` | Android 构建 |
 | `ANDROID_HOME` | `tools/sdk` | Android SDK；adb 在 `tools/sdk/platform-tools/adb` |
 | `GRADLE_USER_HOME` | `tools/gradle-home` | gradle 缓存（走腾讯 wrapper 镜像） |
@@ -140,7 +140,7 @@ cd app
 
 flutter pub get                                  # 依赖变更后必跑
 flutter analyze                                  # 提交前必绿
-flutter test                                     # 621 例
+flutter test                                     # 1381 例
 
 # Android 调试包（装机验证用）
 flutter build apk --debug
@@ -165,6 +165,22 @@ hdc install app/build/ohos/hap/entry-default-unsigned.hap
 
 ---
 
+## 2.5 版本号怎么升（semver，2026-12-13 用户口径）
+
+口径与桥仓 `dsh-remote-bridge/docs/project/RELEASE.md` §0 一致，识别 **major / minor** 两个就够：
+
+| 段 | 什么时候升 | 客户端的具体判据 |
+|---|---|---|
+| **major** | 不兼容变更 | 打断对旧客户端的兼容：协议主版本（`hello.protocol`）跳号、`Accept-Language`/`X-DSH-Client` 等对外契约改语义、本地存储（`flutter_shared_preferences` 的键、缓存布局）需要无法自动迁移的改动、分享/深链格式不兼容 |
+| **minor** | 向后兼容的新能力 | 新页面/新交互/新设置项、消费桥的新能力位（如 `media-blocks-v1`、`translation-v1`）、新增协议字段的读取 |
+| **patch** | 修 bug、文案、内部重构 | 崩溃/错位/卡顿修复、性能优化、文档与注释、依赖小版本跟进 |
+
+- 版本号**唯一真源**是 `app/pubspec.yaml` 的 `version: <name>+<code>`；每次发版必须同步
+  `app/ohos/AppScope/app.json5` 的 `versionName` / `versionCode`（`scripts/harmony-release.sh` 把一致性当闸门），
+  且 `versionCode` **必须比上一个 Release 大**（应用市场拒收同号/降号）。
+- 客户端目前不分叉自己的版本线（Android / iOS / 鸿蒙同一个 `versionName`），三端一起发同一号。
+- 判定拿不准时按「对旧客户端有没有破坏」降级判断：不破坏 → minor/patch；破坏 → major。
+
 ## 3. 发版：四阶段
 
 v1.0.17 以来实测定稿，照做不出错。阶段 A/B 由 `scripts/release.sh` 承担，阶段 C（iOS IPA）与
@@ -177,7 +193,7 @@ cd /media/wangke/OFFICE/workspace/dsh-Chat
 source /media/wangke/OFFICE/workspace/tools/env.sh
 
 # 1) 先 bump 版本：app/pubspec.yaml 的 version: <name>+<code>
-#    versionName 1.0.36 / versionCode 37 → 1.0.37 / 38
+#    versionName <ver> / versionCode <code>（比上一个 Release 大）
 #    versionCode 必须比上一个 Release 大，否则应用市场拒收
 
 # 2) 跑发版脚本（阶段 A）
@@ -217,14 +233,14 @@ export HAP_KEYSTORE_PWD=...
 export HAP_KEY_PWD=...
 bash scripts/sign-hap.sh \
   app/build/ohos/hap/entry-default-unsigned.hap \
-  artifacts/dsh-Chat-v1.0.37-harmony.hap
+  artifacts/dsh-Chat-v<ver>-harmony.hap
 # 脚本内部用 verify-app 验签；默认 release 材料（发布证书 + 发布 p7b）
 ```
 
 阶段 A 结束后**人工**做：
 
 ```sh
-git add -A && git commit -m "release: v1.0.37+38 产物与文档"
+git add -A && git commit -m "release: v<ver>+<code> 产物与文档"
 ```
 
 > 为什么要先提交：tag 必须指向「文档与产物一致」的提交，否则 tag 里是旧文档，
@@ -314,7 +330,7 @@ HAP 仍是可选 job（`vars.BUILD_HAP=true` + 自建 runner）。
 
 - **触发**：`push.tags: ["v*"]`（发版推 tag 即自动跑）或 Actions 页 `workflow_dispatch`（可传 tag）；
 - **演练**：tag 名以 `-ci` 结尾 → `TESTONLY=1`，只构建、不建 Release
-  （例：`v1.0.38-ci` 是演练 tag，验完可删）；
+  （例：`v<ver>-ci` 是演练 tag，验完可删）；
 - **产物**：`artifacts/dsh-Chat-<tag>.apk` + `SHA256SUMS.txt`，同时进 Actions artifact 与 Release 附件；
 - **前提**：项目设置 → 基础设置 →「Actions 权限控制」已开启；代码化流水线需 AtomGit
   **内测名额**（名额有限，找客服申请）；要让它建 Release/传附件，再在
@@ -444,6 +460,25 @@ bash scripts/harmony-release.sh --upload --submit   # 打包 + 上传 + 提交�
 `openTestInfo.{startTime,endTime,testTaskInfo.publicTestInstallLimit}`，
 否则会依次撞上上面这些报错。
 
+**提审备注（2026-12-13 用户口径，每次提审都要写）**：`extInfo.appRemark` 就是审核页的「备注」栏。
+应用名称相似问题的申诉已通过企微走通，所以公开测试与正式提审的备注一律写
+**「应用名称相似问题已通过企微申诉通过」**（脚本默认值，可用 `HARMONY_APP_REMARK` 覆盖）。
+
+证件类型口径（`VersionExtInfo`）：**1=企业（统一社会信用代码） 2=个人（身份证） 3=机构（机构代码）**。
+本账号是个人开发者，默认取 `2`；填成 `1` 等于把身份证号当信用代码报上去，审核必退。
+
+**已知阻塞（2026-12-13 实测，待解决）**：公开测试 `version-submit` 还会校验
+`registeredEntity` / `registeredEntityName`，但这两个字段：
+
+- 不在测试版本的 `VersionExtInfo`（官方数据模型里只有 `registeredIdType/Number`、`appRemark` 等）；
+- 挂到 `version-update` 的 `appInfo` / 顶层 / `extInfo` 都不生效（接口回 0，submit 仍报空）；
+- 应用级 `publish app-info-update`（v3 与 v2 回读都确认已存 `registeredEntity=1`、
+  `registeredEntityName=王轲`、`registeredDclType=0`）也不被 submit 采纳。
+
+所以这一步目前只能在 AGC 控制台点「提交」（版本已建好、包已绑、时间窗/配额/实名/备注都配好），
+或等 AGC 开放对应的版本级字段。报错原文：
+`[AppGalleryConnectAppMetaInfoService]registeredEntity and registeredEntityName can not be empty.`
+
 AGC 上架注意：
 
 - 上架用 **`.app` 不是 `.hap`**；
@@ -467,8 +502,8 @@ AGC 上架注意：
 | `204144692 ... publicTestInstallLimit is necessary for public test` | `version-update` 少字段；见 §5 的「公开测试提交成功的必要条件」表 |
 | `204144692 ... registeredIdType and registeredIdNumber can not be null` | 公开测试要实名信息；`appInfo` 里一起给实名与配额 |
 | skill CLI 报 `Missing AGC credentials` | 在工作区根 `/media/wangke/OFFICE/workspace` 下运行（`.env` 与 SA 凭据在那儿） |
-| `Invalid kernel binary format version (expected 130, found 141)` | `gen_snapshot` 与 patched SDK 的 Dart 版本不配；`scripts/ci/setup-flutter-oh.sh` 已把 `ohos-arm64-release/linux-x64.zip` 指向 CPF 的 Dart 3.14.0 工件，干净环境重跑该脚本即可 |
-| `dartaotruntime: Syntax error: Unterminated quoted string` | `bin/cache/dart-sdk-ohos/bin/dartaotruntime` 是 macOS Mach-O；要从 `bin/cache/dart-sdk/` 拷 Linux 版覆盖（同理 `frontend_server_aot.dart.snapshot`） |
+| `Invalid kernel binary format version (expected 130, found 141)` | `gen_snapshot` 与 patched SDK 的 Dart 版本不配；1.4.3 起 SDK 自带 linux-x64 AOT gen_snapshot（Dart 3.14.0），干净环境重跑 `scripts/ci/setup-flutter-oh.sh` 即可；1.3.x 才需要 CPF 覆盖 |
+| `dartaotruntime: Syntax error: Unterminated quoted string` | 1.3.x 历史坑：`bin/cache/dart-sdk-ohos/bin/dartaotruntime` 是 macOS Mach-O；1.4.3 起 Linux x64 运行时随 Release 发布，删掉 `bin/cache/dart-sdk-ohos` 重新引导即可 |
 | `dart:async is not available on this platform` / `Type 'Color' not found` | release 构建缺 `flutter_patched_sdk_product`；下载 URL **不带 `common/` 这一层** |
 | `Member not found: 'ohosArm'` | SDK 缓存里的 Dart SDK 不是 ohos 定制版；换 SDK 前先 `rm -rf` 旧目录（`cp -a` 进已存在目录会嵌套） |
 | Gitee Release 建出来 40001 | `access_token` 放进了 JSON body；必须挂 query |

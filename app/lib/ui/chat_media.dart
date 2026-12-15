@@ -25,6 +25,7 @@ import '../bridge/media.dart';
 import '../design/tokens.dart';
 import 'image_viewer.dart';
 import 'media_player.dart';
+import 'media_video_tile.dart';
 
 /// 进程内字节缓存（键 = 服务器绝对路径）。
 ///

@@ -19,6 +19,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'hosts.dart';
+import '../design/l10n.dart';
 
 /// 二维码里的仓库坐标与房间密钥。
 class RendezvousConfig {
@@ -109,7 +110,9 @@ class RendezvousConfig {
   /// `DSH1:` + base64url(JSON)：`{v:1,k:"rdv",repo,branch,path,key,login,exp}`。
   static RendezvousConfig? _tryParseCode(String text) {
     try {
-      final raw = base64Url.decode(base64Url.normalize(text.substring(5).trim()));
+      final raw = base64Url.decode(
+        base64Url.normalize(text.substring(5).trim()),
+      );
       final j = jsonDecode(utf8.decode(raw));
       if (j is! Map || j['v'] != 1 || j['k'] != 'rdv') return null;
       final repo = j['repo'];
@@ -154,11 +157,15 @@ class RendezvousSnapshot {
     required this.seq,
     required this.addresses,
     required this.updatedAt,
+    this.irohTicket,
   });
 
   final int seq;
   final List<String> addresses;
   final DateTime updatedAt;
+
+  /// 桥随地址一起上报的 iroh ticket；没开隧道时为 null。
+  final String? irohTicket;
 }
 
 /// 会合配置与上次结果的本地存储。
@@ -244,7 +251,10 @@ class RendezvousStore {
     _lastFetch = null;
     final sp = await SharedPreferences.getInstance();
     await sp.setString(_configKey, jsonEncode(next.toJson()));
-    await sp.setString(_mapKey, jsonEncode({for (final e in _configs.entries) e.key: e.value.toJson()}));
+    await sp.setString(
+      _mapKey,
+      jsonEncode({for (final e in _configs.entries) e.key: e.value.toJson()}),
+    );
     await sp.remove(_lastKey);
   }
 
@@ -321,48 +331,14 @@ Uri _apiUrl(RendezvousConfig config) {
 /// Gitee contents API 的响应 → 会合信封（`content` 是 base64，可能带换行）。
 Map<dynamic, dynamic> decodeContentsEnvelope(String body) {
   final decoded = jsonDecode(body);
-  if (decoded is! Map) throw RendezvousException('Gitee 返回的不是文件对象');
+  if (decoded is! Map) throw RendezvousException(L10n.tr('bridge-net.s108'));
   final content = decoded['content'];
-  if (content is! String) throw RendezvousException('Gitee 没有返回文件内容');
+  if (content is! String) throw RendezvousException(L10n.tr('bridge-net.s109'));
   final clean = content.replaceAll(RegExp(r'\s'), '');
   final bytes = base64.decode(clean.padRight((clean.length + 3) & ~3, '='));
   final envelope = jsonDecode(utf8.decode(bytes));
-  if (envelope is! Map) throw RendezvousException('会合点内容不是 JSON 对象');
+  if (envelope is! Map) throw RendezvousException(L10n.tr('bridge-net.s110'));
   return envelope;
-}
-
-/// 校验令牌登录的 Gitee 账号与桥的账号一致（用户要求「必须同一个账号」）。
-Future<void> verifyRendezvousAccount(
-  RendezvousConfig config, {
-  required String token,
-  Duration timeout = const Duration(seconds: 8),
-  http.Client? client,
-}) async {
-  if (token.trim().isEmpty || config.login.isEmpty) return;
-  final owned = client == null;
-  final http.Client httpClient = client ?? http.Client();
-  try {
-    final res = await httpClient
-        .get(
-          Uri.parse('https://gitee.com/api/v5/user'),
-          headers: {'authorization': 'token ${token.trim()}'},
-        )
-        .timeout(timeout);
-    if (res.statusCode == 401 || res.statusCode == 403) {
-      throw RendezvousException('Gitee 令牌无效或没有读权限');
-    }
-    if (res.statusCode != 200) throw RendezvousException('Gitee 账号校验失败（${res.statusCode}）');
-    final body = jsonDecode(res.body);
-    final login = body is Map ? body['login'] : null;
-    if (login is! String || login.isEmpty) throw RendezvousException('Gitee 没有返回账号名');
-    if (login != config.login) {
-      throw RendezvousException('必须使用与桥相同的 Gitee 账号（桥账号：${config.login}）');
-    }
-  } on TimeoutException {
-    throw RendezvousException('Gitee 账号校验超时');
-  } finally {
-    if (owned) httpClient.close();
-  }
 }
 
 Future<RendezvousSnapshot> fetchSnapshot(
@@ -390,24 +366,26 @@ Future<RendezvousSnapshot> fetchSnapshot(
         response.statusCode == 403 ||
         (auth.isEmpty && response.statusCode == 404)) {
       throw RendezvousException(
-        auth.isEmpty ? '会合码仓库是私有的，需要 Gitee 令牌（或改用「用 Gitee 账号自动获取地址」）' : 'Gitee 令牌无效或没有仓库读权限',
+        auth.isEmpty ? L10n.tr('bridge-net.s116') : L10n.tr('bridge-net.s117'),
       );
     }
     if (response.statusCode != 200) {
-      throw RendezvousException('会合点返回 HTTP ${response.statusCode}');
+      throw RendezvousException(
+        L10n.tr('bridge-net.s118', {'status': response.statusCode}),
+      );
     }
     final body = utf8.decode(response.bodyBytes);
     final envelope = auth.isEmpty
         ? (jsonDecode(body) as Object?)
         : decodeContentsEnvelope(body) as Object?;
-    if (envelope is! Map) throw RendezvousException('会合点内容不是 JSON 对象');
+    if (envelope is! Map) throw RendezvousException(L10n.tr('bridge-net.s110'));
     return await decryptEnvelope(config, envelope);
   } on TimeoutException {
-    throw RendezvousException('拉取会合点超时');
+    throw RendezvousException(L10n.tr('bridge-net.s119'));
   } on RendezvousException {
     rethrow;
   } on Object catch (e) {
-    throw RendezvousException('拉取会合点失败：$e');
+    throw RendezvousException(L10n.tr('bridge-net.s120', {'error': e}));
   } finally {
     if (owned) httpClient.close();
   }
@@ -428,9 +406,12 @@ Future<void> _verifyBridgeSignature(
   final sigBytes = base64Url.decode(base64Url.normalize(signature));
   final ok = await Ed25519().verify(
     message,
-    signature: Signature(sigBytes, publicKey: SimplePublicKey(publicBytes, type: KeyPairType.ed25519)),
+    signature: Signature(
+      sigBytes,
+      publicKey: SimplePublicKey(publicBytes, type: KeyPairType.ed25519),
+    ),
   );
-  if (!ok) throw RendezvousException('签名校验失败：这条地址不是桥发出的');
+  if (!ok) throw RendezvousException(L10n.tr('bridge-net.s121'));
 }
 
 Future<RendezvousSnapshot> decryptEnvelope(
@@ -438,25 +419,25 @@ Future<RendezvousSnapshot> decryptEnvelope(
   Map<dynamic, dynamic> envelope,
 ) async {
   final seq = (envelope['seq'] as num?)?.toInt() ?? 0;
-  if (seq <= 0) throw RendezvousException('会合点缺少序号');
+  if (seq <= 0) throw RendezvousException(L10n.tr('bridge-net.s122'));
   final blob = envelope['blob'];
-  if (blob is! Map) throw RendezvousException('会合点缺少密文');
+  if (blob is! Map) throw RendezvousException(L10n.tr('bridge-net.s123'));
   final iv = blob['iv'];
   final ct = blob['ct'];
   if (iv is! String || ct is! String) {
-    throw RendezvousException('密文字段不完整');
+    throw RendezvousException(L10n.tr('bridge-net.s124'));
   }
   if (config.publicKey.isNotEmpty) {
     final sig = envelope['sig'];
     if (sig is! String || sig.isEmpty) {
-      throw RendezvousException('会合点缺少签名（配置码可能过期，请重新导入）');
+      throw RendezvousException(L10n.tr('bridge-net.s125'));
     }
     await _verifyBridgeSignature(config.publicKey, seq, iv, ct, sig);
   }
   final ivBytes = base64Url.decode(iv.padRight((iv.length + 3) & ~3, '='));
   final ctBytes = base64Url.decode(ct.padRight((ct.length + 3) & ~3, '='));
   if (ivBytes.length != 12 || ctBytes.length < 17) {
-    throw RendezvousException('密文长度不对');
+    throw RendezvousException(L10n.tr('bridge-net.s126'));
   }
   final mac = Mac(ctBytes.sublist(ctBytes.length - 16));
   final body = Uint8List.sublistView(ctBytes, 0, ctBytes.length - 16);
@@ -468,10 +449,10 @@ Future<RendezvousSnapshot> decryptEnvelope(
       aad: utf8.encode('dsh-rendezvous-v1|$seq'),
     );
   } on SecretBoxAuthenticationError {
-    throw RendezvousException('密文校验失败（密钥不对，或内容被改过）');
+    throw RendezvousException(L10n.tr('bridge-net.s127'));
   }
   final payload = jsonDecode(utf8.decode(plain));
-  if (payload is! Map) throw RendezvousException('载荷不是 JSON 对象');
+  if (payload is! Map) throw RendezvousException(L10n.tr('bridge-net.s128'));
   final list = payload['addresses'];
   final addresses = <String>[];
   if (list is List) {
@@ -484,11 +465,16 @@ Future<RendezvousSnapshot> decryptEnvelope(
       if (!addresses.contains(url)) addresses.add(url);
     }
   }
-  if (addresses.isEmpty) throw RendezvousException('会合点里没有可用地址');
+  if (addresses.isEmpty) throw RendezvousException(L10n.tr('bridge-net.s129'));
+  final rawIroh = payload['iroh'];
+  final irohTicket = rawIroh is Map
+      ? DshHost.cleanTicket(rawIroh['ticket'])
+      : null;
   final snapshot = RendezvousSnapshot(
     seq: seq,
     addresses: addresses,
     updatedAt: DateTime.now(),
+    irohTicket: irohTicket,
   );
   if (seq >= RendezvousStore.lastSeq) await RendezvousStore._saveLast(snapshot);
   return snapshot;
@@ -525,15 +511,18 @@ String _normalize(String url) => url.trim().replaceAll(RegExp(r'/+$'), '');
 Future<DshHost> applyRendezvous(DshHost host) async {
   final addresses = await resolveRendezvousAddresses(path: host.rendezvousPath);
   if (addresses.isEmpty) return host;
-  final merged = <String>[];
-  for (final url in [...addresses, ...host.candidates]) {
-    final v = _normalize(url);
-    if (v.isEmpty || merged.contains(v)) continue;
-    merged.add(v);
-  }
+  // 合并规则见 mergeEndpointTable：会合地址是桥此刻的真相，优先；
+  // 旧的隧道域名（桥一重启就换）与 iroh 回环地址不再留着拖慢重连。
+  final merged = mergeEndpointTable(
+    addresses,
+    host.candidates,
+    keep: host.baseUrl,
+  );
   final base = _normalize(host.baseUrl);
   return host.copyWith(
-    baseUrl: merged.contains(base) ? base : merged.first,
+    baseUrl: merged.contains(base)
+        ? base
+        : (merged.isEmpty ? host.baseUrl : merged.first),
     endpoints: merged,
   );
 }

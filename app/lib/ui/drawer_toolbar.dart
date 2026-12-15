@@ -8,6 +8,7 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 import '../design/tokens.dart';
+import '../design/l10n.dart';
 import 'brand_mark.dart';
 
 class DrawerToolbar extends StatelessWidget {
@@ -70,19 +71,33 @@ class DrawerToolbar extends StatelessWidget {
                 children: [
                   const SizedBox(width: 6),
                   Flexible(
-                    child: Text(
-                      'dsh-Chat',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: DsTypography.smallStrong.copyWith(
-                        color: colors.labelPrimary,
+                    // 抽屉只有 288 宽，英文「New chat」比「新对话」宽，标题会被
+                    // 挤成「DSH C…」（2026-12-12 真机反馈）。这里改成缩放而不是
+                    // 截断：放得下就原样，放不下整体等比缩一点，始终是完整的品牌名。
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        // 与启动器显示名一致（Android `android:label`、鸿蒙
+                        // `AppScope` 的 `app_name`、iOS `CFBundleDisplayName` 都是
+                        // `DSH Chat`）；这里曾写成 `dsh-Chat`，看起来像另一个应用。
+                        'DSH Chat',
+                        maxLines: 1,
+                        softWrap: false,
+                        style: DsTypography.smallStrong.copyWith(
+                          color: colors.labelPrimary,
+                        ),
                       ),
                     ),
                   ),
                   const SizedBox(width: DsSpacing.drawerToolbarGap),
                   // 手机抽屉只留「切换主机」一个圆钮。工作区范围由下面
                   // 「全部对话 ⌄」那一行管，不再重复放按钮。
-                  _round(Icons.swap_horiz, '切换主机', onSwitchHost),
+                  _round(
+                    Icons.swap_horiz,
+                    L10n.tr('sessions.s72'),
+                    onSwitchHost,
+                  ),
                 ],
               ),
             ),
@@ -105,12 +120,10 @@ class _NewChatCapsule extends StatelessWidget {
   Widget build(BuildContext context) {
     return Semantics(
       button: true,
-      label: '新对话',
+      label: L10n.tr('sessions.s106'),
       child: Material(
         color: colors.brand,
-        borderRadius: BorderRadius.circular(
-          DsSpacing.drawerNewChatHeight / 2,
-        ),
+        borderRadius: BorderRadius.circular(DsSpacing.drawerNewChatHeight / 2),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
@@ -123,14 +136,10 @@ class _NewChatCapsule extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
-                    Icons.edit_outlined,
-                    size: 16,
-                    color: colors.onBrand,
-                  ),
+                  Icon(Icons.edit_outlined, size: 16, color: colors.onBrand),
                   const SizedBox(width: DsSpacing.drawerNewChatIconGap),
                   Text(
-                    '新对话',
+                    L10n.tr('sessions.s106'),
                     style: DsTypography.small.copyWith(
                       color: colors.onBrand,
                       fontWeight: FontWeight.w600,

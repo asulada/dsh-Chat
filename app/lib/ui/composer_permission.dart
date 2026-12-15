@@ -6,7 +6,7 @@ part of 'composer.dart';
 /// 权限档位与选图——两项都是输入条上的次级交互，放一起便于守 §7 行数。
 extension _ComposerPermission on ComposerState {
   /// 「+」圆钮：弹附件面板（2026-11-22，对齐 dsh-Go `plus_panel.dart`）。
-  /// 面板里选「相册」再走回 [_pickImages]（可多选）、「文件」走 `@` 提及插入。
+  /// 面板里选「相册」再走回 [_pickImage]、「文件」走 `@` 提及插入。
   Future<void> _openPlusPanel() async {
     final action = await showPlusPanel(
       context,
@@ -15,7 +15,7 @@ extension _ComposerPermission on ComposerState {
       permissionLabel: () => _plusPermissionValue,
       onPickPermission: _pickPermission,
       onPlanChanged: _setPlanMode,
-      modelLabel: widget.modelLabel ?? '默认',
+      modelLabel: widget.modelLabel ?? L10n.tr('composer.s31'),
       presetLabel: widget.presetLabel,
       onPickModel: widget.onPickModel == null
           ? null
@@ -45,9 +45,11 @@ extension _ComposerPermission on ComposerState {
     if ((widget.sessionId ?? '').isEmpty) {
       final pending = widget.pendingPermissionLabel;
       if (pending != null && pending.isNotEmpty) return pending;
-      return '默认';
+      return L10n.tr('composer.s31');
     }
-    return (widget.currentPermission ?? '').isEmpty ? '默认' : _permissionLabel;
+    return (widget.currentPermission ?? '').isEmpty
+        ? L10n.tr('composer.s31')
+        : _permissionLabel;
   }
 
   /// 面板「计划模式」开关：命令走 `ChatState.runCommand`（`/plan` / `/plan off`，
@@ -66,32 +68,31 @@ extension _ComposerPermission on ComposerState {
       if (onPending == null) return;
       onPending(on);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(on ? '已开启计划模式，创建会话后生效' : '已关闭计划模式，创建会话后生效')),
+        SnackBar(
+          content: Text(on ? L10n.tr('composer.s39') : L10n.tr('composer.s40')),
+        ),
       );
       return;
     }
     widget.onCommand(on ? '/plan' : '/plan off');
   }
 
-  /// 相册选图（2026-12-05 起支持多选：系统选择器一次可以勾多张）。
-  ///
-  /// 逐张走既有预处理（原生侧已按字节定类型并转码 → [resolvePickedImage] 复核 →
-  /// [pickComposerImage] 读字节存 base64），单张失败只跳过这一张：
-  /// - 去重按字节内容判（[sameComposerImage]，真机反馈 2026-11-30「能重复添加
-  ///   相同文件」），同一张图在同一批里勾两次也只留一条；
-  /// - 条数上限 [_maxImages] 由剩余空位算出来传给原生，多勾的由客户端截住，
-  ///   并给一句说明——静默少图比报错更难查。
+  /// 相册：多选（2026-12-08）——按剩余空位传 limit，一次选到的图按勾选顺序
+  /// 追加；单张失败只提示、不影响同批其它张。
   Future<void> _pickImages() async {
     final remaining = ComposerState._maxImages - _pendingImages.length;
     if (remaining <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('一条消息最多带 ${ComposerState._maxImages} 张图片')),
+        SnackBar(
+          content: Text(
+            L10n.tr('composer.s41', {'count': ComposerState._maxImages}),
+          ),
+        ),
       );
       return;
     }
     final picked = await DshPlatform.pickImages(limit: remaining);
     if (picked == null || picked.isEmpty || !mounted) return;
-
     final added = <_PendingImage>[];
     final notes = <String>[];
     for (final p in picked) {
@@ -106,17 +107,14 @@ extension _ComposerPermission on ComposerState {
         continue;
       }
       if (_pendingImages.length + added.length >= ComposerState._maxImages) {
-        notes.add('一条消息最多带 ${ComposerState._maxImages} 张图片');
+        notes.add(L10n.tr('composer.s41', {'count': ComposerState._maxImages}));
         break;
       }
       final img = await pickComposerImage(p, resolved.mediaType!);
-      if (img == null) {
-        notes.add('读不到「${p['name'] ?? '这张图'}」的字节');
-        continue;
-      }
+      if (img == null) continue;
       if (_pendingImages.any((e) => sameComposerImage(e, img)) ||
           added.any((e) => sameComposerImage(e, img))) {
-        notes.add('「${img.name}」已经在待发送列表里了');
+        notes.add(L10n.tr('composer.imageDup', {'name': img.name}));
         continue;
       }
       added.add(img);
@@ -134,7 +132,7 @@ extension _ComposerPermission on ComposerState {
           content: Text(
             notes.length == 1
                 ? notes.first
-                : '${notes.first}（另有 ${notes.length - 1} 张未加入）',
+                : '${notes.first}${L10n.tr('composer.imageMore', {'count': notes.length - 1})}',
           ),
         ),
       );
@@ -152,8 +150,11 @@ extension _ComposerPermission on ComposerState {
       options = parsePermissionCatalog(raw).switchable;
     } on RequestException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('权限档位获取失败：${e.message}')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(L10n.tr('composer.s42', {'message': e.message})),
+          ),
+        );
       }
       return;
     } finally {
@@ -185,11 +186,13 @@ extension _ComposerPermission on ComposerState {
       if (onPending != null) {
         onPending(selected);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('已选择「${selected.label}」，创建会话后生效')),
+          SnackBar(
+            content: Text(L10n.tr('composer.s43', {'label': selected.label})),
+          ),
         );
       } else {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('请先打开一个会话再切换权限档位')));
+            .showSnackBar(SnackBar(content: Text(L10n.tr('composer.s44'))));
       }
       return;
     }
@@ -200,13 +203,19 @@ extension _ComposerPermission on ComposerState {
     try {
       await widget.gateway!.setPermission(sid, selected.value);
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('权限已切换为「${selected.label}」')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(L10n.tr('composer.s45', {'label': selected.label})),
+          ),
+        );
       }
     } on RequestException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('切换失败：${e.message}')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(L10n.tr('composer.s17', {'message': e.message})),
+          ),
+        );
       }
     }
   }
@@ -236,7 +245,7 @@ class _PermissionSheet extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.all(DsSpacing.settingsCardPadH),
             child: Text(
-              '会话权限档位',
+              L10n.tr('composer.s46'),
               style: DsTypography.baseStrong.copyWith(
                 color: colors.labelPrimary,
               ),

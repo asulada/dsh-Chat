@@ -20,20 +20,27 @@ import 'bridge/credentials.dart';
 import 'bridge/device.dart';
 import 'bridge/device_tools_binder.dart';
 import 'bridge/device_tools_controller.dart';
+import 'bridge/bridge_version.dart';
 import 'bridge/dlog.dart';
+import 'bridge/error_capture.dart';
 import 'bridge/gateway.dart';
+import 'bridge/gitee_account.dart';
 import 'bridge/host_connect.dart';
 import 'bridge/hosts.dart';
 import 'bridge/notify.dart';
 import 'design/app_settings.dart';
 import 'design/tokens.dart';
+import 'ui/perf_probe.dart';
 import 'ui/chat_page.dart';
 import 'ui/chat_state.dart';
 import 'ui/connect_page.dart';
+import 'ui/connect_progress.dart';
 import 'ui/consent_gate.dart';
+import 'ui/host_picker.dart';
 import 'ui/notify_prefs.dart';
 import 'ui/notify_watcher.dart';
 import 'ui/update_prompt.dart';
+import 'design/l10n.dart';
 import 'ui/settings_page.dart';
 
 Future<void> main() async {
@@ -43,72 +50,22 @@ Future<void> main() async {
   // 鸿蒙端只有原生能给出绝对路径（DshDevice.filesDir）。
   await DshDevice.init();
   DshLog.init(DshLog.resolvePath(filesDir: DshDevice.filesDir));
-  // 界面抛错的口子（2026-12-12 真机「展开思考后正文全灰、无法恢复」）：
-  // release 版默认的 ErrorWidget 是一块**没有文字的纯灰方块**——用户看不出
-  // 出了什么事、也没有恢复入口；真机上的 FlutterError 又只进 logcat（vivo
-  // 会滤掉），`dsh.log` 里一片空白，事后无从查起。所以错误要同时落日志、
-  // 坏掉的这块要换成带文字的提示条。
-  _installErrorHooks();
-  // 图片磁盘缓存落在同一个私有目录下（`<filesDir>/asset_cache`）；拿不到目录就不缓存。
+  // release 包出错时默认只剩一块灰（#C4C4C4），异常本身被吞掉。装上钩子：
+  // 异常写进 dsh.log（设置页可读），错误块上也画出摘要。必须在 runApp 之前。
+  ErrorCapture.install();
+  // 正文图片磁盘缓存落在同一个私有目录下（asset_cache/）；拿不到 filesDir
+  // 时为 null，取图退化为分层直取。Android 原生通道不实现 filesDir，
+  // 用与 DshLog 相同的私有目录兜底（否则缓存永远显示「未启用」）。
   AssetCache.init(filesDir: DshDevice.filesDir);
   // 偏好异步加载（失败保留默认，绝不让聊天页起不来）；load() 末尾 notifyListeners
   // 会触发这里的监听，把持久化的开关同步给 DshLog / AssetCache 这两个静态闸门。
   appSettings.addListener(_syncSettings);
   appSettings.load();
+  // 界面语言：先恢复三档偏好，再加载中英字典（asset 失败退化成键名，不阻塞启动）。
+  await LocaleController.instance.load();
+  await L10n.init();
   runApp(const DshChatApp());
-}
-
-/// 界面抛错的两个出口：写日志 + 换掉那块无字的灰方块。
-void _installErrorHooks() {
-  final previous = FlutterError.onError;
-  FlutterError.onError = (details) {
-    try {
-      DshLog.w('flutter error: ${details.exceptionAsString()}');
-      final lib = details.library;
-      if (lib != null && lib.isNotEmpty) DshLog.w('flutter error at $lib');
-    } catch (_) {
-      // 记日志本身不能再抛（此时框架已经很脆）。
-    }
-    previous?.call(details);
-  };
-  ErrorWidget.builder = (details) {
-    var message = '界面渲染出错（切到别的会话再回来可恢复）';
-    try {
-      final text = details.exceptionAsString().trim();
-      if (text.isNotEmpty) message = '$message\n${text.split('\n').first}';
-    } catch (_) {
-      // 连异常文本都取不到就用上面那句默认文案。
-    }
-    return _ErrorPanel(message: message);
-  };
-}
-
-/// 出错占位条：替掉 release 版那块没字的纯灰方块。
-///
-/// 刻意不碰 token / 主题 / MediaQuery / Directionality 继承：它只在框架已经很
-/// 脆的时候被构造，少一个依赖就少一次二次崩溃的机会（官方对 ErrorWidget 也
-/// 是同一条口径）。
-class _ErrorPanel extends StatelessWidget {
-  const _ErrorPanel({required this.message});
-
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.ltr,
-      child: Container(
-        color: DsPalette.c75,
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-        child: Text(
-          message,
-          maxLines: 3,
-          overflow: TextOverflow.ellipsis,
-          style: DsTypography.caption.copyWith(color: DsPalette.c700),
-        ),
-      ),
-    );
-  }
+  DsPerfProbe.start();
 }
 
 void _syncSettings() {
@@ -122,7 +79,7 @@ class DshChatApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: appSettings,
+      listenable: Listenable.merge([appSettings, LocaleController.instance]),
       builder: (context, _) => MaterialApp(
         title: 'DSH Chat',
         debugShowCheckedModeBanner: false,
@@ -134,7 +91,7 @@ class DshChatApp extends StatelessWidget {
           GlobalCupertinoLocalizations.delegate,
         ],
         supportedLocales: const [Locale('zh'), Locale('en')],
-        locale: const Locale('zh'),
+        locale: LocaleController.instance.locale,
         theme: _theme(DsColors(false)),
         darkTheme: _theme(DsColors(true)),
         themeMode: _toThemeMode(appSettings.themeMode),
@@ -263,7 +220,7 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
           r.gateway.dispose();
           return;
         }
-        _onReady(r.gateway);
+        _onReady(r.gateway, host: r.host);
         return;
       }
       final gateway = GatewayClient(baseUrl: base)..token = token;
@@ -275,7 +232,7 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
     }
   }
 
-  void _onReady(GatewayClient gateway) {
+  void _onReady(GatewayClient gateway, {DshHost? host}) {
     // 手机能力（device-tools）：每次网关就绪都重建——租约按连接记，重连必须重新登记。
     // 没有原生实现的平台（桌面/iOS 未做）由 binder 自己降级，不登记也不报错。
     _deviceTools?.dispose();
@@ -286,6 +243,8 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
     _deviceTools = binder;
     unawaited(binder.start());
     final state = ChatState(gateway)..deviceTools = binder;
+    final hostName = host?.displayName.trim() ?? '';
+    if (hostName.isNotEmpty) state.hostLabel = hostName;
     _notifyWatcher?.dispose();
     _notifyWatcher = NotifyWatcher(state)
       ..onOpenSession = (sid) => state.openSessionById(sid);
@@ -319,6 +278,192 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
       return;
     }
     unawaited(state.openSessionById(sid));
+  }
+
+  /// 抽屉「切换主机」：本机已配对的主机 + 账号下发现但还没配对的桥，点一台换过去。
+  Future<void> _openHosts() async {
+    final hosts = await DshHosts.load();
+    // 账号下发现的桥要一起列：只列本地记录的话，刚在连接页发现第二台，
+    // 抽屉里却看不见它（真机反馈「列表加载」）。
+    var discovered = const <GiteeDiscovery>[];
+    try {
+      discovered = await discoverRendezvousHosts();
+    } on Object {
+      // 没登录 Gitee / 断网：只列本地已配对的主机，不打扰。
+    }
+    if (!mounted) return;
+    final choice = await showHostPicker(
+      context,
+      colors: widget.colors,
+      hosts: hosts,
+      discovered: discovered,
+      currentBaseUrl: _gateway?.baseUrl,
+    );
+    if (!mounted || choice == null) return;
+    if (choice.add) {
+      _openConnectPage();
+      return;
+    }
+    if (choice.remove) {
+      final host = choice.host;
+      if (host == null) return;
+      await DshHosts.remove(host);
+      if (!mounted) return;
+      unawaited(_openHosts());
+      return;
+    }
+    final found = choice.discovered;
+    if (found != null) {
+      await _pairAndSwitch(found);
+      return;
+    }
+    final host = choice.host;
+    if (host == null) return;
+    await _switchToHost(host);
+  }
+
+  /// 连上并替换当前连接：先让 ChatPage 绑上新状态，下一帧再拆旧的。
+  ///
+  /// 旧顺序是「先 dispose 旧的、再 setState」—— ChatPage 还挂着旧状态的监听，
+  /// 旧网关也在同一帧被关掉，切换后界面空白/报错就出在这里。
+  void _replaceConnection(GatewayClient gateway, {DshHost? host}) {
+    final oldState = _chatState;
+    final oldGateway = _gateway;
+    _onReady(gateway, host: host);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      oldState?.dispose();
+      oldGateway?.dispose();
+    });
+  }
+
+  /// 连一次主机并播出「四步进度」面板。
+  ///
+  /// 进度不是定时器猜的：`ConnectPhase` 由 `connectHost`/`pairDiscoveredBridge`
+  /// 在探活、选中地址、握手、iroh 隧道处真实回调；最后一步「读取工作区」
+  /// 等 `loadSessions()` 真跑完才算完成（用户 2026-12-10：切换服务端要能看到卡在哪）。
+  Future<void> _connectWithProgress(
+    String hostName,
+    Future<HostConnectResult> Function(ConnectPhaseSink onPhase) run,
+  ) async {
+    final sheet = ConnectProgressHost(
+      context,
+      widget.colors,
+      hostName: hostName,
+    )..open();
+    final progress = sheet.progress;
+    try {
+      // 兜底超时：换主机要探活 + 逐条重试，慢网络下能拖几分钟；
+      // 面板不能无限挂着（真机反馈 2026-12-12：会话已拉完，面板还卡在第三步）。
+      final result = await run(progress.go).timeout(
+        const Duration(seconds: 90),
+        onTimeout: () => throw HostConnectException(L10n.tr('shell.s1')),
+      );
+      if (!mounted) {
+        result.gateway.dispose();
+        return;
+      }
+      _replaceConnection(result.gateway, host: result.host);
+      progress.go(ConnectPhase.loadWorkspace);
+      unawaited(_fillBridgeVersion(progress, result.gateway.baseUrl));
+      try {
+        // 会话列表是「读取工作区」这一步的内容，它卡住同样不该把面板拖住。
+        final state = _chatState;
+        if (state != null) {
+          await state.loadSessions().timeout(const Duration(seconds: 12));
+        }
+      } on Object {
+        // 会话拉失败不该把「已连上」判成失败：聊天页自身有重试入口。
+      }
+      if (!mounted) return;
+      progress.allDone();
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+    } on Object catch (e) {
+      progress.fail(e);
+      // 停一下让用户看清卡在哪一步，再交给调用方弹 SnackBar。
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+      rethrow;
+    } finally {
+      await sheet.close();
+    }
+  }
+
+  /// 版本行是锦上添花：读不到就留空，不阻塞连接。
+  Future<void> _fillBridgeVersion(
+    ConnectProgress progress,
+    String baseUrl,
+  ) async {
+    final v = await fetchRunningBridgeVersion(baseUrl);
+    if (v != null && v.isNotEmpty) {
+      progress.setVersionLine(L10n.tr('shell.s2', {'v': v}));
+    }
+  }
+
+  /// 账号下发现、本机还没配对的桥：自动配对 → 连上 → 替换当前连接。
+  Future<void> _pairAndSwitch(GiteeDiscovery found) async {
+    final name = found.deviceName.isEmpty
+        ? L10n.tr('shell.s3')
+        : found.deviceName;
+    try {
+      await _connectWithProgress(name, (onPhase) async {
+        final r = await pairDiscoveredBridge(found, onPhase: onPhase);
+        await DshCredentials.save(
+          baseUrl: r.host.baseUrl,
+          token: r.host.token ?? '',
+        );
+        await DshHosts.upsert(r.host);
+        return r;
+      });
+    } on Object catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(L10n.tr('shell.s4', {'name': name, 'e': e}))),
+      );
+    }
+  }
+
+  /// 换一台主机：只认这台自己的令牌（拿当前那台的令牌去连另一台必然 4001）。
+  Future<void> _switchToHost(DshHost host) async {
+    final token = (host.token ?? '').trim();
+    if (token.isEmpty) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(L10n.tr('shell.s5'))));
+      _openConnectPage();
+      return;
+    }
+    final name = host.displayName.isEmpty
+        ? L10n.tr('shell.s6')
+        : host.displayName;
+    try {
+      await _connectWithProgress(name, (onPhase) async {
+        final r = await connectHost(
+          host.copyWith(token: token),
+          onPhase: onPhase,
+        );
+        await DshCredentials.save(baseUrl: r.host.baseUrl, token: token);
+        await DshHosts.upsert(r.host);
+        return r;
+      });
+    } on Object catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(L10n.tr('shell.s4', {'name': name, 'e': e}))),
+      );
+    }
+  }
+
+  /// 从主机列表进「添加主机」：配对成功后直接替换当前会话。
+  void _openConnectPage() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (routeContext) => ConnectPage(
+          colors: widget.colors,
+          onReady: (gateway, host) {
+            Navigator.of(routeContext).pop();
+            _replaceConnection(gateway, host: host);
+          },
+        ),
+      ),
+    );
   }
 
   /// 从抽屉进入设置页；设置页只读展示 hello 帧里的连接/设备信息。
@@ -356,9 +501,13 @@ class _AppRootState extends State<_AppRoot> with WidgetsBindingObserver {
         state: chatState,
         colors: widget.colors,
         onOpenSettings: _openSettings,
+        onSwitchHost: _openHosts,
       );
     }
-    return ConnectPage(onReady: _onReady, colors: widget.colors);
+    return ConnectPage(
+      onReady: (gateway, host) => _replaceConnection(gateway, host: host),
+      colors: widget.colors,
+    );
   }
 
   @override

@@ -8,8 +8,12 @@
 //   - 同时只跟踪一个块：展开新块时旧块解除锁定但保持展开；
 //   - 点顶栏「收起」后由列表侧补偿滚动位置，视线不跳。
 
+import 'package:dshchat/bridge/history_page.dart';
+import 'package:dshchat/bridge/tool_call.dart';
+import 'package:dshchat/design/app_settings.dart';
 import 'package:dshchat/design/tokens.dart';
 import 'package:dshchat/ui/chat_sticky_collapse.dart';
+import 'package:dshchat/ui/process_group.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -34,8 +38,9 @@ void main() {
           title: '已执行 3 步',
           onCollapse: () => expanded = false,
           isExpanded: () => expanded,
-          headerKey: GlobalKey(),
-          bodyKey: GlobalKey(),
+          measureHeader: (_) => null,
+        headerContext: () => null,
+          bodyKey: const ValueKey<String>('b'),
         ),
       );
       expect(host.trackedEntry, isNull);
@@ -59,8 +64,9 @@ void main() {
           title: 'A',
           onCollapse: () => aOpen = false,
           isExpanded: () => aOpen,
-          headerKey: GlobalKey(),
-          bodyKey: GlobalKey(),
+          measureHeader: (_) => null,
+        headerContext: () => null,
+          bodyKey: const ValueKey<String>('b'),
         ),
       );
       host.registerStickyBlock(
@@ -69,8 +75,9 @@ void main() {
           title: 'B',
           onCollapse: () => bOpen = false,
           isExpanded: () => bOpen,
-          headerKey: GlobalKey(),
-          bodyKey: GlobalKey(),
+          measureHeader: (_) => null,
+        headerContext: () => null,
+          bodyKey: const ValueKey<String>('b'),
         ),
       );
 
@@ -92,8 +99,9 @@ void main() {
           title: 'T',
           onCollapse: () => open = false,
           isExpanded: () => open,
-          headerKey: GlobalKey(),
-          bodyKey: GlobalKey(),
+          measureHeader: (_) => null,
+        headerContext: () => null,
+          bodyKey: const ValueKey<String>('b'),
         ),
       );
       host.trackStickyBlock('g');
@@ -112,8 +120,9 @@ void main() {
           title: 'T',
           onCollapse: () {},
           isExpanded: () => true,
-          headerKey: GlobalKey(),
-          bodyKey: GlobalKey(),
+          measureHeader: (_) => null,
+        headerContext: () => null,
+          bodyKey: const ValueKey<String>('b'),
         ),
       );
       host.trackStickyBlock('g');
@@ -124,17 +133,22 @@ void main() {
       expect(host.stickyVisible, isFalse);
     });
 
-    test('展开体的定位键按 key 稳定', () {
+    test('展开体的定位键按 key 值相等，且不再是 GlobalKey', () {
+      // GlobalKey 在 sliver 子项里会被框架 retake（灰块根因，报告 §12）；
+      // 现在只留 ValueKey，量高度靠遍历元素树。
       final host = _Host();
       final k1 = host.stickyBodyKey('g');
       final k2 = host.stickyBodyKey('g');
-      expect(identical(k1, k2), isTrue);
-      expect(identical(k1, host.stickyBodyKey('h')), isFalse);
+      expect(k1, isA<ValueKey<String>>());
+      expect(k1, isNot(isA<GlobalKey>()));
+      expect(k1, k2, reason: '同一个块要能按值找回同一个元素');
+      expect(k1 == host.stickyBodyKey('h'), isFalse);
     });
   });
 
   group('StickyCollapseBar', () {
     testWidgets('显示标题与「收起」按钮，点击收起回调', (tester) async {
+      // 点「收起」要真的回调出来（顶栏唯一的功能按钮）。
       var collapsed = false;
       await tester.pumpWidget(
         MaterialApp(
@@ -154,6 +168,85 @@ void main() {
       await tester.tap(find.text('收起'));
       await tester.pump();
       expect(collapsed, isTrue);
+    });
+  });
+
+  test('标题行被回收后仍保持跟踪（顶栏不闪没）', () {
+    final host = _Host();
+    host.setStickyVisible(true);
+    host.registerStickyBlock(
+      'k1',
+      StickyBlockEntry(
+        title: '运行命令 · 长输出',
+        onCollapse: () {},
+        isExpanded: () => true,
+        measureHeader: (_) => null,
+        headerContext: () => null,
+        bodyKey: const ValueKey<String>('b'),
+      ),
+    );
+    host.trackStickyBlock('k1');
+    expect(host.trackedEntry, isNotNull);
+
+    host.detachStickyHeader('k1');
+    expect(host.trackedEntry, isNotNull, reason: '被跟踪的块不能因为行回收而丢');
+    expect(host.stickyTrackedKey, 'k1');
+    expect(host.stickyTitle, '运行命令 · 长输出');
+
+    // 未被跟踪的块：行回收就清掉，避免登记表只涨不落。
+    host.registerStickyBlock(
+      'k2',
+      StickyBlockEntry(
+        title: 'x',
+        onCollapse: () {},
+        isExpanded: () => true,
+        measureHeader: (_) => null,
+        headerContext: () => null,
+        bodyKey: const ValueKey<String>('b'),
+      ),
+    );
+    host.detachStickyHeader('k2');
+    expect(host.stickyTrackedKey, 'k1');
+  });
+
+  group('组收起时解钉', () {
+    testWidgets('收起工具组后粘性条不再挂着', (tester) async {
+      final host = _Host();
+      // 模拟组内某条命令行已展开并被跟踪
+      host.trackStickyBlock('toolc1');
+      host.setStickyVisible(true);
+      expect(host.stickyTrackedKey, 'toolc1');
+
+      final group = ChatMessage(
+        role: 'process',
+        text: '',
+        seq: 1,
+        toolCalls: [
+          ToolCallInfo(callId: 'c1', name: 'bash', phrases: ['执行了命令']),
+        ],
+      );
+      var toggled = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DsProcessGroup(
+              group: group,
+              colors: const DsColors(false),
+              detail: WorkStepsDetail.detailed,
+              expanded: true,
+              stickyState: host,
+              onToggle: () => toggled++,
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.byType(InkWell).first);
+      await tester.pump();
+
+      expect(toggled, 1, reason: '仍然要把折叠动作转给上层');
+      expect(host.stickyTrackedKey, isNull, reason: '收起后不该再跟踪任何块');
+      expect(host.stickyVisible, isFalse);
     });
   });
 }

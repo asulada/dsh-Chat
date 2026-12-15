@@ -30,7 +30,7 @@ object PlatformFile {
     }
 
     private fun uriFor(context: Context, file: File) =
-        FileProvider.getUriForFile(context, "com.dsh.dshchat.fileprovider", file)
+        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
 
     /**
      * 失败原因写进 App 自己的 dsh.log（2026-12-04）。

@@ -15,6 +15,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// 设置页按分类折叠：诊断项在「诊断与关于」分类里，先展开它。
+Future<void> _openDiag(WidgetTester tester) async {
+  final header = find.text('诊断与关于');
+  await tester.ensureVisible(header);
+  await tester.pumpAndSettle();
+  await tester.tap(header);
+  await tester.pumpAndSettle();
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -54,6 +63,7 @@ void main() {
         ),
       ),
     );
+    await _openDiag(tester);
     final row = find.text('读取诊断日志');
     await tester.ensureVisible(row);
     await tester.tap(row);
@@ -86,6 +96,7 @@ void main() {
         ),
       ),
     );
+    await _openDiag(tester);
     final row = find.text('清理诊断日志');
     await tester.ensureVisible(row);
     await tester.tap(row);
@@ -126,6 +137,7 @@ void main() {
         ),
       ),
     );
+    await _openDiag(tester);
     final row = find.text('清理诊断日志');
     await tester.ensureVisible(row);
     await tester.tap(row);

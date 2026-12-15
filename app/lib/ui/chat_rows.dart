@@ -8,6 +8,7 @@
 
 import 'package:flutter/foundation.dart';
 
+import 'package:dshchat/bridge/dlog.dart';
 import 'package:dshchat/bridge/models.dart';
 import 'package:dshchat/design/app_settings.dart';
 import 'package:dshchat/ui/chat_expand_state.dart';
@@ -212,6 +213,19 @@ final class StreamingProcessRow extends ChatRow {
   bool get cacheable => false;
 }
 
+/// 流式思考：**排在流式工具组前面**（2026-12-10 用户口径：思考过程中调用的
+/// 命令要显示在思考下面，不能盖在思考上面）。思考结束（正文开始）后这一行
+/// 收成一行摘要，命令组仍在它下面，页面高度自然回落。
+final class StreamingThinkingRow extends ChatRow {
+  const StreamingThinkingRow();
+
+  @override
+  String get key => 'sth';
+
+  @override
+  bool get cacheable => false;
+}
+
 /// 流式正文。
 final class StreamingTextRow extends ChatRow {
   const StreamingTextRow();
@@ -253,6 +267,7 @@ class ChatRowsInput {
     required this.hasMoreHistory,
     required this.historyTruncated,
     required this.streamingProcess,
+    required this.streamReasoning,
     required this.maxTokensNotice,
     required this.linkError,
     this.errorRetry,
@@ -264,6 +279,8 @@ class ChatRowsInput {
   final bool hasMoreHistory;
   final bool historyTruncated;
   final ChatMessage? streamingProcess;
+  /// 本轮还在输出的思考文本（空 = 没有思考，不出思考行）。
+  final String streamReasoning;
   final bool maxTokensNotice;
   final String? linkError;
 
@@ -280,6 +297,7 @@ class ChatRowsInput {
     hasMoreHistory,
     historyTruncated,
     streamingProcess == null ? 0 : identityHashCode(streamingProcess),
+    streamReasoning,
     maxTokensNotice,
     linkError,
     errorRetry != null,
@@ -329,6 +347,11 @@ List<ChatRow> deriveRows(ChatRowsInput input) {
     }
   }
 
+  // 顺序：思考 → 工具组 → 正文。思考在上面（它在描述「为什么调用」），
+  // 命令跟在下面；思考结束自动收成一行，页面随之回缩。
+  if (input.streaming && input.streamReasoning.trim().isNotEmpty) {
+    rows.add(const StreamingThinkingRow());
+  }
   final streamingGroup = input.streamingProcess;
   if (streamingGroup != null) rows.add(StreamingProcessRow(streamingGroup));
   if (input.streaming) rows.add(const StreamingTextRow());
@@ -336,7 +359,61 @@ List<ChatRow> deriveRows(ChatRowsInput input) {
   final error = input.linkError;
   if (error != null) rows.add(LinkErrorRow(error, onRetry: input.errorRetry));
 
-  return rows;
+  return _dedupe(_liftTurnEnd(rows));
+}
+
+/// 轮尾摘要行（`已完成 · N 次工具调用 · M 条消息`）挪到**这一轮工具组的上方**。
+///
+/// 2026-12-13 用户口径：「已完成这行挪到工具组上面才合理」。原来它排在整轮最后一条
+/// 消息之后 —— 回复一长，摘要就被挤到屏幕外，既看不出这一轮干了多少活，也和它概括的
+/// 那堆工具组隔了半屏。挪到该轮**第一个过程组之前**当抬头用；
+/// 改动卡 / 生成卡仍留在轮尾（它们描述结果，不是过程）。
+List<ChatRow> _liftTurnEnd(List<ChatRow> rows) {
+  final out = List<ChatRow>.of(rows);
+  for (var i = 0; i < out.length; i++) {
+    final row = out[i];
+    if (row is! TurnEndRow) continue;
+    final turn = row.turn;
+    var target = -1;
+    for (var j = 0; j < i; j++) {
+      final candidate = out[j];
+      if (candidate is! ProcessRow) continue;
+      if (candidate.index < turn.start || candidate.index >= turn.end) continue;
+      target = j;
+      break;
+    }
+    if (target < 0) continue; // 没有过程组（理论上不会走到，出这行前已判过）
+    out.removeAt(i);
+    out.insert(target, row);
+  }
+  return out;
+}
+
+/// 行 key 必须唯一。
+///
+/// 列表侧把 `rows[i].key` 当成行标识喂给 `_rowKeys`（行级 GlobalKey，目录跳转
+/// 量位置用），`_index` 也是拿它建表。两行撞同一个 key 的后果不是「跳错位置」
+/// 这种小事，而是**同一个 GlobalKey 同时挂在两个位置**——框架报
+/// 「Duplicate GlobalKey detected in widget tree」，随后元素树的停用登记被打乱，
+/// 之后每一帧都撞 `_InactiveElements.remove` / `_activateRecursively` 断言，
+/// release 下表现成「某块内容永远画不出来、要重启 App」。
+///
+/// 真机现场（2026-12-12 21:33，鸿蒙）：`ar1499` 与 `sth` 两种 key 各撞过，
+/// 灰块就是这条链路的下游。撞 key 的典型来源是**同一轮的消息在过渡期出现两份**
+/// （本地回声 + 历史快照，或消息表被重复并回），于是 `turnsOf` 切出两个 start
+/// 相同（或 anchorSeq 相同）的轮。这里以「先到先得」收口：保住列表本身可渲染，
+/// 撞了就记一条日志，别让整页跟着躺。
+List<ChatRow> _dedupe(List<ChatRow> rows) {
+  final seen = <String>{};
+  final out = <ChatRow>[];
+  for (final row in rows) {
+    if (!seen.add(row.key)) {
+      DshLog.w('rows: 丢弃重复行 key=${row.key} (${row.runtimeType})');
+      continue;
+    }
+    out.add(row);
+  }
+  return out.length == rows.length ? rows : out;
 }
 
 /// 一条消息对应哪一行。

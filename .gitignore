@@ -28,6 +28,11 @@ app/ios/.symlinks/
 app/ios/Flutter/App.framework
 app/ios/Flutter/Flutter.framework
 
+# ── AGC 发版材料（**绝不入库**）─────────────────────────────────────────────
+# 2026-12-13 用户口径：AGC 发版用到的东西都放仓库目录 `agc/` 下（素材/截图/.app/提交记录），
+# 但**不上传 git** —— 里面有主体实名、资质与证件号。
+/agc/
+
 # ── ref/ 派生产物 ──────────────────────────────────────────────────────────
 # ref/ 是设计基准素材（官方 App 截图、样式、真实链路 JSON），**要入库**；
 # 下面这些是从官方 APK 里机械解包/转储出来的中间产物，体积大且可 100% 复现，
@@ -59,6 +64,9 @@ Thumbs.db
 .c3
 ── Flutter 产物（真机联调时 gradle 在 app/android/build 落的中间产物，非源码）──
 app/android/build/
+# iroh JNI 原生库：由 scripts/build-iroh-android.sh 从 dsh-remote-bridge/iroh-serve 编出来
+# （7–12 MB，跟着上游 crate 变），不入库；打 APK 前必须先跑那个脚本。
+app/android/app/src/main/jniLibs/
 
 # 发版产物（73MB APK 不入库，只留 SHA256SUMS.txt 供 tag 内 cmp 校验）
 artifacts/*.apk
@@ -113,3 +121,5 @@ DSH-CHAT自评估.pdf
 .codegraph/
 .memory/
 .dsh-mobile/
+# iroh 隧道原生库（鸿蒙）：scripts/build-iroh-ohos.sh 交叉编译产物，7.2 MB，不入库
+app/ohos/entry/libs/arm64-v8a/libiroh_bridge.so
