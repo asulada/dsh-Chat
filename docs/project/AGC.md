@@ -149,3 +149,17 @@ node agc/tmp/agc-http.js PUT '/api/publish/v3/app-info?appId=<appId>&releaseType
 **API 够不到、只能控制台做的**：① 版权信息/资质附件（`《安全评估报告》`+平台审核通过截图、
 AI 标识截图，见 `publish qual-dependent` 的 `100012/100013/100219`）；
 ② 备案信息核对与"单机/服务器不在大陆"勾选；③ 提审时随版本附的资质材料。
+
+## 7. 二次驳回教训（2026-12-15）
+
+- **资质任务 `state=1`（审核中）时不要提版**：版本审核不会等资质审核，会按「缺材料」驳回；
+  等 `qual-query` 出现 `state=2` 再提交。任务号、tagId 写进报告。
+- **「服务器不在中国大陆」不能对境内主体勾**：开发者主体与服务都在境内时必须走工信部
+  APP 备案（接入商办理），拿到备案号后填「备案信息」并校验；公安联网备案不替代它。
+- **会合仓库里的 Quick Tunnel 域名会随 bridge 重启更换**：旧域名直接 530，审核员按
+  备注测试时会「配对失败」。审核周期内需固定公网入口（Named Tunnel + 自有域名），
+  或在备注中给出当次实测有效的地址并在提审前复核会合文件。
+- App 端探活应请求 `GET /api/v1/healthz`（免鉴权）；`/healthz` 返回 401/404，会导致
+  地址排序失效、逐条回退超时。见 `app/lib/ui/connect_page.dart` `_orderAddresses()`。
+- 首启同意页权限文案（`shell.s24 + shell.s25`）提到 Android / iOS 时必须同时写
+  HarmonyOS NEXT 支持情况，否则第 6 张截图会被驳回。
