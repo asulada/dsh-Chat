@@ -670,6 +670,22 @@ class GatewayClient {
             outline: entries,
           ),
         );
+      case 'timeline-updated':
+        // Timeline 只读投影整份推送（桥 ws-pushes.ts:365），能力位
+        // mobile-timeline-v1。**不回显 requestId**：任务树/报告变更是内核
+        // 侧事件，跟会话切换无关。桥在宿主没挂 timeline 投影单元时不推，
+        // 缺席不代表「没有时间线」。wire view 原样透传给状态层解析。
+        DshLog.w(
+          'gw timeline-updated sid=${data['sessionId']} '
+          'asOfSeq=${data['asOfSeq']}',
+        );
+        _eventCtrl.add(
+          TimelineUpdatedEvent(
+            sessionId: (data['sessionId'] ?? '') as String,
+            asOfSeq: data['asOfSeq'] is int ? data['asOfSeq'] as int : 0,
+            timeline: data['timeline'],
+          ),
+        );
       case 'subscribed':
         // 订阅确认（桥 src/host/ws-handler.ts:1212）。**不回显 requestId**。
         // 功能上「已订阅」状态客户端自己置，但订阅失败（会话不存在）此前

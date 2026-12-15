@@ -20,6 +20,7 @@ import '../bridge/mobile_frames.dart';
 import '../bridge/models.dart';
 import '../bridge/queue.dart';
 import '../bridge/session_read.dart';
+import '../bridge/timeline.dart';
 import '../design/app_settings.dart';
 import 'hitl_state.dart';
 import 'chat_command_actions.dart';
@@ -324,6 +325,15 @@ class ChatState extends ChangeNotifier
 
   /// 已应用的 `turn-outline-updated.asOfSeq`（跨连接不保证单调，靠它丢弃乱序旧版）。
   int? turnOutlineAsOfSeq;
+
+  /// Timeline 只读投影（WS `timeline` 读帧 / `timeline-updated` 推送帧，
+  /// 能力位 [DsCapabilities.mobileTimeline]）。解析后的 wire view；
+  /// null = 宿主没挂实验插件 / 老桥不支持 / 结构不可用（fail-closed）。
+  /// 桥缺席时不推帧，所以 null 不代表「空时间线」——UI 入口据此隐藏。
+  TimelineView? timeline;
+
+  /// 已应用的 `timeline-updated.asOfSeq`（跨连接不保证单调，丢弃乱序旧版）。
+  int? timelineAsOfSeq;
 
   /// 最近一次收到 `subscribed` 确认的会话 id（空串 = 还没确认过）。
   String lastSubscribedSessionId = '';
@@ -668,6 +678,8 @@ class ChatState extends ChangeNotifier
     sessionTasks = null;
     turnOutline = const [];
     turnOutlineAsOfSeq = null;
+    timeline = null;
+    timelineAsOfSeq = null;
     lastSubscribedSessionId = '';
     goalActivation = '';
     compactHistoryPrefetch = null;
@@ -740,6 +752,8 @@ class ChatState extends ChangeNotifier
     sessionTasks = null;
     turnOutline = const [];
     turnOutlineAsOfSeq = null;
+    timeline = null;
+    timelineAsOfSeq = null;
     lastSubscribedSessionId = '';
     goalActivation = '';
     compactHistoryPrefetch = null;

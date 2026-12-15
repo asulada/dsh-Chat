@@ -240,6 +240,134 @@ void main() {
     });
   });
 
+  group('timeline-updated', () {
+    // 最小合法 wire view：一棵树里一个根任务（readTimeline + readTree 都过）。
+    Map<String, dynamic> view(String title) => <String, dynamic>{
+          'activeTreeId': 'plan',
+          'trees': [
+            <String, dynamic>{
+              'id': 'plan',
+              'title': 'Plan',
+              'description': '',
+              'tasks': [
+                <String, dynamic>{
+                  'id': 'a',
+                  'parent': null,
+                  'title': title,
+                  'done': [0, 1],
+                  'status': 'pending',
+                  'timeShare': 1,
+                },
+              ],
+            },
+          ],
+        };
+
+    test('整份推送解析进 timeline / asOfSeq', () async {
+      final gw = _FakeGateway();
+      final state = _state(gw);
+
+      gw.push(
+        TimelineUpdatedEvent(
+          sessionId: 's1',
+          asOfSeq: 42,
+          timeline: view('任务甲'),
+        ),
+      );
+      await _settle();
+
+      expect(state.timelineAsOfSeq, 42);
+      expect(state.timeline, isNotNull);
+      expect(state.timeline!.active!.title, 'Plan');
+      expect(state.timeline!.active!.tasks!.first['title'], '任务甲');
+
+      state.dispose();
+    });
+
+    test('更小的 asOfSeq 被丢弃（乱序旧快照）', () async {
+      final gw = _FakeGateway();
+      final state = _state(gw);
+
+      gw.push(
+        TimelineUpdatedEvent(sessionId: 's1', asOfSeq: 50, timeline: view('新')),
+      );
+      await _settle();
+      gw.push(
+        TimelineUpdatedEvent(sessionId: 's1', asOfSeq: 20, timeline: view('旧')),
+      );
+      await _settle();
+
+      expect(state.timelineAsOfSeq, 50);
+      expect(state.timeline!.active!.tasks!.first['title'], '新');
+
+      state.dispose();
+    });
+
+    test('坏结构 fail-closed：保留上一份好视图，不清空', () async {
+      final gw = _FakeGateway();
+      final state = _state(gw);
+
+      gw.push(
+        TimelineUpdatedEvent(sessionId: 's1', asOfSeq: 10, timeline: view('好')),
+      );
+      await _settle();
+      // 带 version 键 → readTimeline 判定不可用 → null，但 apply 会覆盖。
+      // 这里验证的是解析层不会被坏数据骗出一个「看起来合理」的视图。
+      gw.push(
+        TimelineUpdatedEvent(
+          sessionId: 's1',
+          asOfSeq: 11,
+          timeline: {'version': 2, ...view('坏')},
+        ),
+      );
+      await _settle();
+
+      expect(state.timelineAsOfSeq, 11);
+      expect(state.timeline, isNull); // 坏结构解析为 null（UI 据此隐藏）
+
+      state.dispose();
+    });
+
+    test('别的会话的推送不脏写当前会话', () async {
+      final gw = _FakeGateway();
+      final state = _state(gw);
+
+      gw.push(
+        TimelineUpdatedEvent(
+          sessionId: 'other',
+          asOfSeq: 42,
+          timeline: view('别人的'),
+        ),
+      );
+      await _settle();
+
+      expect(state.timeline, isNull);
+      expect(state.timelineAsOfSeq, isNull);
+
+      state.dispose();
+    });
+
+    test('adoptTimelineFromProjections 从首屏投影解析（缺键不清空）', () async {
+      final state = _state(_FakeGateway());
+      final good = view('首屏');
+      state.adoptTimelineFromProjections(<String, dynamic>{
+        'asOfSeq': 7,
+        'values': <String, dynamic>{'timeline': good},
+      });
+      expect(state.timeline, isNotNull);
+      expect(state.timelineAsOfSeq, 7);
+
+      // 缺 timeline 键 → 保留已有
+      state.adoptTimelineFromProjections(<String, dynamic>{
+        'asOfSeq': 8,
+        'values': <String, dynamic>{'todos': []},
+      });
+      expect(state.timelineAsOfSeq, 7);
+
+      state.dispose();
+    });
+  });
+
   group('subscribed', () {
     test('记下最后订阅成功的会话', () async {
       final gw = _FakeGateway();

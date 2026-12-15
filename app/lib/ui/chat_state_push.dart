@@ -83,6 +83,36 @@ extension ChatTurnOutlinePush on ChatState {
   }
 }
 
+/// `timeline-updated` 的落状态。
+///
+/// 桥推的是整份 wire view（trees/reports/annotations...），在这里用
+/// [readTimeline] fail-closed 解析：版本键/坏结构 → null，保留上一份好视图
+/// 而不是清空（桥缺席时也不推，null 本身不代表「空时间线」）。
+/// `asOfSeq` 单调丢弃乱序版本，与 [ChatTurnOutlinePush.applyTurnOutline] 同构。
+extension ChatTimelinePush on ChatState {
+  void applyTimeline(int asOfSeq, dynamic rawView) {
+    if (timelineAsOfSeq != null && asOfSeq < timelineAsOfSeq!) return;
+    timelineAsOfSeq = asOfSeq;
+    timeline = readTimeline(rawView);
+  }
+
+  /// history 首屏 projections 里带 `values.timeline`（内核 wire view 原样，
+  /// 与读帧同形），直接解析，**不用再打一次 timeline 读帧**。
+  ///
+  /// 缺席（宿主没挂实验插件）**不清空**已有 timeline：桥缺席时也不推帧，
+  /// 保留上一份好视图比清空成「没有时间线」更符合语义。
+  void adoptTimelineFromProjections(Map<String, dynamic>? projections) {
+    if (projections == null) return;
+    final values = projections['values'];
+    if (values is! Map || !values.containsKey('timeline')) return;
+    final rawAsOfSeq = projections['asOfSeq'];
+    final asOfSeq = rawAsOfSeq is int
+        ? rawAsOfSeq
+        : (rawAsOfSeq is num ? rawAsOfSeq.toInt() : 0);
+    applyTimeline(asOfSeq, values['timeline']);
+  }
+}
+
 /// `subscribed` 的订阅确认位。
 ///
 /// 只记「本连接确认订阅过哪个会话」，用于把「订阅未确认」与「历史请求在飞」

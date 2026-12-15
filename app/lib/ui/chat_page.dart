@@ -39,6 +39,7 @@ import 'sessions_drawer.dart';
 import 'activity_strip.dart';
 import 'empty_greeting.dart';
 import 'todo_dock.dart';
+import 'timeline_dock.dart';
 import 'window_class.dart';
 
 /// 屏内右滑是否足以呼出会话抽屉：位移够远，或已越过最小行程且甩得够快。
@@ -464,6 +465,14 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
       todoItems(st.projections),
       running: st.streaming,
     );
+    // Timeline 只读时间线（mobile-timeline-v1）：宿主挂了实验插件才有
+    // [ChatState.timeline]。有时优先显示时间线、隐藏 Todo 条（两条都常驻会
+    // 占满输入条上方），老桥/没挂插件时维持原 Todo 条不动。
+    final canTimeline = CapabilityGate.enabled(
+      st.gateway,
+      DsCapabilities.mobileTimeline,
+    );
+    final showTimeline = canTimeline && st.timeline != null && !keyboardUp;
     // 目标条（dsh-go GoalBar 移植）：进行中/暂停/受阻的目标常驻输入条上方。
     final goal = goalOf(st.projections);
     // 能力门控：老桥缺位时对应入口整块不出现（不置灰、不弹错）。
@@ -579,8 +588,17 @@ class _ChatPageState extends State<ChatPage> with TickerProviderStateMixin {
                 jobsRunning: canJobs ? _jobs.runningCount : 0,
                 onOpenJobs: () => unawaited(_openJobs()),
               ),
-            // 输入条上方的任务条（dsh-go TodoDock 移植）：没有清单时不占位。
-            if (todoDock != null && !keyboardUp)
+            // 输入条上方的 Timeline 时间线条（mobile-timeline-v1）：有时优先
+            // 显示，Todo 条让位；无能力位/无数据时 Todo 条照常显示。
+            if (showTimeline)
+              TimelineDockBar(
+                view: st.timeline!,
+                colors: c,
+                onTap: () => runTimelineSheet(context, st.timeline!, c),
+              ),
+            // 输入条上方的任务条（dsh-go TodoDock 移植）：没有清单时不占位，
+            // 有 Timeline 时也不重复占位。
+            if (!showTimeline && todoDock != null && !keyboardUp)
               TodoDockBar(
                 summary: todoDock,
                 todos: todoItems(st.projections),

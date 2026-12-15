@@ -101,6 +101,10 @@ class DsCapabilities {
   static const String mobileTasks = 'mobile-tasks-v1';
   static const String mobileSessionStats = 'mobile-session-stats-v1';
   static const String mobileQueue = 'mobile-queue-v1';
+  /// Timeline 只读投影（`timeline` 读帧 + `timeline-updated` 推送帧）。
+  /// 宿主没挂实验插件 `@deepseek-ai/dsh-timeline` 时桥不下发此位 →
+  /// 入口隐藏、读帧回 null，与「功能不存在」区分开（issue IL00L4）。
+  static const String mobileTimeline = 'mobile-timeline-v1';
   static const String subagentHistory = 'subagent-history-v1';
 }
 

@@ -270,6 +270,10 @@ Future<void> reloadChatHistory(ChatState state) async {
     // 翻页/刷新时 projections 可能缺席：保留上一份（同会话），避免面板闪空。
     // 切会话时 newChat()/openSession() 会先清空，不会串台。
     state.projections = page.projections ?? state.projections;
+    // Timeline 只读投影（mobile-timeline-v1）：history 首屏 projections 里
+    // `values.timeline` 就是内核 wire view（与读帧同形），直接解析，省一次
+    // 网络往返；缺席（宿主没挂实验插件）时保留已有视图（不误判成空时间线）。
+    state.adoptTimelineFromProjections(page.projections);
     // 权威 todos 投影（WS `tasks` 帧，能力位 mobile-tasks-v1）：history 拿到
     // projections 后顺手对齐一次；缺能力位/帧失败时整段跳过，页面继续用
     // `todoItems(projections)` 的本地推导（不弹错、不清面板）。
