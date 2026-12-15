@@ -2012,7 +2012,7 @@
   "shell.s19": "欢迎使用 DSH Chat",
   "shell.s10": "点开查看结果",
   "shell.s27": "等待或无输出时会提示「{kAiGeneratedNotice}」。",
-  "shell.s25": "语音输入（Android / iOS；HarmonyOS NEXT 暂不支持）、图片选择（Android / iOS / HarmonyOS NEXT）与应用内更新（Android；HarmonyOS NEXT 通过应用市场更新）。",
+  "shell.s25": "语音输入（Android / iOS）、图片选择（含 HarmonyOS NEXT）与应用内更新（Android；HarmonyOS NEXT 经应用市场）。",
   "shell.s28": "请勿将本应用用于生成、传播违法违规内容。",
   "shell.s5": "这台主机没有配对令牌，重新配对一次",
   "shell.s3": "这台桥",
