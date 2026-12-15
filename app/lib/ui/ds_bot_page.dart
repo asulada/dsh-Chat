@@ -18,8 +18,10 @@ import 'chat_state.dart';
 import 'ds_bot_chat_page.dart';
 import 'ds_bot_dialogs.dart';
 import 'ds_bot_pending.dart';
-import 'ds_bot_avatar.dart';
 import 'ds_bot_room_menu.dart';
+import 'ds_bot_lists.dart';
+import 'ds_bot_detail.dart';
+import 'ds_bot_notices.dart';
 import 'ds_bot_work_panel.dart';
 import 'window_class.dart';
 
@@ -155,6 +157,15 @@ class _DsBotPageState extends State<DsBotPage> {
           ),
           actions: <Widget>[
             IconButton(
+              tooltip: L10n.tr('ds-bot.s101'),
+              onPressed: () => showDsBotNotices(
+                context,
+                client: widget.client,
+                colors: c,
+              ),
+              icon: Icon(Icons.notifications_none, color: c.labelSecondary),
+            ),
+            IconButton(
               tooltip: L10n.tr('ds-bot.s5'),
               onPressed: () => _load(),
               icon: Icon(Icons.refresh, color: c.labelSecondary),
@@ -243,8 +254,33 @@ class _DsBotPageState extends State<DsBotPage> {
           ),
           child: TabBarView(
             children: <Widget>[
-              _botList(c, state),
-              _roomList(c, state),
+              DsBotList(
+                colors: c,
+                state: state,
+                client: widget.client,
+                loading: _loading,
+                onRefresh: () => _load(silent: true),
+                onOpenBot: _openBot,
+                botMenu: (bot) => _botMenu(c, state, bot),
+              ),
+              DsBotRoomList(
+                colors: c,
+                state: state,
+                client: widget.client,
+                loading: _loading,
+                onRefresh: () => _load(silent: true),
+                onOpenRoom: _openRoom,
+                roomMenu: (room) => DsBotRoomMenu(
+                  colors: c,
+                  client: widget.client,
+                  room: room,
+                  bots: state.bots,
+                  writable: true,
+                  onWrite: _write,
+                  onRefresh: () => _load(silent: true),
+                  confirm: _confirm,
+                ),
+              ),
               DsBotPendingList(
                 colors: c,
                 state: state,
@@ -259,85 +295,20 @@ class _DsBotPageState extends State<DsBotPage> {
     );
   }
 
-  Widget _botList(DsColors c, DsBotState state) {
-    if (state.bots.isEmpty) {
-      return Center(
-        child: Text(L10n.tr('ds-bot.s10'),
-            style: DsTypography.small.copyWith(color: c.labelSecondary)),
-      );
-    }
-    return RefreshIndicator(
-      onRefresh: () => _load(silent: true),
-      child: ListView.separated(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        itemCount: state.bots.length,
-        separatorBuilder: (_, _) =>
-            Divider(height: 1, color: c.borderL1, indent: 16, endIndent: 16),
-        itemBuilder: (_, index) {
-          final bot = state.bots[index];
-          return ListTile(
-            leading: DsBotAvatar(
-              colors: c,
-              name: bot.name,
-              avatar: bot.raw['avatar'],
-              client: widget.client,
-              botId: bot.id,
-              main: bot.id == state.mainBotId,
-            ),
-            title: Row(
-              children: <Widget>[
-                Flexible(
-                  child: Text(
-                    bot.name,
-                    overflow: TextOverflow.ellipsis,
-                    style: DsTypography.baseStrong
-                        .copyWith(color: c.labelPrimary),
-                  ),
-                ),
-                if (bot.id == state.mainBotId) ...<Widget>[
-                  const SizedBox(width: 6),
-                  Icon(Icons.star, size: 15, color: c.brand),
-                ],
-              ],
-            ),
-            subtitle: Text(
-              <String>[
-                if (bot.role.isNotEmpty) bot.role,
-                if (bot.model.isNotEmpty) bot.model,
-                if (bot.waiting.isNotEmpty) bot.waiting,
-              ].join(' · '),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: DsTypography.small.copyWith(color: c.labelSecondary),
-            ),
-            trailing: _writable ? _botMenu(c, state, bot) : null,
-            onTap: () async {
-              await Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => DsBotChatPage(
-                    colors: c,
-                    client: widget.client,
-                    kind: DsBotChatKind.bot,
-                    id: bot.id,
-                    title: bot.name,
-                    sessionId: bot.sessionId,
-                    readOnly: !_writable,
-                  ),
-                ),
-              );
-              if (mounted) _load(silent: true);
-            },
-          );
-        },
-      ),
-    );
-  }
-
   Widget _botMenu(DsColors c, DsBotState state, DsBotInfo bot) {
     return PopupMenuButton<String>(
       icon: Icon(Icons.more_horiz, color: c.labelSecondary),
       onSelected: (value) async {
-        if (value == 'stop') {
+        if (value == 'detail') {
+          await showDsBotDetail(
+            context,
+            bot: bot,
+            client: widget.client,
+            colors: c,
+            writable: _writable,
+            onChanged: () => _load(silent: true),
+          );
+        } else if (value == 'stop') {
           await _write('stop-chat', <String, dynamic>{'botId': bot.id});
           _toast(L10n.tr('ds-bot.s24'));
         } else if (value == 'set-main') {
@@ -364,6 +335,10 @@ class _DsBotPageState extends State<DsBotPage> {
         }
       },
       itemBuilder: (_) => <PopupMenuEntry<String>>[
+        PopupMenuItem<String>(
+          value: 'detail',
+          child: Text(L10n.tr('ds-bot.s103')),
+        ),
         if (bot.id != state.mainBotId)
           PopupMenuItem<String>(
             value: 'set-main',
@@ -391,82 +366,39 @@ class _DsBotPageState extends State<DsBotPage> {
     );
   }
 
-  Widget _roomList(DsColors c, DsBotState state) {
-    if (state.rooms.isEmpty) {
-      return Center(
-        child: Text(L10n.tr('ds-bot.s11'),
-            style: DsTypography.small.copyWith(color: c.labelSecondary)),
-      );
-    }
-    return RefreshIndicator(
-      onRefresh: () => _load(silent: true),
-      child: ListView.separated(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        itemCount: state.rooms.length,
-        separatorBuilder: (_, _) =>
-            Divider(height: 1, color: c.borderL1, indent: 16, endIndent: 16),
-        itemBuilder: (_, index) {
-          final room = state.rooms[index];
-          final memberNames = <String>[
-            for (final id in room.members)
-              if (state.botById(id) != null) state.botById(id)!.name else id,
-          ];
-          return ListTile(
-            leading: DsBotAvatar(
-              colors: c,
-              name: room.name,
-              avatar: room.raw['avatar'],
-              client: widget.client,
-              roomId: room.id,
-            ),
-            title: Text(
-              room.name,
-              overflow: TextOverflow.ellipsis,
-              style: DsTypography.baseStrong.copyWith(color: c.labelPrimary),
-            ),
-            subtitle: Text(
-              <String>[
-                memberNames.join('、'),
-                if (room.mode.isNotEmpty) room.mode,
-                if (room.paused) '⏸',
-              ].join(' · '),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: DsTypography.small.copyWith(color: c.labelSecondary),
-            ),
-            trailing: _writable
-                ? DsBotRoomMenu(
-                    colors: c,
-                    client: widget.client,
-                    room: room,
-                    bots: state.bots,
-                    writable: true,
-                    onWrite: _write,
-                    onRefresh: () => _load(silent: true),
-                    confirm: _confirm,
-                  )
-                : null,
-            onTap: () async {
-              await Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => DsBotChatPage(
-                    colors: c,
-                    client: widget.client,
-                    kind: DsBotChatKind.room,
-                    id: room.id,
-                    title: room.name,
-                    sessionId: room.sessionId,
-                    readOnly: !_writable,
-                    members: room.members,
-                  ),
-                ),
-              );
-              if (mounted) _load(silent: true);
-            },
-          );
-        },
+  Future<void> _openBot(DsBotInfo bot) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => DsBotChatPage(
+          colors: widget.colors,
+          client: widget.client,
+          kind: DsBotChatKind.bot,
+          id: bot.id,
+          title: bot.name,
+          sessionId: bot.sessionId,
+          readOnly: !_writable,
+        ),
       ),
     );
+    if (mounted) _load(silent: true);
+  }
+
+  Future<void> _openRoom(DsBotRoomInfo room) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => DsBotChatPage(
+          colors: widget.colors,
+          client: widget.client,
+          kind: DsBotChatKind.room,
+          id: room.id,
+          title: room.name,
+          sessionId: room.sessionId,
+          readOnly: !_writable,
+          members: room.members,
+        ),
+      ),
+    );
+    if (mounted) _load(silent: true);
   }
 
   Future<bool> _confirm(String message) async {

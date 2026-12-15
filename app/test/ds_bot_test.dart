@@ -12,6 +12,8 @@ import 'package:dshchat/design/tokens.dart';
 import 'package:dshchat/ui/ds_bot_chat_page.dart';
 import 'package:dshchat/ui/ds_bot_avatar.dart';
 import 'package:dshchat/ui/ds_bot_group_panel.dart';
+import 'package:dshchat/ui/ds_bot_widgets.dart';
+import 'package:dshchat/ui/ds_bot_notices.dart';
 import 'package:dshchat/ui/ds_bot_page.dart';
 import 'package:dshchat/ui/ds_bot_pending.dart';
 import 'package:dshchat/ui/ds_bot_room_menu.dart';
@@ -655,7 +657,7 @@ void main() {
 
       // 群聊卡片（name=项目组）的 trailing 菜单按钮。
       final more = find.descendant(
-        of: find.widgetWithText(ListTile, '项目组'),
+        of: find.widgetWithText(DsBotListCard, '项目组'),
         matching: find.byIcon(Icons.more_horiz),
       );
       expect(more, findsOneWidget);
@@ -694,7 +696,7 @@ void main() {
       await tester.tap(find.text(L10n.tr('ds-bot.s3')));
       await tester.pumpAndSettle();
       final more = find.descendant(
-        of: find.widgetWithText(ListTile, '项目组'),
+        of: find.widgetWithText(DsBotListCard, '项目组'),
         matching: find.byIcon(Icons.more_horiz),
       );
       expect(more, findsOneWidget);
@@ -876,6 +878,113 @@ void main() {
       expect(writes.single['action'], 'send-form');
     });
   });
+
+  group('DS Bot 观感与能力补齐（2026-12-16）', () {
+    test('filterBots 命中名称/角色/模型，大小写不敏感', () {
+      final bots = <DsBotInfo>[
+        DsBotInfo.fromJson(<String, dynamic>{'id': 'b1', 'name': 'Writer', 'role': '文案', 'model': 'v4'}),
+        DsBotInfo.fromJson(<String, dynamic>{'id': 'b2', 'name': 'Coder', 'role': '开发', 'model': 'v3'}),
+      ];
+      expect(filterBots(bots, 'writer').single.id, 'b1');
+      expect(filterBots(bots, '开发').single.id, 'b2');
+      expect(filterBots(bots, 'v4').single.id, 'b1');
+      expect(filterBots(bots, 'nonexistent'), isEmpty);
+      expect(filterBots(bots, '  ').length, 2);
+    });
+
+    test('filterRooms 命中名称/模式/成员名', () {
+      final rooms = <DsBotRoomInfo>[
+        DsBotRoomInfo.fromJson(<String, dynamic>{'id': 'r1', 'name': '项目组', 'members': ['b1'], 'mode': 'admin'}),
+        DsBotRoomInfo.fromJson(<String, dynamic>{'id': 'r2', 'name': '闲聊', 'members': ['b2'], 'mode': 'everyone'}),
+      ];
+      final names = <String, String>{'b1': '小助手'};
+      expect(filterRooms(rooms, '项目', botNames: names).single.id, 'r1');
+      expect(filterRooms(rooms, '小助手', botNames: names).single.id, 'r1');
+      expect(filterRooms(rooms, 'everyone', botNames: names).single.id, 'r2');
+    });
+
+    test('sortBots：默认主 Bot 沉顶、名称排序、有会话优先', () {
+      final bots = <DsBotInfo>[
+        DsBotInfo.fromJson(<String, dynamic>{'id': 'z', 'name': 'Zed'}),
+        DsBotInfo.fromJson(<String, dynamic>{'id': 'm', 'name': 'Main'}),
+        DsBotInfo.fromJson(<String, dynamic>{'id': 'p', 'name': 'Pinned', 'sessionId': 's'}),
+      ];
+      final defaulted = sortBots(bots, DsBotSort.defaultOrder, mainBotId: 'm');
+      expect(defaulted.first.id, 'm');
+      final named = sortBots(bots, DsBotSort.name, mainBotId: 'm');
+      expect(named.map((b) => b.name).toList(), ['Main', 'Pinned', 'Zed']);
+      final recent = sortBots(bots, DsBotSort.recent, mainBotId: 'm');
+      expect(recent.first.id, 'p');
+    });
+
+    test('dsBotBadgeStyle 五种徽章各有文案', () {
+      for (final kind in DsBotBadgeKind.values) {
+        expect(dsBotBadgeStyle(kind).label, isNotEmpty);
+      }
+    });
+
+    test('parseDsBotNotices 宽容解析、去重、缺字段不抛', () {
+      final notices = parseDsBotNotices(<String, dynamic>{
+        'notices': <dynamic>[
+          <String, dynamic>{'id': 'n1', 'title': '任务完成', 'text': '已跑完', 'time': 1000},
+          <String, dynamic>{'id': 'n1', 'title': '重复'},
+          <String, dynamic>{'summary': '无 id', 'message': '正文'},
+          'bad',
+        ],
+      });
+      expect(notices.length, 2);
+      expect(notices.first.title, '任务完成');
+      expect(notices.first.time, 1000);
+      expect(notices.last.title, '无 id');
+      expect(parseDsBotNotices(<String, dynamic>{}), isEmpty);
+      expect(parseDsBotNotices(<String, dynamic>{'notices': 'bad'}), isEmpty);
+    });
+
+    testWidgets('DsBotListCard widget 渲染标题/副信息/徽章', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DsBotListCard(
+              colors: const DsColors(false),
+              avatar: const SizedBox(width: 44, height: 44),
+              title: '小助手',
+              subtitle: '文案 · v4',
+              badges: const [DsBotBadgeKind.main, DsBotBadgeKind.waiting],
+              onTap: () {},
+            ),
+          ),
+        ),
+      );
+      expect(find.text('小助手'), findsOneWidget);
+      expect(find.text('文案 · v4'), findsOneWidget);
+      expect(find.text(L10n.tr('ds-bot.s88')), findsOneWidget);
+      expect(find.text(L10n.tr('ds-bot.s90')), findsOneWidget);
+    });
+
+    testWidgets('DsBotEmptyView / DsBotSkeleton widget 不溢出', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DsBotEmptyView(
+              colors: const DsColors(false),
+              icon: Icons.inbox,
+              title: '暂无',
+              hint: '试试别的',
+            ),
+          ),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: DsBotSkeleton(colors: const DsColors(false))),
+        ),
+      );
+      // 骨架屏是循环动画，pump 一帧即可，不能 pumpAndSettle（永不静止）。
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.takeException(), isNull);
+    });
+  });
 }
 
 class _Call {
@@ -924,4 +1033,5 @@ class _RecordingGateway extends GatewayClient {
     Duration timeout,
   ) =>
       request(type, payload);
+
 }

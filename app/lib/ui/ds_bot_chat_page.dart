@@ -9,8 +9,9 @@ import '../bridge/ds_bot.dart';
 import '../bridge/gateway_events.dart';
 import '../design/l10n.dart';
 import '../design/tokens.dart';
+import 'ds_bot_bubble.dart';
 import 'ds_bot_group_panel.dart';
-import 'md_view.dart';
+import 'ds_bot_room_work.dart';
 import 'window_class.dart';
 
 enum DsBotChatKind { bot, room }
@@ -232,6 +233,19 @@ class _DsBotChatPageState extends State<DsBotChatPage> {
                   ),
               ],
             ),
+          if (widget.kind == DsBotChatKind.room)
+            IconButton(
+              icon: Icon(Icons.flag_outlined, color: c.labelSecondary),
+              tooltip: L10n.tr('ds-bot.s81'),
+              onPressed: () => showDsBotRoomWork(
+                context,
+                colors: c,
+                client: widget.client,
+                roomId: widget.id,
+                writable: !widget.readOnly,
+                onChanged: () => _load(silent: true),
+              ),
+            ),
           if (widget.kind == DsBotChatKind.room && !widget.readOnly)
             IconButton(
               icon: Icon(Icons.dashboard, color: c.labelSecondary),
@@ -325,72 +339,14 @@ class _DsBotChatPageState extends State<DsBotChatPage> {
               ),
             );
           }
-          return _bubble(c, _items[index - extra]);
+          return dsBotBubble(
+            context,
+            c,
+            _items[index - extra],
+            title: widget.title,
+            client: widget.client,
+          );
         },
-      ),
-    );
-  }
-
-  Widget _bubble(DsColors c, DsBotChatItem item) {
-    if (item.isEvent) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Center(
-          child: Text(
-            item.text.isNotEmpty ? item.text : item.event,
-            textAlign: TextAlign.center,
-            style: DsTypography.small.copyWith(color: c.labelTertiary),
-          ),
-        ),
-      );
-    }
-    if (item.isUser) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Align(
-          alignment: Alignment.centerRight,
-          child: Container(
-            constraints: const BoxConstraints(maxWidth: 300),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: c.userBubble,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Text(
-              item.text,
-              style: DsTypography.base.copyWith(color: c.userBubbleText),
-            ),
-          ),
-        ),
-      );
-    }
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          if (item.name.isNotEmpty) ...<Widget>[
-            Text(
-              item.name,
-              style: DsTypography.small.copyWith(color: c.labelSecondary),
-            ),
-            const SizedBox(height: 2),
-          ],
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: c.bgLayer1,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: c.borderL1),
-            ),
-            child: item.text.contains(RegExp(r'[#*`>\-\[\]()]'))
-                ? DsMarkdownView(text: item.text, colors: c, small: true)
-                : SelectableText(
-                    item.text,
-                    style: DsTypography.base.copyWith(color: c.labelPrimary),
-                  ),
-          ),
-        ],
       ),
     );
   }
