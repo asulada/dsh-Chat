@@ -54,8 +54,8 @@ Future<void> main() async {
   // 异常写进 dsh.log（设置页可读），错误块上也画出摘要。必须在 runApp 之前。
   ErrorCapture.install();
   // 正文图片磁盘缓存落在同一个私有目录下（asset_cache/）；拿不到 filesDir
-  // 时为 null，取图退化为分层直取。Android 原生通道不实现 filesDir，
-  // 用与 DshLog 相同的私有目录兜底（否则缓存永远显示「未启用」）。
+  // 时为 null，取图退化为分层直取。Android 原生通道（MainActivity 的
+  // dsh/device）已实现 filesDir，回传 context.filesDir 真实路径。
   AssetCache.init(filesDir: DshDevice.filesDir);
   // 偏好异步加载（失败保留默认，绝不让聊天页起不来）；load() 末尾 notifyListeners
   // 会触发这里的监听，把持久化的开关同步给 DshLog / AssetCache 这两个静态闸门。

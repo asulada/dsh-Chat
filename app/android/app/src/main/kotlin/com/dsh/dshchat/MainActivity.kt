@@ -44,6 +44,10 @@ class MainActivity : FlutterActivity() {
                     // 在 Android 返回缩写（如 CST）不合规，读原生 ID（如 Asia/Shanghai）。
                     "ianaZone" -> result.success(TimeZone.getDefault().id)
                     "deviceName" -> result.success(deviceDisplayName())
+                    // 应用私有目录（与 iOS/鸿蒙同名方法）：日志与正文图片磁盘缓存
+                    // 落盘用；不实现时 Dart 只能硬编码 /data/data/<包名>，
+                    // dshTestIdSuffix 冒烟包或多用户下会写不进去、缓存静默失效。
+                    "filesDir" -> result.success(filesDir.absolutePath)
                     else -> result.notImplemented()
                 }
             }

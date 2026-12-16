@@ -28,10 +28,12 @@ class DshDevice {
     return 'DSH Chat ($cleaned)';
   }
 
-  /// 应用私有目录（原生 context.filesDir）。
+  /// 应用私有目录（原生 context.filesDir；Android/iOS/鸿蒙都回传）。
   ///
   /// 2026-11-25：鸿蒙端 Dart 拿不到沙盒绝对路径（引擎不设 cwd），
-  /// 文件日志要落在私有目录就得由原生回传；通道不可用时为 null
+  /// 文件日志要落在私有目录就得由原生回传；Android 2026-12-16 起也补了
+  /// `filesDir`（此前缺失，Dart 侧只能靠硬编码 `/data/data/<包名>`，
+  /// 冒烟包/多用户下缓存目录建不起来）。通道不可用时为 null
   /// （调用方退回相对路径 / 静默跳过）。
   static String? filesDir;
 
