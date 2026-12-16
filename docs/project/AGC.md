@@ -119,3 +119,47 @@ node agc/tmp/agc-call.js PUT  '/api/publish/v2/test/version/open-test?appId=<app
 ```
 
 请求头必须是 `Authorization: Bearer <accessToken>` + `client_id: <clientId>`（用 `x-Auth-Token` 会 401）。
+
+需要额外请求头（部分接口要 `appId` 头）时用 `agc/tmp/agc-http.js`，参数为
+`METHOD PATH [BODY_JSON] [EXTRA_HEADERS_JSON]`。
+
+## 6. 查审核意见与改「应用审核信息」（2026-12-14 实跑）
+
+**审核意见（正式通道）**：`releaseType=1` 的 app-info 里带 `auditInfo.auditOpinion`，
+是 JSON 字符串，取 `.zh_CN` 得到中文正文；**测试通道（`-r 6`）不返回** `auditOpinion`，只有状态位。
+
+```sh
+node $CONNECT_API_CLI publish app-info -a $APP -r 1 -v <versionId>   # 取 auditInfo.auditOpinion
+```
+
+**状态位语义（实测）**：`releaseState` 1=审核后待处理/已驳回态、7=可编辑待提交、11=测试版未通过、
+12=审核中、4=已通过/测试中；`reviewState` 2=测试审核通过。改过版本信息后 `releaseState` 会回到 **7**，
+**必须重新提审**（`publish submit`）。
+
+**改「应用审核信息」（备注 + 测试帐号）**——正式通道没有专用命令，直连 PUT：
+
+```sh
+node agc/tmp/agc-http.js PUT '/api/publish/v3/app-info?appId=<appId>&releaseType=1' \
+  '{"appRemark":"<审核备注>","testUserName":"<测试用户名>","testUserPassword":"<测试口令>"}'
+```
+
+返回 `code 0` 后**必须回读核对**：这三个字段是整体覆盖，`appRemark` 会顶掉原有正文；
+同时 `releaseState` 会从 1 变 7（待提交）。
+
+**API 够不到、只能控制台做的**：① 版权信息/资质附件（`《安全评估报告》`+平台审核通过截图、
+AI 标识截图，见 `publish qual-dependent` 的 `100012/100013/100219`）；
+② 备案信息核对与"单机/服务器不在大陆"勾选；③ 提审时随版本附的资质材料。
+
+## 7. 二次驳回教训（2026-12-15）
+
+- **资质任务 `state=1`（审核中）时不要提版**：版本审核不会等资质审核，会按「缺材料」驳回；
+  等 `qual-query` 出现 `state=2` 再提交。任务号、tagId 写进报告。
+- **「服务器不在中国大陆」不能对境内主体勾**：开发者主体与服务都在境内时必须走工信部
+  APP 备案（接入商办理），拿到备案号后填「备案信息」并校验；公安联网备案不替代它。
+- **会合仓库里的 Quick Tunnel 域名会随 bridge 重启更换**：旧域名直接 530，审核员按
+  备注测试时会「配对失败」。审核周期内需固定公网入口（Named Tunnel + 自有域名），
+  或在备注中给出当次实测有效的地址并在提审前复核会合文件。
+- App 端探活应请求 `GET /api/v1/healthz`（免鉴权）；`/healthz` 返回 401/404，会导致
+  地址排序失效、逐条回退超时。见 `app/lib/ui/connect_page.dart` `_orderAddresses()`。
+- 首启同意页权限文案（`shell.s24 + shell.s25`）提到 Android / iOS 时必须同时写
+  HarmonyOS NEXT 支持情况，否则第 6 张截图会被驳回。

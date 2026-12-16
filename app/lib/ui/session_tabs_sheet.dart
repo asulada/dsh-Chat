@@ -12,6 +12,7 @@ import '../design/app_settings.dart';
 import '../design/tokens.dart';
 import '../design/l10n.dart';
 import 'chat_state.dart';
+import 'plugins_panel.dart';
 import 'projection_sheets.dart';
 import 'session_info_sheet.dart';
 import 'stats_sheet.dart';
@@ -39,7 +40,20 @@ List<SessionTab> sessionTabsOf({Future<void> Function()? onShare}) {
       label: L10n.tr('sessions.s74'),
       icon: Icons.info_outline,
       builder: (context, state, colors) =>
-          SessionInfoContent(state: state, colors: colors, onShare: onShare),
+          SessionInfoContent(
+        state: state,
+        colors: colors,
+        onShare: onShare,
+        embedded: true,
+      ),
+    ),
+    // 「插件」从 SessionInfoContent 的内层头提到外层统一 TAB（真机反馈
+    // 2026-12-15：外层「信息/统计」与内层「信息/插件」两排重复）。
+    SessionTab(
+      label: L10n.tr('sessions.s134'),
+      icon: Icons.extension_outlined,
+      builder: (context, state, colors) =>
+          PluginsPanel(state: state, colors: colors),
     ),
     SessionTab(
       label: L10n.tr('sessions.s75'),

@@ -356,6 +356,10 @@ class GatewayClient {
   /// 本连接是否已发过 `session-read-subscribe`（断线清掉，重连重订）。
   bool _sessionReadSubscribed = false;
 
+  /// DS Bot 推送流（`ds-bot-feed` / `ds-bot-feed-end`，能力位 `ds-bot-v1`）。
+  final _dsBotCtrl = StreamController<Map<String, dynamic>>.broadcast();
+  bool _dsBotSubscribed = false;
+
   /// 二进制帧（桥 src/host/binary-framing.ts）：上传/下载/图片块走旁路流，
   /// 消息增量块（kind=3）就地翻译成 [DeltaEvent] 进 [events]。
   final _binaryCtrl = StreamController<BinaryChunk>.broadcast();
@@ -377,6 +381,12 @@ class GatewayClient {
 
   /// 本连接是否已订阅会话阅读记录。
   bool get sessionReadSubscribed => _sessionReadSubscribed;
+
+  /// DS Bot 推送帧（feed / feed-end），不进 [events]。
+  Stream<Map<String, dynamic>> get dsBotFrames => _dsBotCtrl.stream;
+
+  /// 本连接是否已发过 `ds-bot-feed-subscribe`。
+  bool get dsBotSubscribed => _dsBotSubscribed;
 
   /// 二进制块（上传/下载/图片），供传输层按 [BinaryChunk.id] 归集。
   Stream<BinaryChunk> get binaryChunks => _binaryCtrl.stream;
@@ -584,6 +594,11 @@ class GatewayClient {
           _sendRaw({'type': 'session-read-subscribe'});
           _sessionReadSubscribed = true;
         }
+        _dsBotSubscribed = false;
+        if (hasCapability(DsCapabilities.dsBot)) {
+          _sendRaw({'type': 'ds-bot-feed-subscribe'});
+          _dsBotSubscribed = true;
+        }
         _backoffIndex = 0;
         _authDead = false;
         // 新连接重新观察增量通道：上一轮见过二进制不代表这一轮也会发。
@@ -676,6 +691,22 @@ class GatewayClient {
             outline: entries,
           ),
         );
+      case 'timeline-updated':
+        // Timeline 只读投影整份推送（桥 ws-pushes.ts:365），能力位
+        // mobile-timeline-v1。**不回显 requestId**：任务树/报告变更是内核
+        // 侧事件，跟会话切换无关。桥在宿主没挂 timeline 投影单元时不推，
+        // 缺席不代表「没有时间线」。wire view 原样透传给状态层解析。
+        DshLog.w(
+          'gw timeline-updated sid=${data['sessionId']} '
+          'asOfSeq=${data['asOfSeq']}',
+        );
+        _eventCtrl.add(
+          TimelineUpdatedEvent(
+            sessionId: (data['sessionId'] ?? '') as String,
+            asOfSeq: data['asOfSeq'] is int ? data['asOfSeq'] as int : 0,
+            timeline: data['timeline'],
+          ),
+        );
       case 'subscribed':
         // 订阅确认（桥 src/host/ws-handler.ts:1212）。**不回显 requestId**。
         // 功能上「已订阅」状态客户端自己置，但订阅失败（会话不存在）此前
@@ -717,6 +748,28 @@ class GatewayClient {
         );
         _sessionReadSubscribed = false;
         if (ended != null) _sessionReadCtrl.add(ended);
+      case 'ds-bot-result':
+      case 'ds-bot-write-result':
+        // DS Bot 调用/写结果：data 自带 ok；调用方按 ok 判定。
+        _completeByRequestId(requestId, data);
+      case 'ds-bot-forbidden':
+      case 'ds-bot-unavailable':
+        // 权限不足 / DS Bot 服务不在：把在途请求直接失败，不等 30 秒超时。
+        final botError = RequestException(
+          (data['code'] ?? 'DS_BOT_ERROR') as String,
+          (data['message'] ?? '') as String,
+        );
+        final botPending = _pending.take(requestId);
+        if (botPending != null) {
+          PendingRegistry.fail(botPending, botError);
+        } else {
+          _eventCtrl.add(GatewayErrorEvent('ds-bot', botError));
+        }
+      case 'ds-bot-feed':
+        if (!_dsBotCtrl.isClosed) _dsBotCtrl.add(data);
+      case 'ds-bot-feed-end':
+        _dsBotSubscribed = false;
+        if (!_dsBotCtrl.isClosed) _dsBotCtrl.add({...data, 'ended': true});
       case 'file-upload-chunk-accepted':
         // 上传块确认（桥 src/host/ws-file-transfer.ts:715）。**不进注入层的
         // requestId 回显表**（`REQUEST_ID_ECHO_EXCLUDED`），但 handler 自己把
@@ -1390,6 +1443,7 @@ class GatewayClient {
     _jobCtrl.close();
     _speechCtrl.close();
     _sessionReadCtrl.close();
+    _dsBotCtrl.close();
     _catalog.dispose();
   }
 }

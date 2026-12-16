@@ -724,6 +724,34 @@ class DsSpacing {
 
   /// 呼吸光点环的直径。
   static const thinkOrbSize = 18.0;
+
+  // ---- DS Bot 团队页（2026-12-16 观感重做，docs/design-tokens.md §4.x）----
+  /// Bot/房间卡内边距（比通用设置卡略紧）。
+  static const dsBotCardPadH = 14.0;
+  static const dsBotCardPadV = 12.0;
+
+  /// 卡片圆角（与 settingsCardRadius 同档）。
+  static const dsBotCardRadius = 14.0;
+
+  /// 卡片之间的竖向间距。
+  static const dsBotCardGap = 10.0;
+
+  /// 状态徽章（主 Bot / 置顶 / 等待 / 暂停）圆角与内边距。
+  static const dsBotBadgeRadius = 6.0;
+  static const dsBotBadgePadH = 8.0;
+  static const dsBotBadgePadV = 2.0;
+
+  /// 列表卡头像直径（比默认 40 大一档，突出主体）。
+  static const dsBotAvatarSize = 44.0;
+
+  /// 聊天气泡圆角（Bot 左气泡带尖角，参考主聊天页）。
+  static const dsBotBubbleRadius = 14.0;
+
+  /// 气泡最大宽度占可用列宽比例（与主聊天页用户气泡同档）。
+  static const dsBotBubbleMaxWidthFrac = 0.82;
+
+  /// 加载骨架屏行数。
+  static const dsBotSkeletonRows = 4;
 }
 
 /// 聊天页滚动相关动效（本工程自定义，docs/design-tokens.md §4.6）。

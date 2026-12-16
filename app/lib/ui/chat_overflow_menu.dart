@@ -14,6 +14,7 @@ import 'ai_origin_mark.dart';
 import 'chat_state.dart';
 import 'chat_setup.dart';
 import 'device_capabilities_sheet.dart';
+import 'ds_bot_page.dart';
 import 'session_tabs_sheet.dart';
 
 class ChatOverflowMenu extends StatelessWidget {
@@ -60,6 +61,8 @@ class ChatOverflowMenu extends StatelessWidget {
             // （存草稿，建会话后补应用，见 chat_setup.dart）。切完不重拉历史
             // （2026-12-01 真机反馈「切换比较慢」，理由同 chat_page 的斜杠命令）。
             await pickSessionModel(context, state, c);
+          case 'bots':
+            await showDsBotPage(context, colors: c, state: state);
         }
       },
       itemBuilder: (context) => <PopupMenuEntry<String>>[
@@ -71,6 +74,12 @@ class ChatOverflowMenu extends StatelessWidget {
         // 老桥没有模型目录时「调整模型」不出现：点开也只会弹加载失败。
         if (CapabilityGate.enabled(state.gateway, DsCapabilities.modelCatalog))
           _menuItem('model', Icons.tune, L10n.tr('chatui.s94')),
+        if (CapabilityGate.enabled(state.gateway, DsCapabilities.dsBot))
+          _menuItem(
+            'bots',
+            Icons.smart_toy_outlined,
+            L10n.tr('ds-bot.s53'),
+          ),
         if (state.deviceTools != null)
           _menuItem('phone', Icons.phone_iphone, L10n.tr('chatui.s95')),
         if (state.sessionId != null && state.messages.isNotEmpty) ...[

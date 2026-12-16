@@ -57,11 +57,17 @@ class SessionInfoContent extends StatefulWidget {
     required this.state,
     required this.colors,
     this.onShare,
+    this.embedded = false,
   });
 
   final ChatState state;
   final DsColors colors;
   final Future<void> Function()? onShare;
+
+  /// 嵌进会话侧栏的统一 TAB 容器时不再画内层「信息/插件」头：
+  /// 外层已有一排 TAB，再画一排就是两排重复 tab（真机反馈 2026-12-15）。
+  /// 单独用 [showSessionInfoSheet] 打开时保持原样。
+  final bool embedded;
 
   @override
   State<SessionInfoContent> createState() => _SessionInfoSheetState();
@@ -128,8 +134,10 @@ class _SessionInfoSheetState extends State<SessionInfoContent> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _header(c),
-                const SizedBox(height: DsSpacing.blockGap),
+                if (!widget.embedded) ...<Widget>[
+                  _header(c),
+                  const SizedBox(height: DsSpacing.blockGap),
+                ],
                 if (_plugins) _pluginsBody(c) else _infoBody(c),
               ],
             ),
@@ -410,7 +418,9 @@ class _InfoRow extends StatelessWidget {
               Flexible(
                 child: Text(
                   value,
-                  maxLines: 1,
+                  // 窄侧栏里主机名（设备名 · 本机/远程）1 行会被截成
+                  // 「DSH Chat (HUA...」；折两行即可完整显示。
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.end,
                   style: DsTypography.smallStrong.copyWith(

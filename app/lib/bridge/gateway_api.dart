@@ -904,6 +904,18 @@ extension GatewayApi on GatewayClient {
     });
   }
 
+  /// Timeline 只读投影（WS `timeline` 帧，桥 ws-goals.ts:50，能力位
+  /// `mobile-timeline-v1`）：读内核 `session/projections` 的 `timeline`，
+  /// 键缺席时服务端明确回 null（宿主没挂实验插件）。返回**原始 wire view**
+  /// 交给状态层 fail-closed 解析；老桥（无帧）由调用方走 [hasFrame] 跳过。
+  Future<dynamic> sessionTimeline(String sessionId) async {
+    if (!hasFrame('timeline')) {
+      throw RequestException('NOT_SUPPORTED', L10n.tr('bridge-net.s159'));
+    }
+    final r = await request('timeline', {'sessionId': sessionId});
+    return r['timeline'];
+  }
+
   /// 工作区改名：优先 WS `workspace-update` 帧（{workspaceId,name}），
   /// 帧失败/老桥不认回退 REST PATCH（REST 字段是 `title`，帧字段是 `name`）。
   ///

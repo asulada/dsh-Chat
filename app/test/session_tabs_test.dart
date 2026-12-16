@@ -7,6 +7,7 @@ void main() {
     final labels = sessionTabsOf().map((t) => t.label).toList();
     expect(labels, isNot(contains('团队')));
     expect(labels, isNot(contains('任务')));
-    expect(labels, containsAll(<String>['信息', '统计', '轨迹']));
+    // 「插件」已提到外层统一 TAB，内层不再画第二排「信息/插件」。
+    expect(labels, containsAll(<String>['信息', '插件', '统计', '轨迹']));
   });
 }

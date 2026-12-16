@@ -19,6 +19,16 @@ import 'package:dshchat/bridge/hosts.dart';
 import 'package:dshchat/bridge/iroh.dart';
 import 'package:dshchat/design/app_settings.dart';
 
+
+/// 跨平台长驻/立即退出子进程：Windows 没有 sleep/false，用 ping 与 cmd。
+Future<Process> _sleeper([int seconds = 5]) => Platform.isWindows
+    ? Process.start('ping', ['-n', '${seconds + 1}', '127.0.0.1'])
+    : Process.start('sleep', ['$seconds']);
+
+Future<Process> _quickExit() => Platform.isWindows
+    ? Process.start('cmd', ['/c', 'exit', '0'])
+    : _quickExit();
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -94,7 +104,7 @@ void main() {
   group('IrohLauncher', () {
     test('returns a running tunnel once the probe succeeds', () async {
       final launcher = IrohLauncher(
-        spawn: (bin, args) => Process.start('sleep', ['5']),
+        spawn: (bin, args) => _sleeper(5),
         probe: (url, timeout) async => true,
       );
       final tunnel = await launcher.start(
@@ -113,7 +123,7 @@ void main() {
       final launcher = IrohLauncher(
         spawn: (bin, args) {
           spawned = true;
-          return Process.start('sleep', ['5']);
+          return _sleeper(5);
         },
         probe: (url, timeout) async => true,
       );
@@ -126,7 +136,7 @@ void main() {
 
     test('refuses a custom relay without a valid https url', () async {
       final launcher = IrohLauncher(
-        spawn: (bin, args) => Process.start('sleep', ['5']),
+        spawn: (bin, args) => _sleeper(5),
         probe: (url, timeout) async => true,
       );
       await expectLater(
@@ -142,7 +152,7 @@ void main() {
 
     test('reports a sidecar that exits immediately', () async {
       final launcher = IrohLauncher(
-        spawn: (bin, args) => Process.start('false', const []),
+        spawn: (bin, args) => _quickExit(),
         probe: (url, timeout) async => false,
       );
       await expectLater(
@@ -153,7 +163,7 @@ void main() {
 
     test('times out when the tunnel never becomes reachable', () async {
       final launcher = IrohLauncher(
-        spawn: (bin, args) => Process.start('sleep', ['30']),
+        spawn: (bin, args) => _sleeper(30),
         probe: (url, timeout) async => false,
         probeTimeout: const Duration(milliseconds: 600),
       );

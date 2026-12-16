@@ -408,7 +408,7 @@ class _ConnectPageState extends State<ConnectPage> {
         try {
           final base = address.replaceFirst(RegExp(r'/+$'), '');
           final request = await client
-              .getUrl(Uri.parse('$base/healthz'))
+              .getUrl(Uri.parse('$base/api/v1/healthz'))
               .timeout(const Duration(milliseconds: 1500));
           final response = await request.close().timeout(
             const Duration(milliseconds: 1500),

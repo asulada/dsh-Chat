@@ -253,6 +253,31 @@ class TurnOutlineEntry {
   };
 }
 
+/// Timeline 只读投影整份推送（`timeline-updated` 帧，桥 `src/host/ws-pushes.ts`）。
+///
+/// **不回显 requestId**：宿主侧任务树/报告变更时主动推，跟会话切换无关。
+/// 能力位 `mobile-timeline-v1`。桥在宿主没挂 `timeline` 投影单元（实验插件
+/// 默认关闭）时**不推**这一帧，所以缺席不代表「没有时间线」，客户端保留
+/// 自己已有的内容；读帧 `timeline` 会明确回 null。
+///
+/// data = `{sessionId, asOfSeq, timeline}`，timeline 是内核 wire view 原样
+/// （trees/reports/annotations/...），客户端自己解析（见 timeline.dart）。
+class TimelineUpdatedEvent extends GatewayEvent {
+  const TimelineUpdatedEvent({
+    required this.sessionId,
+    required this.asOfSeq,
+    required this.timeline,
+  });
+
+  final String sessionId;
+
+  /// 投影的切点序号（单调判据，跨连接不保证）。
+  final int asOfSeq;
+
+  /// 原始 wire view（可能是 null / 非 Map；解析层负责 fail-closed）。
+  final dynamic timeline;
+}
+
 /// 订阅确认（`subscribed` 帧，桥 `src/host/ws-handler.ts:1212`）。
 ///
 /// **不回显 requestId**（在排除表里）。功能上「已订阅」状态由客户端自己置，

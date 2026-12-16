@@ -235,6 +235,17 @@ void _onGatewayEvent(ChatState state, GatewayEvent event) {
       if (!state._isCurrent(sessionId)) return;
       state.applyTurnOutline(asOfSeq, outline);
       state._notify();
+    case TimelineUpdatedEvent(
+      :final sessionId,
+      :final asOfSeq,
+      :final timeline,
+    ):
+      // Timeline 只读投影（mobile-timeline-v1）：整份推送、asOfSeq 单调，
+      // 坏结构在 applyTimeline 里 fail-closed；只认当前会话，切走时 history
+      // 会带最新投影。桥在宿主没挂实验插件时不推，缺席保留已有内容。
+      if (!state._isCurrent(sessionId)) return;
+      state.applyTimeline(asOfSeq, timeline);
+      state._notify();
     case SubscribedEvent(:final sessionId):
       // `subscribed` 一帧（ws-handler.ts:1198-1215）：订阅确认。之前没有
       // 分支，只能靠 history 回来推断订阅成功；现在留个显式记录位，

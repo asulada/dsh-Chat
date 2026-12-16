@@ -187,7 +187,7 @@ class _ChatListState extends State<ChatList> {
   /// `SliverList` 拼的，`_split` 一动同一行就换段），旧 sliver 的
   /// renderObject 这一帧没更新，就会报
   /// `Duplicate GlobalKey detected in widget tree`——2026-12-12 真机
-  /// 21:55/21:56 连续两次，排查见 `调查报告-偶发灰块-20261212.md`。
+  /// 21:55/21:56 连续两次，排查见 `reports/调查报告-偶发灰块-20261212.md`。
   /// 现在改成按需遍历元素树找行：值 key 不参与框架的身份判定，搬来搬去无害。
   Map<String, BuildContext> _mountedRows() {
     final out = <String, BuildContext>{};

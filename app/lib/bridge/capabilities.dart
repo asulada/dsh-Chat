@@ -86,6 +86,9 @@ class DsCapabilities {
   // ── 内核调用面 / 传输 ──
   static const String kernelCall = 'kernel-call-v1';
   static const String kernelEndpointCatalog = 'kernel-endpoint-catalog-v1';
+  // ── DS Bot ──
+  static const String dsBot = 'ds-bot-v1';
+  static const String dsBotWrite = 'ds-bot-write-v1';
   /// 思考与回复翻译（issue #33）。比 [kernelCall] 更严：翻译 bundle 是内核可选
   /// 插件，没装它时 kernelCall 仍为真 —— 翻译入口只认这一位。
   static const String translation = 'translation-v1';
@@ -98,6 +101,10 @@ class DsCapabilities {
   static const String mobileTasks = 'mobile-tasks-v1';
   static const String mobileSessionStats = 'mobile-session-stats-v1';
   static const String mobileQueue = 'mobile-queue-v1';
+  /// Timeline 只读投影（`timeline` 读帧 + `timeline-updated` 推送帧）。
+  /// 宿主没挂实验插件 `@deepseek-ai/dsh-timeline` 时桥不下发此位 →
+  /// 入口隐藏、读帧回 null，与「功能不存在」区分开（issue IL00L4）。
+  static const String mobileTimeline = 'mobile-timeline-v1';
   static const String subagentHistory = 'subagent-history-v1';
 }
 

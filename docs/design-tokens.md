@@ -971,6 +971,45 @@ release 包里 `ErrorWidget` 默认是**一整块纯灰**（`Color(0xF0C0C0C0)`�
 - 位置：思考行**展开全文**下方（收起摘要时不显示，免得每行都多一颗按钮）；
   助手正文（含流式）末尾、操作条之前。
 
+## 4.x DS Bot 团队页（2026-12-16 观感重做）
+
+DS Bot 的 Bot/群聊列表与聊天页对齐主聊天页的卡片语言，全部走既有 token，
+不新引入裸色/裸字号。以下为新增的布局 token（登记在 `design_tokens_layout.dart`）：
+
+- `dsBotCardPadH` / `dsBotCardPadV` = 14 / 12：Bot/房间卡内边距，比通用设置卡略紧。
+- `dsBotCardRadius` = 14：卡片圆角，与 `settingsCardRadius` 同档。
+- `dsBotCardGap` = 10：卡片之间的竖向间距。
+- `dsBotBadgeRadius` = 6：状态徽章圆角（主 Bot / 置顶 / 等待 / 暂停）。
+- `dsBotBadgePadH` / `dsBotBadgePadV` = 8 / 2：徽章内边距。
+- `dsBotAvatarSize` = 44：列表卡头像直径（比默认 40 大一档，突出主体）。
+- `dsBotBubbleRadius` = 14：聊天气泡圆角（Bot 左气泡带 4dp 尖角，参考主聊天页）。
+- `dsBotBubbleMaxWidthFrac` = 0.82：气泡最大宽度占可用列宽比例，与主聊天页用户气泡同档。
+- `dsBotSkeletonRows` = 4：加载骨架屏行数。
+
+配色与字号全部复用：`bgLayer1`（卡底）、`borderL2`（卡描边）、`brand`（主 Bot/强调）、
+`chatStatusOk`（在线/等待）、`chatStatusWarn`（暂停/受阻）、`labelPrimary/Secondary/Tertiary`（三级文字）、
+`DsTypography.baseStrong`（卡片标题）、`small`（副信息）、`caption`（徽章/时间）。
+
+## 4.y 发送者身份色 · DS Bot 群聊按 bot.color 着色（2026-12-16）
+
+官方 DS Bot 群聊里**每个 bot 按自身 color 给作者名/头像着色**，人 vs 机器人一眼可分。
+桥下发的每条聊天消息带 `color`（ink id 或 `#rrggbb`），本仓把它落进 token 层统一解析，
+登记在 `design/design_tokens_inks.dart`（`part of tokens.dart`），不新增裸色值：
+
+- **色表 `DsInks.palette`**：name → [浅色, 深色] 一对，逐值照搬上游
+  `ds-bot/src/shared/inks.js` 的 INKS（deepseek/rose/sky/blue/violet/gray… 共 19 个）。
+  这是**数据契约**——桥下发的 color 就是这些 id，两端必须同值，不是官方视觉资产复制。
+- **`DsInks.legacy`**：改名过的旧 id（kimi→charcoal、qwen→cobalt…）先映射新名（上游 LEGACY_INKS）。
+- **`DsInks.resolve(color, dark)`**：`#rrggbb` 原样（归一化 `#RRGGBB`）；命名色按明暗取对应档；
+  旧名走 legacy；未知/空一律回落 `gray`，绝不抛异常（容错对齐上游 `resolveInkColor`）。
+- **`DsColors.inkOf(color)`**：UI 层唯一入口，`inkOf` 已带当前主题明暗，UI 不碰裸色。
+
+落点（`ds_bot_bubble.dart` / `ds_bot_avatar.dart`）：
+- Bot 消息作者名 = `inkOf(item.color)`（无 color 回落 `labelSecondary`）。
+- Bot 头像首字母圈 = 身份色淡染底（浅 15% / 深 28%）+ 本色字；有头像图则不变。
+- Bot 气泡描边 = 身份色淡染（浅 30% / 深 42%）；无 color 回落 `borderL2`。
+- **用户消息不动**：仍走 `userBubble` / `userBubbleText` 右气泡，与机器人气泡左右+配色双区分。
+
 ## 5. 截图资产（ref/）
 - official-login-page.png 登录页（+86 152 1388 0002 / 验证码输入 / 发送验证码按钮）
 - official-welcome.png 欢迎引导页（开启对话主按钮）
