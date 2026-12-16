@@ -35,6 +35,16 @@ import '../bridge/dlog.dart';
 import '../bridge/gateway.dart';
 import '../bridge/media.dart';
 import '../design/l10n.dart';
+import 'image_load_limiter.dart';
+
+/// 首帧预览同时初始化的上限：解码器/硬件解码槽有限，一屏多条视频不能全起。
+const int videoPreviewMaxConcurrent = 2;
+
+/// 首帧预览的并发闸（FIFO，靠上的先出首帧；复用图片取字节的并发闸）。
+/// 用户点按播放/重试直接走 [openMediaController]，不排这道闸。
+final ImageLoadLimiter videoPreviewLimiter = ImageLoadLimiter(
+  maxConcurrent: videoPreviewMaxConcurrent,
+);
 
 /// 一次播放需要的全部材料：地址 + 请求头。
 class MediaSource {

@@ -1,6 +1,8 @@
-/// 助手消息里的视频块：点一下才初始化播放器（一屏多条视频不会同时起解码器）。
+/// 助手消息里的视频块：进屏先初始化出首帧（不自动播放），点按才开始播放。
 ///
-/// 播放地址与控制器的启动顺序收在 `media_player.dart`：
+/// 首帧预览经 [videoPreviewLimiter] 并发闸排队（同时最多
+/// [videoPreviewMaxConcurrent] 条在「解析 + 初始化」），一屏多条视频不会同时
+/// 把解码器占满。播放地址与控制器的启动顺序收在 `media_player.dart`：
 /// [openMediaController] 纹理优先、Android 纹理失败才换 platformView。
 library;
 
@@ -17,7 +19,12 @@ import '../design/l10n.dart';
 import 'media_fullscreen.dart';
 import 'media_player.dart';
 
-/// 视频块：懒初始化，点按播放/暂停，失败时降级成「点按全屏」。
+/// 预览任务在排队 / 初始化途中被作废（换了请求，或 widget 已销毁）。
+class _Cancelled implements Exception {
+  const _Cancelled();
+}
+
+/// 视频块：自动出首帧预览，点按播放/暂停，控制条带全屏入口。
 class DsVideoTile extends StatefulWidget {
   const DsVideoTile({
     super.key,
@@ -42,8 +49,21 @@ class _DsVideoTileState extends State<DsVideoTile> {
   /// 内嵌两条解码路径都失败：内嵌不可用，但全屏（另外的 Surface）可能可以。
   bool _decodeBlocked = false;
 
+  /// 预览还在准备时用户点了播放：控制器就绪后直接起播。
+  bool _wantPlay = false;
+
+  /// 自增代号：被作废的在途结果不能顶掉新状态（旧控制器直接销毁）。
+  int _gen = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _prepare(gated: true);
+  }
+
   @override
   void dispose() {
+    _gen++;
     _controller?.removeListener(_onTick);
     _controller?.dispose();
     super.dispose();
@@ -53,33 +73,71 @@ class _DsVideoTileState extends State<DsVideoTile> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _start() async {
+  /// 初始化控制器。首帧预览 [gated] = true（受并发闸限制）；
+  /// 用户点按重试/起播不走闸（人手点的优先）。
+  Future<void> _prepare({required bool gated, bool play = false}) async {
+    final gen = ++_gen;
+    _wantPlay = play;
     setState(() {
       _loading = true;
       _error = null;
+      _decodeBlocked = false;
     });
-    // 播放器是原生解码器：错误只在「视频打不开」上屏，日志把地址（不含 token）
-    // 与原生异常记进 dsh.log，诊断页可整份分享。
     Uri? uri;
-    try {
+    Future<VideoPlayerController> open() async {
+      if (!mounted || gen != _gen) throw const _Cancelled();
       final source = await widget.resolver(widget.block);
       uri = source.uri;
-      final ready = await openMediaController(source, label: widget.block.name);
-      if (!mounted) {
+      if (!mounted || gen != _gen) throw const _Cancelled();
+      return openMediaController(source, label: widget.block.name);
+    }
+
+    try {
+      final ready = gated
+          ? await videoPreviewLimiter.run(open)
+          : await open();
+      if (!mounted || gen != _gen) {
         await ready.dispose();
         return;
       }
       ready.addListener(_onTick);
+      if (!_wantPlay) {
+        // 暂停态也要把首帧吐到纹理上：iOS 的 AVPlayer 不 seek 会停在黑屏。
+        try {
+          await ready.seekTo(Duration.zero);
+        } catch (_) {
+          // 尽力而为：seek 失败仍可点按播放。
+        }
+      }
+      if (!mounted || gen != _gen) {
+        ready.removeListener(_onTick);
+        await ready.dispose();
+        return;
+      }
+      final old = _controller;
+      old?.removeListener(_onTick);
       setState(() {
         _controller = ready;
         _loading = false;
       });
-      await ready.play();
+      await old?.dispose();
+      if (_wantPlay) {
+        try {
+          await ready.play();
+        } catch (e) {
+          DshLog.w(
+            'video play failed: ${widget.block.name} ${describeMediaError(e)}',
+          );
+        }
+      }
+    } on _Cancelled {
+      return;
     } on RequestException catch (e) {
       DshLog.w(
         'video refused: ${widget.block.name} ${e.code} ${e.message} uri=$uri',
       );
-      if (!mounted) return;
+      if (!mounted || gen != _gen) return;
+      _wantPlay = false;
       setState(() {
         _loading = false;
         _error = e.message;
@@ -89,7 +147,8 @@ class _DsVideoTileState extends State<DsVideoTile> {
         'video open failed: ${widget.block.name} '
         '${describeMediaError(e)} uri=$uri',
       );
-      if (!mounted) return;
+      if (!mounted || gen != _gen) return;
+      _wantPlay = false;
       setState(() {
         _loading = false;
         // 纹理与 platformView 都解不开（多见于 HarmonyOS 兼容层的 HiSilicon
@@ -98,6 +157,19 @@ class _DsVideoTileState extends State<DsVideoTile> {
         _error = L10n.tr('chatrender.s5');
       });
     }
+  }
+
+  Future<void> _onPlaceholderTap() async {
+    if (_decodeBlocked) {
+      await _openFullscreen();
+      return;
+    }
+    if (_loading) {
+      // 预览还在路上：记下「就绪后直接播」，不重复起第二条初始化。
+      _wantPlay = true;
+      return;
+    }
+    await _prepare(gated: false, play: true);
   }
 
   Future<void> _toggle() async {
@@ -133,6 +205,7 @@ class _DsVideoTileState extends State<DsVideoTile> {
           child: AspectRatio(
             aspectRatio: value.aspectRatio,
             child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
               onTap: _toggle,
               child: Stack(
                 alignment: Alignment.center,
@@ -185,6 +258,19 @@ class _DsVideoTileState extends State<DsVideoTile> {
                 color: widget.colors.labelTertiary,
               ),
             ),
+            const SizedBox(width: DsSpacing.mediaGap),
+            Tooltip(
+              message: L10n.tr('chatrender.s196'),
+              child: InkWell(
+                onTap: _openFullscreen,
+                borderRadius: BorderRadius.circular(DsSpacing.codeBlockRadius),
+                child: Icon(
+                  Icons.fullscreen,
+                  size: 20,
+                  color: widget.colors.labelSecondary,
+                ),
+              ),
+            ),
           ],
         ),
       ],
@@ -192,6 +278,13 @@ class _DsVideoTileState extends State<DsVideoTile> {
   }
 
   Future<void> _openFullscreen() async {
+    final controller = _controller;
+    // 全屏会另起一个解码器：内嵌先暂停，免得两路同时出声 / 抢解码槽；
+    // 返回后保持暂停，点按继续播。
+    if (controller != null && controller.value.isPlaying) {
+      await controller.pause();
+    }
+    if (!mounted) return;
     final ok = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
         builder: (_) => FullscreenVideoPage(
@@ -212,7 +305,7 @@ class _DsVideoTileState extends State<DsVideoTile> {
     final failed = _error != null;
     final blocked = _decodeBlocked;
     return InkWell(
-      onTap: blocked ? _openFullscreen : _start,
+      onTap: _onPlaceholderTap,
       borderRadius: BorderRadius.circular(DsSpacing.codeBlockRadius),
       child: Container(
         width: 260,

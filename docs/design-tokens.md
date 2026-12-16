@@ -772,7 +772,7 @@ dsh-Go 的「拍照」（本仓原生通道无相机 Intent）、「生成」「
 
 **没有引入新色值、也没有新增字号档**：播放器外壳（占位行、进度条、时间文本）全部复用媒体块那一套 —— `mdCodeBlockBg` 底、`codeBlockRadius/Pad/PadV`、`mediaGap` 间距、`labelPrimary`/`labelSecondary`/`labelTertiary`/`link`、`DsTypography.base`/`caption`。唯一「新东西」是压在画面上的播放箭头底盘（`Colors.black` α0.45 + 白色箭头），它盖在视频画面之上、不参与主题配色，所以不进 token。
 
-交互：默认只显示「▶ 视频 · 点按播放」占位（一屏多条视频不会同时起解码器）；点按才 `initialize()`，起播后给 暂停/进度/时间；失败落到占位行并显示原因（根外 404 / 网络错 / 解码不支持）。平台判据只有 `inlineVideoSupported()` 一处（`ui/media_player.dart`），加平台就改那一行。
+交互：挂载即出首帧预览（`_prepare(gated: true)` 走全局 `videoPreviewLimiter`，并发上限 `videoPreviewMaxConcurrent = 2`，先 `initialize()` 再 `seekTo(0)` 定格首帧，**不自动播放**，停在暂停态；失败落到占位行并显示原因（根外 404 / 网络错 / 解码不支持）。点画面上的播放圆钮才 `play()`；播放中控制条给 暂停/进度/时间 + **全屏按钮**（`Icons.fullscreen`，与播放键同尺寸同 token，通过 `_openFullscreen()` 进 `FullscreenVideoPage`，进入前内嵌先 `pause()` 免得双路出声）；解码失败时控制条占位只剩「点按全屏播放」入口。平台判据只有 `inlineVideoSupported()` 一处（`ui/media_player.dart`），加平台就改那一行。
 ## 4.23 输入条开合 · 超长编辑（2026-11-27）
 
 对照 dsh-Go `app/lib/ui/chat/composer.dart`（`_ComposerRows` / `_RenderComposerRows` /

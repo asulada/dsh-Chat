@@ -141,6 +141,9 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
 
+  # media_video_tile_test.dart 里假 `VideoPlayerPlatform` 用（video_player 已传递依赖，这里显式声明）。
+  video_player_platform_interface: ^6.9.0
+
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is
   # activated in the `analysis_options.yaml` file located at the root of your
