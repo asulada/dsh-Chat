@@ -49,6 +49,12 @@ class _DsVideoTileState extends State<DsVideoTile> {
   /// 内嵌两条解码路径都失败：内嵌不可用，但全屏（另外的 Surface）可能可以。
   bool _decodeBlocked = false;
 
+  /// 已解析到的地址：全屏复用控制器时给文件操作菜单用。
+  MediaSource? _source;
+
+  /// 全屏页正显示中：内嵌不再画同一个控制器（platformView 不能挂两处）。
+  bool _inFullscreen = false;
+
   /// 预览还在准备时用户点了播放：控制器就绪后直接起播。
   bool _wantPlay = false;
 
@@ -88,6 +94,7 @@ class _DsVideoTileState extends State<DsVideoTile> {
       if (!mounted || gen != _gen) throw const _Cancelled();
       final source = await widget.resolver(widget.block);
       uri = source.uri;
+      _source = source;
       if (!mounted || gen != _gen) throw const _Cancelled();
       return openMediaController(source, label: widget.block.name);
     }
@@ -210,8 +217,10 @@ class _DsVideoTileState extends State<DsVideoTile> {
               child: Stack(
                 alignment: Alignment.center,
                 children: [
-                  VideoPlayer(controller),
-                  if (!value.isPlaying)
+                  _inFullscreen
+                      ? const ColoredBox(color: Colors.black)
+                      : VideoPlayer(controller),
+                  if (!value.isPlaying && !_inFullscreen)
                     Container(
                       width: 48,
                       height: 48,
@@ -279,10 +288,10 @@ class _DsVideoTileState extends State<DsVideoTile> {
 
   Future<void> _openFullscreen() async {
     final controller = _controller;
-    // 全屏会另起一个解码器：内嵌先暂停，免得两路同时出声 / 抢解码槽；
-    // 返回后保持暂停，点按继续播。
-    if (controller != null && controller.value.isPlaying) {
-      await controller.pause();
+    final share = controller != null && controller.value.isInitialized;
+    if (share) {
+      // 复用内嵌这条流：全屏不再重新解析/下载/占第二个解码器。
+      setState(() => _inFullscreen = true);
     }
     if (!mounted) return;
     final ok = await Navigator.of(context).push<bool>(
@@ -291,10 +300,20 @@ class _DsVideoTileState extends State<DsVideoTile> {
           block: widget.block,
           resolver: widget.resolver,
           colors: widget.colors,
+          controller: share ? controller : null,
+          source: share ? _source : null,
         ),
       ),
     );
     if (!mounted) return;
+    if (share) {
+      // 全屏播完返回：停在内嵌，点按继续（与旧行为一致）。
+      if (controller.value.isPlaying) {
+        await controller.pause();
+      }
+      if (!mounted) return;
+      setState(() => _inFullscreen = false);
+    }
     if (ok == true) {
       // 返回后内嵌不必再试：标记失败态保持，「点按」仍进全屏。
       setState(() => _loading = false);

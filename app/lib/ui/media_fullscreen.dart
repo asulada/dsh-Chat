@@ -5,8 +5,14 @@
 /// 纯音频/无视频轨的容器会让 `video_player_android` 的原生监听器直接抛
 /// `sendInitialized called with no video playing` 并整进程退出（2026-12-09
 /// 真机 mp3 闪退的事故线）。音频请走 `FullscreenAudioPage`。
+///
+/// 从内嵌点全屏时传入已经初始化的 [controller]：全屏直接复用同一条流，
+/// 不再重新解析/重新下载、不占第二个解码器；只有内嵌解码失败（没有控制器）
+/// 才自己从 [resolver] 起步。全屏按视频宽高强制横/竖屏，退出时恢复。
 library;
 
+import 'package:flutter/services.dart'
+    show DeviceOrientation, SystemChrome;
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
 
@@ -25,11 +31,20 @@ class FullscreenVideoPage extends StatefulWidget {
     required this.block,
     required this.resolver,
     required this.colors,
+    this.controller,
+    this.source,
   });
 
   final ContentMediaRef block;
   final MediaSourceResolver resolver;
   final DsColors colors;
+
+  /// 内嵌已初始化的控制器：全屏复用同一条流，不重新下载。
+  /// 借用方不负责 dispose（归内嵌 tile）。
+  final VideoPlayerController? controller;
+
+  /// 与 [controller] 配套的已解析地址（文件操作菜单用）。
+  final MediaSource? source;
 
   @override
   State<FullscreenVideoPage> createState() => _FullscreenVideoPageState();
@@ -41,21 +56,92 @@ class _FullscreenVideoPageState extends State<FullscreenVideoPage> {
   String? _error;
   bool _loading = true;
 
+  /// 控制器是外部借来的：退出时不能 dispose 它。
+  bool _borrowed = false;
+
+  /// 已经按视频方向设过屏幕方向：退出时才需要恢复。
+  bool _orientationApplied = false;
+
   @override
   void initState() {
     super.initState();
-    _start();
+    final shared = widget.controller;
+    if (shared != null && shared.value.isInitialized) {
+      _borrowed = true;
+      _controller = shared;
+      _source = widget.source;
+      _loading = false;
+      shared.addListener(_onTick);
+      _beginPlayback(shared);
+    } else {
+      _start();
+    }
   }
 
   @override
   void dispose() {
-    _controller?.removeListener(_onTick);
-    _controller?.dispose();
+    final controller = _controller;
+    controller?.removeListener(_onTick);
+    if (!_borrowed) controller?.dispose();
+    if (_orientationApplied) _restoreOrientation();
     super.dispose();
   }
 
   void _onTick() {
     if (mounted) setState(() {});
+  }
+
+  /// 屏幕方向跟视频走：宽 > 高 横屏，否则竖屏；视频尺寸拿不到时按比例猜。
+  Future<void> _applyOrientation(VideoPlayerController controller) async {
+    final value = controller.value;
+    final size = value.size;
+    final landscape = size.width > 0 && size.height > 0
+        ? size.width >= size.height
+        : value.aspectRatio >= 1;
+    try {
+      await SystemChrome.setPreferredOrientations(
+        landscape
+            ? const [
+                DeviceOrientation.landscapeLeft,
+                DeviceOrientation.landscapeRight,
+              ]
+            : const [DeviceOrientation.portraitUp],
+      );
+      _orientationApplied = true;
+    } on Exception catch (e) {
+      DshLog.w('fullscreen orientation failed: $e');
+    }
+  }
+
+  Future<void> _restoreOrientation() async {
+    try {
+      await SystemChrome.setPreferredOrientations(const [
+        DeviceOrientation.portraitUp,
+        DeviceOrientation.portraitDown,
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+    } on Exception catch (e) {
+      DshLog.w('fullscreen orientation restore failed: $e');
+    }
+  }
+
+  /// 控制器就绪后：定方向，然后从当前进度继续播（进了全屏就是要看）。
+  Future<void> _beginPlayback(VideoPlayerController controller) async {
+    await _applyOrientation(controller);
+    if (!mounted || _controller != controller) return;
+    if (controller.value.isPlaying) return;
+    try {
+      if (controller.value.position >= controller.value.duration) {
+        await controller.seekTo(Duration.zero);
+      }
+      await controller.play();
+    } catch (e) {
+      DshLog.w(
+        'video fullscreen play failed: ${widget.block.name} '
+        '${describeMediaError(e)}',
+      );
+    }
   }
 
   Future<void> _start() async {
@@ -83,7 +169,7 @@ class _FullscreenVideoPageState extends State<FullscreenVideoPage> {
         _controller = controller;
         _loading = false;
       });
-      await controller.play();
+      await _beginPlayback(controller);
     } catch (e) {
       DshLog.w(
         'video fullscreen failed: ${widget.block.name} '
@@ -116,104 +202,133 @@ class _FullscreenVideoPageState extends State<FullscreenVideoPage> {
     final ready = controller != null && controller.value.isInitialized;
     return Scaffold(
       backgroundColor: Colors.black,
-      appBar: AppBar(
-        backgroundColor: Colors.black,
-        foregroundColor: Colors.white,
-        actions: [
-          DshFileActions(
-            name: widget.block.name,
-            mime: widget.block.mediaType,
-            source: _source,
-            iconColor: Colors.white,
+      body: Stack(
+        children: [
+          // 转圈/报错都按整屏中心定位（不再被顶部标题栏挤得偏下）。
+          Positioned.fill(
+            child: _loading
+                ? const Center(
+                    child: CircularProgressIndicator(color: Colors.white),
+                  )
+                : (!ready ? _errorView() : _videoView(controller)),
           ),
+          Positioned(top: 0, left: 0, right: 0, child: _topBar()),
         ],
-        title: Text(
-          widget.block.name,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+      ),
+    );
+  }
+
+  Widget _topBar() {
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0x99000000), Color(0x00000000)],
         ),
       ),
-      body: SafeArea(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            if (_loading)
-              const CircularProgressIndicator(color: Colors.white)
-            else if (!ready)
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                    Icons.error_outline,
-                    color: Colors.white,
-                    size: 40,
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    _error ?? L10n.tr('chatrender.s5'),
-                    style: const TextStyle(color: Colors.white70),
-                  ),
-                  const SizedBox(height: 16),
-                  TextButton(
-                    onPressed: _start,
-                    child: Text(L10n.tr('chatrender.s2')),
-                  ),
-                ],
-              )
-            else ...[
+      child: SafeArea(
+        bottom: false,
+        child: SizedBox(
+          height: 48,
+          child: Row(
+            children: [
+              IconButton(
+                onPressed: () => Navigator.of(context).maybePop(),
+                icon: const Icon(Icons.arrow_back, color: Colors.white),
+              ),
               Expanded(
-                child: GestureDetector(
-                  onTap: _toggle,
-                  child: Center(
-                    child: AspectRatio(
-                      aspectRatio: controller.value.aspectRatio,
-                      child: VideoPlayer(controller),
-                    ),
-                  ),
+                child: Text(
+                  widget.block.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: DsTypography.base.copyWith(color: Colors.white),
                 ),
               ),
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 8,
-                ),
-                child: Row(
-                  children: [
-                    IconButton(
-                      onPressed: _toggle,
-                      icon: Icon(
-                        controller.value.isPlaying
-                            ? Icons.pause
-                            : Icons.play_arrow,
-                        color: Colors.white,
-                      ),
-                    ),
-                    Expanded(
-                      child: VideoProgressIndicator(
-                        controller,
-                        allowScrubbing: true,
-                        colors: const VideoProgressColors(
-                          playedColor: Colors.white,
-                          bufferedColor: Colors.white24,
-                          backgroundColor: Colors.white12,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Text(
-                      '${mediaClock(controller.value.position)} / '
-                      '${mediaClock(controller.value.duration)}',
-                      style: const TextStyle(
-                        color: Colors.white70,
-                        fontSize: 12,
-                      ),
-                    ),
-                  ],
-                ),
+              DshFileActions(
+                name: widget.block.name,
+                mime: widget.block.mediaType,
+                source: _source,
+                iconColor: Colors.white,
               ),
             ],
-          ],
+          ),
         ),
+      ),
+    );
+  }
+
+  Widget _errorView() {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.error_outline, color: Colors.white, size: 40),
+          const SizedBox(height: 12),
+          Text(
+            _error ?? L10n.tr('chatrender.s5'),
+            style: const TextStyle(color: Colors.white70),
+          ),
+          const SizedBox(height: 16),
+          TextButton(
+            onPressed: _start,
+            child: Text(L10n.tr('chatrender.s2')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _videoView(VideoPlayerController controller) {
+    return SafeArea(
+      child: Column(
+        children: [
+          Expanded(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _toggle,
+              child: Center(
+                child: AspectRatio(
+                  aspectRatio: controller.value.aspectRatio,
+                  child: VideoPlayer(controller),
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Row(
+              children: [
+                IconButton(
+                  onPressed: _toggle,
+                  icon: Icon(
+                    controller.value.isPlaying
+                        ? Icons.pause
+                        : Icons.play_arrow,
+                    color: Colors.white,
+                  ),
+                ),
+                Expanded(
+                  child: VideoProgressIndicator(
+                    controller,
+                    allowScrubbing: true,
+                    colors: const VideoProgressColors(
+                      playedColor: Colors.white,
+                      bufferedColor: Colors.white24,
+                      backgroundColor: Colors.white12,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  '${mediaClock(controller.value.position)} / '
+                  '${mediaClock(controller.value.duration)}',
+                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -244,6 +244,8 @@ md 缓存 + 收起态只排前缀后 p50=0–2 p95=2–10，raster 全程 5–9m
 口径：**Android 内嵌先纹理、失败自动重试 `viewType: platformView`**（都在 `DsVideoTile._start()`），
 两条都失败才降级「点按全屏播放」。鸿蒙 platformView 不随列表滚动，那里只能纹理或全屏兜底。
 
+**全屏播放像在重新下载 / 转圈偏心 / 不跟视频转向** —— 正文视频是 Range 边下边播，本就不落整段字节缓存；点全屏若让 `FullscreenVideoPage` 再走 resolver + `openMediaController`，会重新 resolve 再拉流、再占一个解码器，看着就是「没缓存、重下」。口径：内嵌已初始化控制器时把 `controller` + `source` 直接传给 `FullscreenVideoPage(controller:, source:)` 复用（借用方不 dispose），内嵌 `_inFullscreen` 时只画黑占位（同一 platformView 不能挂两处），退出全屏暂停内嵌。全屏方向按 `controller.value.size` 选横/竖屏并 `SystemChrome.setPreferredOrientations`（退出恢复四向）；转圈用 `Positioned.fill` + `Center`，别放在带 AppBar 的 body 里（中心偏下）。回归 `app/test/media_video_tile_test.dart` 四例。
+
 ## 5. 连接与 iroh
 
 **局域网优先，iroh 只兜底** —— `connectHost` 先按候选表探活连直连地址，**直连全灭**才起隧道；

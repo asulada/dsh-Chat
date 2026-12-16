@@ -4,6 +4,7 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
@@ -32,6 +33,9 @@ Widget _host(Widget child) => MaterialApp(
 
 /// 假播放平台：创建即发 initialized 事件（有画面尺寸与时长），只记调用。
 class _FakeVideoPlatform extends VideoPlayerPlatform {
+  _FakeVideoPlatform({this.size = const Size(320, 180)});
+
+  final Size size;
   int _nextId = 1;
   final Map<int, StreamController<VideoEvent>> _events = {};
   final List<String> calls = [];
@@ -49,7 +53,7 @@ class _FakeVideoPlatform extends VideoPlayerPlatform {
       VideoEvent(
         eventType: VideoEventType.initialized,
         duration: const Duration(seconds: 10),
-        size: const Size(320, 180),
+        size: size,
       ),
     );
     calls.add('create:$id');
@@ -126,11 +130,22 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('播放中点全屏：内嵌先暂停，再进 FullscreenVideoPage', (tester) async {
+  testWidgets('播放中点全屏：复用同一条流，不再重新下载/建第二个解码器',
+      (tester) async {
     final platform = _FakeVideoPlatform();
     final previous = VideoPlayerPlatform.instance;
     VideoPlayerPlatform.instance = platform;
     addTearDown(() => VideoPlayerPlatform.instance = previous);
+    final methodCalls = <MethodCall>[];
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      methodCalls.add(call);
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
 
     await tester.pumpWidget(
       _host(
@@ -152,20 +167,109 @@ void main() {
     expect(find.byIcon(Icons.pause), findsOneWidget);
     expect(find.byIcon(Icons.fullscreen), findsOneWidget);
 
+    final before = platform.calls.length;
     await tester.tap(find.byIcon(Icons.fullscreen));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 20));
-    expect(
-      platform.calls,
-      contains('pause:1'),
-      reason: '进全屏前内嵌要先暂停，免得两路同时出声',
-    );
-    await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.byType(FullscreenVideoPage), findsOneWidget);
-    expect(platform.calls, containsAll(<String>['create:2', 'play:2']));
+    final entered = platform.calls.skip(before).toList();
+    expect(
+      entered.where((c) => c.startsWith('create')).toList(),
+      isEmpty,
+      reason: '全屏复用内嵌控制器，不许再起第二个解码器/重新拉流',
+    );
+    expect(entered, isNot(contains('pause:1')), reason: '同一控制器进全屏不暂停');
+    expect(entered, isNot(contains('seek:1:0')), reason: '不重头起播，续着播');
+    final orientation = methodCalls
+        .where((c) => c.method == 'SystemChrome.setPreferredOrientations')
+        .toList();
+    expect(orientation, isNotEmpty);
+    expect(
+      (orientation.first.arguments as List).cast<String>(),
+      ['DeviceOrientation.landscapeLeft', 'DeviceOrientation.landscapeRight'],
+      reason: '320x180 的横向视频要切横屏',
+    );
+
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(FullscreenVideoPage), findsNothing);
+    expect(
+      platform.calls.skip(before),
+      contains('pause:1'),
+      reason: '退出全屏后停在内嵌',
+    );
+    expect(
+      methodCalls
+          .where((c) => c.method == 'SystemChrome.setPreferredOrientations')
+          .last
+          .arguments,
+      hasLength(4),
+      reason: '退出全屏恢复四个方向',
+    );
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
+  });
+
+  testWidgets('全屏按视频方向选竖屏', (tester) async {
+    final platform = _FakeVideoPlatform(size: const Size(180, 320));
+    final previous = VideoPlayerPlatform.instance;
+    VideoPlayerPlatform.instance = platform;
+    addTearDown(() => VideoPlayerPlatform.instance = previous);
+    final methodCalls = <MethodCall>[];
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      methodCalls.add(call);
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FullscreenVideoPage(
+          block: _ref,
+          resolver: _resolve,
+          colors: DsColors(false),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+
+    final orientation = methodCalls
+        .where((c) => c.method == 'SystemChrome.setPreferredOrientations')
+        .toList();
+    expect(
+      (orientation.first.arguments as List).cast<String>(),
+      ['DeviceOrientation.portraitUp'],
+      reason: '180x320 的纵向视频要切竖屏',
+    );
+  });
+
+  testWidgets('全屏加载转圈在整屏正中心', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FullscreenVideoPage(
+          block: _ref,
+          resolver: (_) => Completer<MediaSource>().future,
+          colors: DsColors(false),
+        ),
+      ),
+    );
+    await tester.pump();
+    final spinner = find.byType(CircularProgressIndicator);
+    expect(spinner, findsOneWidget);
+    final view = tester.view.physicalSize / tester.view.devicePixelRatio;
+    expect(
+      tester.getCenter(spinner),
+      Offset(view.width / 2, view.height / 2),
+      reason: '转圈要在整屏正中心，不被顶栏挤偏',
+    );
   });
 }
