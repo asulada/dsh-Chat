@@ -27,7 +27,7 @@ Future<Process> _sleeper([int seconds = 5]) => Platform.isWindows
 
 Future<Process> _quickExit() => Platform.isWindows
     ? Process.start('cmd', ['/c', 'exit', '0'])
-    : _quickExit();
+    : Process.start('false', const []);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
