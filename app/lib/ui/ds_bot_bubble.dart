@@ -80,6 +80,9 @@ Widget dsBotBubble(
     }
 
     // Bot / 群成员：头像 + 名字 + 气泡（带尖角）+ 时间。
+    // 身份色：每个 bot 按自身 color 给名字与气泡描边着色（对齐官方群聊），
+    // 用户气泡仍走 userBubble，人 vs bot 一眼可分。
+    final ink = item.color.isNotEmpty ? c.inkOf(item.color) : null;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: DsSpacing.liGap / 2),
       child: Row(
@@ -92,6 +95,7 @@ Widget dsBotBubble(
             client: client,
             botId: item.botId.isNotEmpty ? item.botId : null,
             radius: DsSpacing.chipRadius,
+            color: item.color,
           ),
           const SizedBox(width: DsSpacing.settingsIconGap - 4),
           Expanded(
@@ -106,7 +110,7 @@ Widget dsBotBubble(
                     child: Text(
                       item.name,
                       style: DsTypography.smallStrong.copyWith(
-                        color: c.labelSecondary,
+                        color: ink ?? c.labelSecondary,
                       ),
                     ),
                   ),
@@ -125,7 +129,11 @@ Widget dsBotBubble(
                         bottomLeft: Radius.circular(DsSpacing.dsBotBubbleRadius),
                         bottomRight: Radius.circular(DsSpacing.dsBotBubbleRadius),
                       ),
-                      border: Border.all(color: c.borderL2),
+                      border: Border.all(
+                        color: ink != null
+                            ? ink.withValues(alpha: c.dark ? 0.42 : 0.30)
+                            : c.borderL2,
+                      ),
                     ),
                     child: item.text.contains(RegExp(r'[#*`>\-\[\]()]'))
                         ? DsMarkdownView(text: item.text, colors: c, small: true)

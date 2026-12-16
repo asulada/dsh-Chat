@@ -896,6 +896,26 @@ DS Bot 的 Bot/群聊列表与聊天页对齐主聊天页的卡片语言，全�
 `chatStatusOk`（在线/等待）、`chatStatusWarn`（暂停/受阻）、`labelPrimary/Secondary/Tertiary`（三级文字）、
 `DsTypography.baseStrong`（卡片标题）、`small`（副信息）、`caption`（徽章/时间）。
 
+## 4.y 发送者身份色 · DS Bot 群聊按 bot.color 着色（2026-12-16）
+
+官方 DS Bot 群聊里**每个 bot 按自身 color 给作者名/头像着色**，人 vs 机器人一眼可分。
+桥下发的每条聊天消息带 `color`（ink id 或 `#rrggbb`），本仓把它落进 token 层统一解析，
+登记在 `design/design_tokens_inks.dart`（`part of tokens.dart`），不新增裸色值：
+
+- **色表 `DsInks.palette`**：name → [浅色, 深色] 一对，逐值照搬上游
+  `ds-bot/src/shared/inks.js` 的 INKS（deepseek/rose/sky/blue/violet/gray… 共 19 个）。
+  这是**数据契约**——桥下发的 color 就是这些 id，两端必须同值，不是官方视觉资产复制。
+- **`DsInks.legacy`**：改名过的旧 id（kimi→charcoal、qwen→cobalt…）先映射新名（上游 LEGACY_INKS）。
+- **`DsInks.resolve(color, dark)`**：`#rrggbb` 原样（归一化 `#RRGGBB`）；命名色按明暗取对应档；
+  旧名走 legacy；未知/空一律回落 `gray`，绝不抛异常（容错对齐上游 `resolveInkColor`）。
+- **`DsColors.inkOf(color)`**：UI 层唯一入口，`inkOf` 已带当前主题明暗，UI 不碰裸色。
+
+落点（`ds_bot_bubble.dart` / `ds_bot_avatar.dart`）：
+- Bot 消息作者名 = `inkOf(item.color)`（无 color 回落 `labelSecondary`）。
+- Bot 头像首字母圈 = 身份色淡染底（浅 15% / 深 28%）+ 本色字；有头像图则不变。
+- Bot 气泡描边 = 身份色淡染（浅 30% / 深 42%）；无 color 回落 `borderL2`。
+- **用户消息不动**：仍走 `userBubble` / `userBubbleText` 右气泡，与机器人气泡左右+配色双区分。
+
 ## 5. 截图资产（ref/）
 - official-login-page.png 登录页（+86 152 1388 0002 / 验证码输入 / 发送验证码按钮）
 - official-welcome.png 欢迎引导页（开启对话主按钮）

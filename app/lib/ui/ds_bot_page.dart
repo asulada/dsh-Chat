@@ -378,6 +378,7 @@ class _DsBotPageState extends State<DsBotPage> {
           title: bot.name,
           sessionId: bot.sessionId,
           readOnly: !_writable,
+          bots: _state?.bots ?? const <DsBotInfo>[],
         ),
       ),
     );
@@ -396,6 +397,7 @@ class _DsBotPageState extends State<DsBotPage> {
           sessionId: room.sessionId,
           readOnly: !_writable,
           members: room.members,
+          bots: _state?.bots ?? const <DsBotInfo>[],
         ),
       ),
     );

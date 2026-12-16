@@ -10,7 +10,9 @@ import 'package:dshchat/bridge/gateway.dart';
 import 'package:dshchat/design/l10n.dart';
 import 'package:dshchat/design/tokens.dart';
 import 'package:dshchat/ui/ds_bot_chat_page.dart';
+import 'package:dshchat/ui/ds_bot_mention.dart';
 import 'package:dshchat/ui/ds_bot_avatar.dart';
+import 'package:dshchat/ui/ds_bot_bubble.dart';
 import 'package:dshchat/ui/ds_bot_group_panel.dart';
 import 'package:dshchat/ui/ds_bot_widgets.dart';
 import 'package:dshchat/ui/ds_bot_notices.dart';
@@ -75,6 +77,78 @@ Map<String, dynamic> _stateJson() => <String, dynamic>{
 };
 
 void main() {
+  group('DS Bot 身份色（DsInks，对齐上游 inks.js 数据契约）', () {
+    test('hex 色原样使用，带 alpha 归一', () {
+      expect(DsInks.isHex('#3964FE'), isTrue);
+      expect(DsInks.isHex('#3964fe'), isTrue);
+      expect(DsInks.isHex('rose'), isFalse);
+      expect(DsInks.isHex('#fff'), isFalse);
+      expect(DsInks.resolve('#3964FE', dark: false),
+          const Color(0xFF3964FE));
+    });
+
+    test('命名色按明暗取两档，legacy 旧名映射到新名', () {
+      expect(DsInks.resolve('rose', dark: false), const Color(0xFFEC2F6B));
+      expect(DsInks.resolve('rose', dark: true), const Color(0xFFFF5A7A));
+      expect(DsInks.inkName('kimi'), 'charcoal');
+      expect(DsInks.resolve('kimi', dark: false),
+          DsInks.resolve('charcoal', dark: false));
+    });
+
+    test('未知色与空色回落 gray，绝不抛异常', () {
+      expect(DsInks.inkName('nope'), 'gray');
+      expect(DsInks.inkName(null), 'gray');
+      expect(DsInks.resolve('nope', dark: false),
+          DsInks.resolve('gray', dark: false));
+      expect(DsInks.resolve(null, dark: true),
+          DsInks.resolve('gray', dark: true));
+    });
+
+    test('DsColors.inkOf 走当前主题，无需 UI 层碰裸色值', () {
+      final light = const DsColors(false);
+      final dark = const DsColors(true);
+      expect(light.inkOf('blue'), const Color(0xFF2563EB));
+      expect(dark.inkOf('blue'), const Color(0xFF3B82F6));
+    });
+
+    testWidgets('bot 消息按 item.color 染作者名与头像，用户消息不受影响',
+        (tester) async {
+      final gateway = _RecordingGateway();
+      final client = DsBotClient(gateway);
+      final botItem = DsBotChatItem(
+        kind: 'bot',
+        text: 'hi',
+        time: null,
+        botId: 'b1',
+        name: 'RoseBot',
+        color: 'rose',
+        event: '',
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => dsBotBubble(
+                context,
+                const DsColors(false),
+                botItem,
+                title: '团队',
+                client: client,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      // 作者名应染成 rose 的浅色值，而不是固定 labelSecondary。
+      final nameText = tester.widget<Text>(find.text('RoseBot'));
+      expect(nameText.style?.color, DsInks.resolve('rose', dark: false));
+      // 头像首字母圈本色字也应上色。
+      final initialText = tester.widget<Text>(find.text('R'));
+      expect(initialText.style?.color, DsInks.resolve('rose', dark: false));
+    });
+  });
+
   group('DS Bot 能力位', () {
     test('读写能力位常量与桥一致', () {
       expect(DsCapabilities.dsBot, 'ds-bot-v1');
@@ -379,6 +453,56 @@ void main() {
       expect(card.id, 'question_0');
       expect(card.title, 'confirm');
       expect(card.detail, '摘要');
+    });
+  });
+
+  group('DsBotChatPage @ 提及', () {
+    testWidgets('输入 @ 弹出成员卡片，选中插入 @Name', (tester) async {
+      final gateway = _RecordingGateway();
+      final client = DsBotClient(gateway);
+      final bots = <DsBotInfo>[
+        DsBotInfo(
+          id: 'b1', name: '小助手', role: '', color: '', sessionId: 's1',
+          model: '', instructions: '', brief: '', waiting: '',
+          raw: const <String, dynamic>{},
+        ),
+        DsBotInfo(
+          id: 'b2', name: '老王', role: 'Chief', color: '', sessionId: null,
+          model: '', instructions: '', brief: '', waiting: '',
+          raw: const <String, dynamic>{},
+        ),
+      ];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DsBotChatPage(
+              colors: const DsColors(false),
+              client: client,
+              kind: DsBotChatKind.bot,
+              id: 'b1',
+              title: '小助手',
+              sessionId: 's1',
+              readOnly: false,
+              bots: bots,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(DsMentionMenu), findsNothing);
+      await tester.enterText(find.byType(TextField), '@');
+      await tester.pumpAndSettle();
+
+      expect(find.byType(DsMentionMenu), findsOneWidget);
+      // 私聊列其他 bot（老王），不列自己（小助手）。
+      expect(find.text('老王'), findsWidgets);
+
+      await tester.tap(find.text('老王').last);
+      await tester.pumpAndSettle();
+      expect(find.byType(DsMentionMenu), findsNothing);
+      expect((tester.widget<TextField>(find.byType(TextField)).controller?.text), '@老王 ');
     });
   });
 

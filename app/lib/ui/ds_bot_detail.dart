@@ -1,6 +1,7 @@
 /// DS Bot 详情与模型切换（2026-12-16 能力补齐）：Bot 卡点按进详情，
-/// 显示角色/指令/简介/模型，可在 writable 时改模型名走 `updateBot(model:)`。
-/// 模型名自由输入，不依赖 `models()` 的具体 wire 形状（跨版本不稳）。
+/// 显示角色/简介/指令/模型，writable 时可从可用模型清单里选、也可手填模型名。
+/// 模型清单来自 `state().raw['models']`（cachedCatalog，{ref,name,provider}），
+/// 提交走 `updateBot(model:)`；清单为空/跨版本形状不稳时退回自由文本兜底。
 library;
 
 import 'package:material_ui/material_ui.dart';
@@ -31,6 +32,14 @@ Future<void> showDsBotDetail(
       ),
     );
 
+/// 一个可选模型（来自 state.models 的投影）。
+class _ModelEntry {
+  const _ModelEntry(this.ref, this.label, this.provider);
+  final String ref;
+  final String label;
+  final String provider;
+}
+
 class DsBotDetailSheet extends StatefulWidget {
   const DsBotDetailSheet({
     super.key,
@@ -55,19 +64,50 @@ class _DsBotDetailSheetState extends State<DsBotDetailSheet> {
   late final TextEditingController _model =
       TextEditingController(text: widget.bot.model);
   bool _saving = false;
+  bool _pickerOpen = false;
+  List<_ModelEntry> _models = const <_ModelEntry>[];
 
   @override
-  void dispose() {
-    _model.dispose();
-    super.dispose();
+  void initState() {
+    super.initState();
+    if (widget.writable) _loadModels();
   }
 
-  Future<void> _saveModel() async {
-    final value = _model.text.trim();
-    if (value.isEmpty || value == widget.bot.model || _saving) return;
+  /// 只读端点拿模型清单（桥白名单 ds-bot-v1），失败静默退回自由文本。
+  Future<void> _loadModels() async {
+    try {
+      final state = await widget.client.state();
+      final raw = state.raw['models'];
+      if (!mounted || raw is! List) return;
+      final out = <_ModelEntry>[];
+      for (final item in raw) {
+        if (item is! Map) continue;
+        final ref = _str(item['ref']);
+        if (ref.isEmpty) continue;
+        final label = _str(item['name']).isNotEmpty
+            ? _str(item['name'])
+            : (_str(item['label']).isNotEmpty ? _str(item['label']) : ref);
+        final provider = _str(item['provider']).isNotEmpty
+            ? _str(item['provider'])
+            : (_str(item['providerName']).isNotEmpty
+                ? _str(item['providerName'])
+                : (ref.contains('/') ? ref.split('/').first : 'default'));
+        out.add(_ModelEntry(ref, label, provider));
+      }
+      if (mounted) setState(() => _models = out);
+    } on RequestException {
+      // 模型清单是增强，拿不到就保留自由文本，不打断详情展示。
+    }
+  }
+
+  static String _str(Object? value) => value is String ? value.trim() : '';
+
+  Future<void> _saveModel([String? value]) async {
+    final chosen = (value ?? _model.text).trim();
+    if (chosen.isEmpty || chosen == widget.bot.model || _saving) return;
     setState(() => _saving = true);
     try {
-      await widget.client.updateBot(widget.bot.id, model: value);
+      await widget.client.updateBot(widget.bot.id, model: chosen);
       await widget.onChanged();
       if (mounted) Navigator.of(context).pop();
     } on RequestException {
@@ -79,6 +119,12 @@ class _DsBotDetailSheetState extends State<DsBotDetailSheet> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  @override
+  void dispose() {
+    _model.dispose();
+    super.dispose();
   }
 
   @override
@@ -164,6 +210,7 @@ class _DsBotDetailSheetState extends State<DsBotDetailSheet> {
                       ),
                     ),
                     const SizedBox(height: DsSpacing.liGap),
+                    if (_models.isNotEmpty) _modelPicker(c),
                     TextField(
                       controller: _model,
                       style: DsTypography.small.copyWith(color: c.labelPrimary),
@@ -188,13 +235,132 @@ class _DsBotDetailSheetState extends State<DsBotDetailSheet> {
                           _saving || _model.text.trim().isEmpty ||
                                   _model.text.trim() == bot.model
                               ? null
-                              : _saveModel,
+                              : () => _saveModel(),
                       child: Text(L10n.tr('ds-bot.s114')),
                     ),
                   ],
                 ),
               ),
             ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 可用模型分组列表：点选直接保存；再点同一项收起。
+  Widget _modelPicker(DsColors c) {
+    final groups = <String, List<_ModelEntry>>{};
+    for (final entry in _models) {
+      (groups[entry.provider] ??= <_ModelEntry>[]).add(entry);
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: DsSpacing.liGap),
+      child: Container(
+        decoration: BoxDecoration(
+          border: Border.all(color: c.borderL2),
+          borderRadius: BorderRadius.circular(DsSpacing.dsBotCardRadius),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            InkWell(
+              onTap: () => setState(() => _pickerOpen = !_pickerOpen),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: DsSpacing.dsBotCardPadH,
+                  vertical: DsSpacing.settingsCardPadV,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _model.text.trim().isEmpty
+                            ? L10n.tr('ds-bot.s104')
+                            : _model.text.trim(),
+                        style: DsTypography.small.copyWith(
+                          color: c.labelPrimary,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    Icon(
+                      _pickerOpen ? Icons.expand_less : Icons.expand_more,
+                      size: 20,
+                      color: c.labelTertiary,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (_pickerOpen)
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 240),
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final entry in groups.entries) ...[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          DsSpacing.dsBotCardPadH,
+                          DsSpacing.liGap / 2,
+                          DsSpacing.dsBotCardPadH,
+                          2,
+                        ),
+                        child: Text(
+                          entry.key,
+                          style: DsTypography.caption.copyWith(
+                            color: c.labelTertiary,
+                          ),
+                        ),
+                      ),
+                      for (final model in entry.value)
+                        InkWell(
+                          onTap: _saving
+                              ? null
+                              : () {
+                                  setState(() {
+                                    _model.text = model.ref;
+                                    _pickerOpen = false;
+                                  });
+                                  _saveModel(model.ref);
+                                },
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: DsSpacing.dsBotCardPadH,
+                              vertical: DsSpacing.settingsCardPadV / 2,
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  model.ref == _model.text.trim()
+                                      ? Icons.radio_button_checked
+                                      : Icons.radio_button_unchecked,
+                                  size: 18,
+                                  color: model.ref == _model.text.trim()
+                                      ? c.brand
+                                      : c.labelTertiary,
+                                ),
+                                const SizedBox(width: DsSpacing.liGap / 2),
+                                Expanded(
+                                  child: Text(
+                                    model.label,
+                                    style: DsTypography.small.copyWith(
+                                      color: c.labelPrimary,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ],
+                ),
+              ),
           ],
         ),
       ),

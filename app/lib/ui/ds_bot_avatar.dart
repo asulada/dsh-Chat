@@ -52,6 +52,7 @@ class DsBotAvatar extends StatefulWidget {
     this.roomId,
     this.radius = 18,
     this.main = false,
+    this.color,
   });
 
   final DsColors colors;
@@ -62,6 +63,9 @@ class DsBotAvatar extends StatefulWidget {
   final String? roomId;
   final double radius;
   final bool main;
+
+  /// Bot 身份色（ink id / #rrggbb）：无头像图时给首字母圈着色。
+  final String? color;
 
   @override
   State<DsBotAvatar> createState() => _DsBotAvatarState();
@@ -113,14 +117,23 @@ class _DsBotAvatarState extends State<DsBotAvatar> {
   Widget build(BuildContext context) {
     final c = widget.colors;
     final bytes = _bytes;
+    // 有身份色时首字母圈用其淡染底 + 本色字（对齐官方按 bot color 着色），
+    // 无身份色/有头像图时沿用原样。
+    final ink = widget.color != null && widget.color!.isNotEmpty
+        ? c.inkOf(widget.color)
+        : null;
     return CircleAvatar(
       radius: widget.radius,
-      backgroundColor: c.bgOverlay,
+      backgroundColor: ink != null
+          ? ink.withValues(alpha: c.dark ? 0.28 : 0.15)
+          : c.bgOverlay,
       foregroundImage: bytes == null ? null : MemoryImage(bytes),
       child: bytes == null
           ? Text(
               widget.name.isEmpty ? '?' : widget.name.characters.first.toUpperCase(),
-              style: DsTypography.smallStrong.copyWith(color: c.labelPrimary),
+              style: DsTypography.smallStrong.copyWith(
+                color: ink ?? c.labelPrimary,
+              ),
             )
           : null,
     );

@@ -11,6 +11,7 @@ import '../design/l10n.dart';
 import '../design/tokens.dart';
 import 'ds_bot_bubble.dart';
 import 'ds_bot_group_panel.dart';
+import 'ds_bot_mention.dart';
 import 'ds_bot_room_work.dart';
 import 'window_class.dart';
 
@@ -27,6 +28,7 @@ class DsBotChatPage extends StatefulWidget {
     required this.sessionId,
     required this.readOnly,
     this.members = const <String>[],
+    this.bots = const <DsBotInfo>[],
   });
 
   final DsColors colors;
@@ -38,6 +40,8 @@ class DsBotChatPage extends StatefulWidget {
   final bool readOnly;
   /// 群聊成员 bot id（仅 room 分支使用，供「停止成员工作」菜单）。
   final List<String> members;
+  /// 团队全部 bot（供 `@` 提及候选；私聊列其他 bot、群聊列成员）。
+  final List<DsBotInfo> bots;
 
   @override
   State<DsBotChatPage> createState() => _DsBotChatPageState();
@@ -54,6 +58,8 @@ class _DsBotChatPageState extends State<DsBotChatPage> {
   bool _loadingMore = false;
   bool _sending = false;
   String _mode = 'queue';
+  /// 当前 `@` 提及查询（null=不在提及态）。
+  DsMentionQuery? _mention;
   Timer? _debounce;
   StreamSubscription<Map<String, dynamic>>? _feedSub;
 
@@ -163,6 +169,35 @@ class _DsBotChatPageState extends State<DsBotChatPage> {
     } on RequestException catch (error) {
       if (mounted) _toast('${L10n.tr('ds-bot.s23')}: ${error.message}');
     }
+  }
+
+  /// 输入框变化：只在光标位于 `@query` 尾部时打开提及菜单。
+  void _onInputChanged() {
+    final query = detectMentionQuery(_input.text, _input.selection.baseOffset);
+    if (mounted && query != _mention) setState(() => _mention = query);
+  }
+
+  /// 当前提及候选（私聊列其他 bot、群聊列成员 + 所有人，按 `@query` 过滤）。
+  List<DsMentionCandidate> get _mentionCandidates => dsMentionCandidates(
+        bots: widget.bots,
+        isRoom: widget.kind == DsBotChatKind.room,
+        members: widget.members,
+        query: _mention?.query ?? '',
+        everyoneLabel: L10n.tr('ds-bot.s123'),
+        selfId: widget.kind == DsBotChatKind.bot ? widget.id : null,
+      );
+
+  /// 选中候选：把 `@query` 替换为 `@Name ` 并把光标放到插入串末尾。
+  void _pickMention(DsMentionCandidate item) {
+    final mention = _mention;
+    if (mention == null) return;
+    final next = applyMention(_input.text, mention, item.insert);
+    final cursor = (mention.start + item.insert.length).clamp(0, next.length);
+    _input.value = _input.value.copyWith(
+      text: next,
+      selection: TextSelection.collapsed(offset: cursor),
+    );
+    setState(() => _mention = null);
   }
 
   Future<void> _send() async {
@@ -354,55 +389,70 @@ class _DsBotChatPageState extends State<DsBotChatPage> {
   Widget _composer(DsColors c) {
     final enabled =
         _sessionId != null && _sessionId!.isNotEmpty && !_sending;
+    final mentioning = _mention != null;
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
       decoration: BoxDecoration(
         color: c.bgLayer1,
         border: Border(top: BorderSide(color: c.borderL1)),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.end,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          Expanded(
-            child: TextField(
-              controller: _input,
-              minLines: 1,
-              maxLines: 5,
-              style: DsTypography.base.copyWith(color: c.labelPrimary),
-              decoration: InputDecoration(
-                hintText: L10n.tr('ds-bot.s20'),
-                hintStyle:
-                    DsTypography.base.copyWith(color: c.inputHintText),
-                isDense: true,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide(color: c.inputBorder),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide(color: c.inputBorder),
-                ),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
+          if (mentioning)
+            DsMentionMenu(
+              colors: c,
+              client: widget.client,
+              candidates: _mentionCandidates,
+              onPick: _pickMention,
+            ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: <Widget>[
+              Expanded(
+                child: TextField(
+                  controller: _input,
+                  onChanged: (_) => _onInputChanged(),
+                  minLines: 1,
+                  maxLines: 5,
+                  style: DsTypography.base.copyWith(color: c.labelPrimary),
+                  decoration: InputDecoration(
+                    hintText: L10n.tr('ds-bot.s20'),
+                    hintStyle:
+                        DsTypography.base.copyWith(color: c.inputHintText),
+                    isDense: true,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: c.inputBorder),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: c.inputBorder),
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ),
-          const SizedBox(width: 6),
-          IconButton(
-            tooltip: L10n.tr('ds-bot.s19'),
-            onPressed: enabled ? _send : null,
-            icon: _sending
-                ? SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: c.brand,
-                    ),
-                  )
-                : Icon(Icons.send, color: c.brand),
+              const SizedBox(width: 6),
+              IconButton(
+                tooltip: L10n.tr('ds-bot.s19'),
+                onPressed: enabled ? _send : null,
+                icon: _sending
+                    ? SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: c.brand,
+                        ),
+                      )
+                    : Icon(Icons.send, color: c.brand),
+              ),
+            ],
           ),
         ],
       ),
