@@ -2,7 +2,7 @@
 // - 请求打到本仓（asulada/dsh-Chat）的列表接口，不能指回上游
 // - 列表里跳过没有 APK 的条目，pre-release 照收
 // - 列表全无 APK 时退回 releases/latest
-// - 附件匹配两套历史命名（host-Chat-v*.apk / dshchat-*_N-android.apk）
+// - 附件匹配三套命名（host-Chat-v*.apk / dshchat-*_N-android.apk / dsh-Chat-<ver>.apk）
 // - 只连 GitHub（不再探 Gitee）；列表与 latest 都失败才抛异常
 // - 版本比较 compareVersions 边界；预发布段（`-asulada.N`）照 semver §11 排序
 import 'dart:convert';
@@ -80,6 +80,18 @@ void main() {
       (await fetchLatestRelease(client: client)).apkName,
       'host-Chat-v1.0.13.apk',
     );
+  });
+
+  test('识别 release.yml 新命名（dsh-Chat- 前缀）', () async {
+    final client = MockClient((r) async => _json([
+          _rel('v2.0.2-asulada.1', [
+            _apk('dsh-Chat-2.0.2-asulada.1.apk'),
+            _ipa('dshchat-2.0.2-asulada.1_68-ios-unsigned.ipa'),
+          ]),
+        ]));
+    final rel = await fetchLatestRelease(client: client);
+    expect(rel.tag, 'v2.0.2-asulada.1');
+    expect(rel.apkName, 'dsh-Chat-2.0.2-asulada.1.apk');
   });
 
   test('列表里跳过没有 APK 的条目，pre-release 照收', () async {

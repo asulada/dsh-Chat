@@ -303,6 +303,11 @@ android context was not initialized`，netdev 自己 catch 了所以进程活着
 - **鸿蒙发版版本未同步** —— `harmony-release.sh` 把 `AppScope/app.json5` 与 `pubspec` 的一致性当硬闸门
   （AGC 拒收同版本号）。bump 后先同步 AppScope，再跑 `scripts/release.sh`（且先 source env.sh）。
 
+- **1.0.55 检测不到 2.x 更新** —— 1.x 的 `release_check.dart` 只认 `host-chat-` / `dshchat-` 前缀，而
+  `release.yml` 实际挂的是 `dsh-Chat-<ver>.apk`；2.x Release 被过滤掉，列表掉回 `v1.0.55-asulada.3`
+  （不比本机新）→ 显示「已是最新」。已补 `dsh-chat-` 前缀（回归 `release_check_test.dart`）；
+  **已装 1.0.55 的机器自身没有这份修法，需手动下载 2.x APK 装一次**。
+
 ## 8. 其它
 
 - **隐私文件进过库** —— `git rm` 只治 HEAD，GitHub `push --mirror` 会把老 ref 搬过去。口径：仓库外备份

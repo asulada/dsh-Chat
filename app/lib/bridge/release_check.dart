@@ -150,12 +150,14 @@ ReleaseInfo? _releaseFromJson(Object? body) {
   for (final a in assets) {
     if (a is! Map) continue;
     final name = (a['name'] ?? '') as String;
-    // 历史命名两套都放行：release.sh 的 host-Chat-v*.apk 与
-    // sync-gitee-release.sh 的 dshchat-*_N-android.apk（注意 host-chat- 与
-    // dshchat- 是两个不同前缀，都要显式匹配）。
+    // 命名三套都要放行：release.sh 的 host-Chat-v*.apk、
+    // sync-gitee-release.sh 的 dshchat-*_N-android.apk，以及 release.yml
+    // 现在实际挂的 dsh-Chat-<ver>.apk（2.x 检测不到更新的坑）。
     if (!name.endsWith('.apk')) continue;
     final lower = name.toLowerCase();
-    if (!lower.startsWith('host-chat-') && !lower.startsWith('dshchat-')) {
+    if (!lower.startsWith('host-chat-') &&
+        !lower.startsWith('dshchat-') &&
+        !lower.startsWith('dsh-chat-')) {
       continue;
     }
     final url = (a['browser_download_url'] ?? '') as String;
