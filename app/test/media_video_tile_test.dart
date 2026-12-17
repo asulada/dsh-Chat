@@ -252,6 +252,81 @@ void main() {
     );
   });
 
+  testWidgets('全屏播放中 3 秒收起控制层，点画面切换显隐不暂停', (tester) async {
+    final platform = _FakeVideoPlatform();
+    final previous = VideoPlayerPlatform.instance;
+    VideoPlayerPlatform.instance = platform;
+    addTearDown(() => VideoPlayerPlatform.instance = previous);
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (_) async => null,
+    );
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
+    await tester.pumpWidget(
+      _host(
+        const DsVideoTile(
+          block: _ref,
+          colors: DsColors(false),
+          resolver: _resolve,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 先让内嵌点按起播，再点全屏。
+    final video = find.byKey(const ValueKey('fake-video-1'));
+    await tester.tapAt(tester.getTopLeft(video) + const Offset(20, 20));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.tap(find.byIcon(Icons.fullscreen));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(FullscreenVideoPage), findsOneWidget);
+
+    double titleOpacity() {
+      final fade = find.ancestor(
+        of: find.text('clip.mp4'),
+        matching: find.byType(AnimatedOpacity),
+      );
+      expect(fade, findsOneWidget);
+      return tester.widget<AnimatedOpacity>(fade).opacity;
+    }
+
+    expect(titleOpacity(), 1);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(titleOpacity(), 0, reason: '播放 3 秒后标题/进度条自动收起');
+
+    final before = platform.calls.length;
+    await tester.tapAt(tester.getCenter(video));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(titleOpacity(), 1, reason: '点画面只把控制层叫回来');
+    expect(
+      platform.calls.skip(before).where((c) => c.startsWith('pause')),
+      isEmpty,
+      reason: '点画面不许直接暂停',
+    );
+
+    // 暂停走控制条按钮；暂停时控制层保持可见。
+    await tester.tap(find.byIcon(Icons.pause));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(platform.calls.skip(before), contains('pause:1'));
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(titleOpacity(), 1, reason: '暂停时控制层不自动收起');
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+  });
+
   testWidgets('全屏加载转圈在整屏正中心', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

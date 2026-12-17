@@ -11,6 +11,8 @@
 /// 才自己从 [resolver] 起步。全屏按视频宽高强制横/竖屏，退出时恢复。
 library;
 
+import 'dart:async';
+
 import 'package:flutter/services.dart'
     show DeviceOrientation, SystemChrome;
 import 'package:material_ui/material_ui.dart';
@@ -62,6 +64,12 @@ class _FullscreenVideoPageState extends State<FullscreenVideoPage> {
   /// 已经按视频方向设过屏幕方向：退出时才需要恢复。
   bool _orientationApplied = false;
 
+  /// 控制层（标题栏 / 进度条 / 播放键）是否可见：播放中 3 秒后自动收起，
+  /// 点画面切换显隐（不直接暂停/播放）。暂停时保持可见。
+  bool _controlsVisible = true;
+  bool _wasPlaying = false;
+  Timer? _hideTimer;
+
   @override
   void initState() {
     super.initState();
@@ -71,7 +79,9 @@ class _FullscreenVideoPageState extends State<FullscreenVideoPage> {
       _controller = shared;
       _source = widget.source;
       _loading = false;
+      _wasPlaying = shared.value.isPlaying;
       shared.addListener(_onTick);
+      if (_wasPlaying) _scheduleHide();
       _beginPlayback(shared);
     } else {
       _start();
@@ -80,6 +90,7 @@ class _FullscreenVideoPageState extends State<FullscreenVideoPage> {
 
   @override
   void dispose() {
+    _hideTimer?.cancel();
     final controller = _controller;
     controller?.removeListener(_onTick);
     if (!_borrowed) controller?.dispose();
@@ -87,8 +98,64 @@ class _FullscreenVideoPageState extends State<FullscreenVideoPage> {
     super.dispose();
   }
 
+  /// 控制器每 100ms 报一次进度：这里只在「播放/暂停翻转」时动控制层显隐，
+  /// 进度条与时间交给各自的 ValueListenableBuilder，别整页 setState。
   void _onTick() {
-    if (mounted) setState(() {});
+    final controller = _controller;
+    if (controller == null) return;
+    final playing = controller.value.isPlaying;
+    if (playing == _wasPlaying) return;
+    _wasPlaying = playing;
+    if (!mounted) return;
+    if (playing) {
+      _scheduleHide();
+    } else {
+      _hideTimer?.cancel();
+      if (!_controlsVisible) setState(() => _controlsVisible = true);
+    }
+  }
+
+  void _scheduleHide() {
+    _hideTimer?.cancel();
+    final controller = _controller;
+    if (controller == null || !controller.value.isPlaying) return;
+    _hideTimer = Timer(DsMotion.mediaControlsAutoHide, () {
+      if (!mounted) return;
+      final current = _controller;
+      if (current == null || !current.value.isPlaying) return;
+      if (_controlsVisible) setState(() => _controlsVisible = false);
+    });
+  }
+
+  /// 点画面只切换控制层显隐；播放/暂停走控制条上的按钮。
+  void _onSurfaceTap() {
+    if (_controlsVisible) {
+      _hideTimer?.cancel();
+      setState(() => _controlsVisible = false);
+    } else {
+      setState(() => _controlsVisible = true);
+      _scheduleHide();
+    }
+  }
+
+  void _holdControls(PointerDownEvent _) => _hideTimer?.cancel();
+  void _releaseControls(PointerUpEvent _) => _scheduleHide();
+  void _cancelControls(PointerCancelEvent _) => _scheduleHide();
+
+  Widget _controlsLayer(Widget child) {
+    return AnimatedOpacity(
+      opacity: _controlsVisible ? 1 : 0,
+      duration: DsMotion.mediaControlsFade,
+      child: IgnorePointer(
+        ignoring: !_controlsVisible,
+        child: Listener(
+          onPointerDown: _holdControls,
+          onPointerUp: _releaseControls,
+          onPointerCancel: _cancelControls,
+          child: child,
+        ),
+      ),
+    );
   }
 
   /// 屏幕方向跟视频走：宽 > 高 横屏，否则竖屏；视频尺寸拿不到时按比例猜。
@@ -126,22 +193,25 @@ class _FullscreenVideoPageState extends State<FullscreenVideoPage> {
     }
   }
 
-  /// 控制器就绪后：定方向，然后从当前进度继续播（进了全屏就是要看）。
+  /// 控制器就绪后：转屏和起播并行（先等转屏完成再 play 会多等一个转屏往返），
+  /// 进了全屏就是要看，从当前进度接着播。
   Future<void> _beginPlayback(VideoPlayerController controller) async {
-    await _applyOrientation(controller);
-    if (!mounted || _controller != controller) return;
-    if (controller.value.isPlaying) return;
-    try {
-      if (controller.value.position >= controller.value.duration) {
-        await controller.seekTo(Duration.zero);
+    final orientation = _applyOrientation(controller);
+    if (!controller.value.isPlaying) {
+      try {
+        if (controller.value.position >= controller.value.duration) {
+          await controller.seekTo(Duration.zero);
+        }
+        await controller.play();
+        _scheduleHide();
+      } catch (e) {
+        DshLog.w(
+          'video fullscreen play failed: ${widget.block.name} '
+          '${describeMediaError(e)}',
+        );
       }
-      await controller.play();
-    } catch (e) {
-      DshLog.w(
-        'video fullscreen play failed: ${widget.block.name} '
-        '${describeMediaError(e)}',
-      );
     }
+    await orientation;
   }
 
   Future<void> _start() async {
@@ -187,12 +257,14 @@ class _FullscreenVideoPageState extends State<FullscreenVideoPage> {
     final controller = _controller;
     if (controller == null) return;
     if (controller.value.isPlaying) {
+      _hideTimer?.cancel();
       await controller.pause();
     } else {
       if (controller.value.position >= controller.value.duration) {
         await controller.seekTo(Duration.zero);
       }
       await controller.play();
+      _scheduleHide();
     }
   }
 
@@ -212,7 +284,12 @@ class _FullscreenVideoPageState extends State<FullscreenVideoPage> {
                   )
                 : (!ready ? _errorView() : _videoView(controller)),
           ),
-          Positioned(top: 0, left: 0, right: 0, child: _topBar()),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: ready ? _controlsLayer(_topBar()) : _topBar(),
+          ),
         ],
       ),
     );
@@ -280,55 +357,69 @@ class _FullscreenVideoPageState extends State<FullscreenVideoPage> {
   }
 
   Widget _videoView(VideoPlayerController controller) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        GestureDetector(
+          key: const ValueKey('fullscreen-surface'),
+          behavior: HitTestBehavior.opaque,
+          onTap: _onSurfaceTap,
+          child: Center(
+            child: AspectRatio(
+              aspectRatio: controller.value.aspectRatio,
+              child: VideoPlayer(controller),
+            ),
+          ),
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: _controlsLayer(_bottomBar(controller)),
+        ),
+      ],
+    );
+  }
+
+  Widget _bottomBar(VideoPlayerController controller) {
     return SafeArea(
-      child: Column(
-        children: [
-          Expanded(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: _toggle,
-              child: Center(
-                child: AspectRatio(
-                  aspectRatio: controller.value.aspectRatio,
-                  child: VideoPlayer(controller),
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Row(
+          children: [
+            ValueListenableBuilder<VideoPlayerValue>(
+              valueListenable: controller,
+              builder: (context, value, _) => IconButton(
+                onPressed: _toggle,
+                icon: Icon(
+                  value.isPlaying ? Icons.pause : Icons.play_arrow,
+                  color: Colors.white,
                 ),
               ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Row(
-              children: [
-                IconButton(
-                  onPressed: _toggle,
-                  icon: Icon(
-                    controller.value.isPlaying
-                        ? Icons.pause
-                        : Icons.play_arrow,
-                    color: Colors.white,
-                  ),
+            Expanded(
+              child: VideoProgressIndicator(
+                controller,
+                allowScrubbing: true,
+                colors: const VideoProgressColors(
+                  playedColor: Colors.white,
+                  bufferedColor: Colors.white24,
+                  backgroundColor: Colors.white12,
                 ),
-                Expanded(
-                  child: VideoProgressIndicator(
-                    controller,
-                    allowScrubbing: true,
-                    colors: const VideoProgressColors(
-                      playedColor: Colors.white,
-                      bufferedColor: Colors.white24,
-                      backgroundColor: Colors.white12,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Text(
-                  '${mediaClock(controller.value.position)} / '
-                  '${mediaClock(controller.value.duration)}',
-                  style: const TextStyle(color: Colors.white70, fontSize: 12),
-                ),
-              ],
+              ),
             ),
-          ),
-        ],
+            const SizedBox(width: 12),
+            ValueListenableBuilder<VideoPlayerValue>(
+              valueListenable: controller,
+              builder: (context, value, _) => Text(
+                '${mediaClock(value.position)} / '
+                '${mediaClock(value.duration)}',
+                style: DsTypography.caption.copyWith(color: Colors.white70),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

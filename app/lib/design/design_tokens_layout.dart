@@ -786,6 +786,12 @@ class DsMotion {
   /// 视口尺寸变化后校正滚动位置的最长单帧修正量（居中锚定）。
   static const double viewportCorrectionLimit = 240.0;
 
+  /// 全屏视频控制层（标题/进度条）播放中自动收起前的停留时长。
+  static const Duration mediaControlsAutoHide = Duration(seconds: 3);
+
+  /// 全屏视频控制层显隐淡入淡出时长。
+  static const Duration mediaControlsFade = Duration(milliseconds: 200);
+
   /// 顶栏状态点呼吸周期（busy 态淡入淡出）。
   static const Duration statusPulse = Duration(milliseconds: 1200);
 

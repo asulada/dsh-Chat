@@ -291,6 +291,8 @@ class _DsVideoTileState extends State<DsVideoTile> {
     final share = controller != null && controller.value.isInitialized;
     if (share) {
       // 复用内嵌这条流：全屏不再重新解析/下载/占第二个解码器。
+      // 内嵌被全屏页盖住期间不再听 100ms 进度通知（省掉离屏整块重建）。
+      controller.removeListener(_onTick);
       setState(() => _inFullscreen = true);
     }
     if (!mounted) return;
@@ -312,6 +314,7 @@ class _DsVideoTileState extends State<DsVideoTile> {
         await controller.pause();
       }
       if (!mounted) return;
+      controller.addListener(_onTick);
       setState(() => _inFullscreen = false);
     }
     if (ok == true) {
