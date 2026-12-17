@@ -173,6 +173,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 20));
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.byType(FullscreenVideoPage), findsOneWidget);
+    expect(
+      ModalRoute.of(tester.element(find.byType(FullscreenVideoPage)))
+          ?.transitionDuration,
+      DsMotion.fabFade,
+      reason: '全屏转场用短淡入，不用默认 300ms 页面切换',
+    );
     final entered = platform.calls.skip(before).toList();
     expect(
       entered.where((c) => c.startsWith('create')).toList(),

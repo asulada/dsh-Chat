@@ -297,14 +297,20 @@ class _DsVideoTileState extends State<DsVideoTile> {
     }
     if (!mounted) return;
     final ok = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
-        builder: (_) => FullscreenVideoPage(
+      PageRouteBuilder<bool>(
+        // 默认 MaterialPageRoute 要滑 300ms，全屏这种「同一画面撑满」的切换
+        // 用短淡入（DsMotion.fabFade）更跟手；转屏另由全屏页发起。
+        transitionDuration: DsMotion.fabFade,
+        reverseTransitionDuration: DsMotion.fabFade,
+        pageBuilder: (_, _, _) => FullscreenVideoPage(
           block: widget.block,
           resolver: widget.resolver,
           colors: widget.colors,
           controller: share ? controller : null,
           source: share ? _source : null,
         ),
+        transitionsBuilder: (_, animation, _, child) =>
+            FadeTransition(opacity: animation, child: child),
       ),
     );
     if (!mounted) return;
