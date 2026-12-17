@@ -226,6 +226,15 @@ md 缓存 + 收起态只排前缀后 p50=0–2 p95=2–10，raster 全程 5–9m
 只缓存非流式（流式每帧都变），LRU 32。`process_detail.dart` 的 `_prettyArgs()` 也按原文缓存
 （原文 >8KB 不进缓存，避免把几十 KB 的 JSON 当键囤住）。回归用例 `app/test/md_cache_test.dart`。
 
+### 展开思考/调用工具时图片来回加载、正文一跳一跳
+两段 `SliverList`（`app/lib/ui/chat_list.dart` 的 before / center）用 `KeyedSubtree(ValueKey<String>(row.key))`
+标行身份，但 `SliverChildBuilderDelegate` 没挂 `findChildIndexCallback`。新稳定消息落库让 `_split` +1、
+before 段所有旧行 delegate 下标整体 +1；流式思考行/工具行出现或消失又让 center 段正文行移位。框架按
+index 配对，key 对不上就把元素销毁重建 —— 图片 State 重走占位/解码（高度塌一下再弹），展开态也丢。
+口径：两段 delegate 都挂 `_beforeIndexOfKey` / `_centerIndexOfKey`（`ValueKey<String>` → `_index` 查行下标，
+换算 `split-1-index` / `index-split`，不在本段返回 null）；不要靠改 `_split` 或加 GlobalKey 绕。
+回归 `app/test/chat_list_row_reuse_test.dart` 两例（新稳定消息 / 流式思考行消失），去掉回调即红。
+
 ## 4. 媒体
 
 **桥侧 media 块投影** —— 桥 ≥2.24.0 把助手正文里**绝对媒体路径**投影成 `type:'media'` 块（能力位

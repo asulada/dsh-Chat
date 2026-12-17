@@ -1371,6 +1371,7 @@ class _ChatListState extends State<ChatList> {
                           delegate: SliverChildBuilderDelegate(
                             (context, i) =>
                                 _buildRow(_split - 1 - i, state, columnMax),
+                            findChildIndexCallback: _beforeIndexOfKey,
                             childCount: _split,
                           ),
                         ),
@@ -1380,6 +1381,7 @@ class _ChatListState extends State<ChatList> {
                           delegate: SliverChildBuilderDelegate(
                             (context, i) =>
                                 _buildRow(_split + i, state, columnMax),
+                            findChildIndexCallback: _centerIndexOfKey,
                             childCount: _rows.length - _split,
                           ),
                         ),
@@ -1551,6 +1553,32 @@ class _ChatListState extends State<ChatList> {
       if (_rows[i].stable) return i + 1;
     }
     return 0;
+  }
+
+  /// 子项移位时按值 key 找回它在 before 段的新 delegate 下标。
+  ///
+  /// 不挂这个回调时框架按 index 配对子项：`_split` 每加一条稳定消息（新
+  /// assistant 消息落库）就把 before 段所有旧行的下标整体推后 1，元素对不上
+  /// 旧 key 就全段销毁重建——正文图片重新走占位/解码、高度塌一下再弹回，
+  /// 展开状态也一起丢。见 test/chat_list_row_reuse_test.dart。
+  int? _beforeIndexOfKey(Key key) {
+    if (key is! ValueKey<String>) return null;
+    final index = _index[key.value];
+    final split = _split;
+    if (index == null || index >= split) return null;
+    return split - 1 - index;
+  }
+
+  /// 子项移位时按值 key 找回它在 center 段的新 delegate 下标。
+  ///
+  /// 流式思考行/工具过程行出现或消失会把后面的流式正文行在 center 段里
+  /// 挪下标；没有这个回调，正文行（含其中图片）被整行重建。
+  int? _centerIndexOfKey(Key key) {
+    if (key is! ValueKey<String>) return null;
+    final index = _index[key.value];
+    final split = _split;
+    if (index == null || index < split) return null;
+    return index - split;
   }
 
   // ---- 正文目录（按轮次列出、点一条跳过去）----
