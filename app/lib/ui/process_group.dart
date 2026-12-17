@@ -119,8 +119,12 @@ class DsProcessGroup extends StatelessWidget {
           : null,
       child: SizedBox(
         height: DsSpacing.processRowHeight,
+        // mainAxisSize.max：列表行框是 Center → ConstrainedBox(maxWidth) →
+        // Padding，列宽按内容收缩；折叠时只剩组头，若用 min 整列就缩成字宽、
+        // 被外层 Center 居中（2026-12-16 真机：「调用工具显示在中间，展开后
+        // 又左对齐」）。撑满正文列宽，折叠/展开左缘才一致。
         child: Row(
-          mainAxisSize: MainAxisSize.min,
+          mainAxisSize: MainAxisSize.max,
           children: [
             Padding(
               padding: const EdgeInsets.only(right: DsSpacing.processIconGap),
