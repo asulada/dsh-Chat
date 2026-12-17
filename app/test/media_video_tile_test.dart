@@ -258,7 +258,7 @@ void main() {
     );
   });
 
-  testWidgets('全屏播放中 3 秒收起控制层，点画面切换显隐不暂停', (tester) async {
+  testWidgets('全屏播放中 3 秒收起控制层：点中间暂停/继续，点两侧切显隐', (tester) async {
     final platform = _FakeVideoPlatform();
     final previous = VideoPlayerPlatform.instance;
     VideoPlayerPlatform.instance = platform;
@@ -310,24 +310,36 @@ void main() {
     expect(titleOpacity(), 0, reason: '播放 3 秒后标题/进度条自动收起');
 
     final before = platform.calls.length;
-    await tester.tapAt(tester.getCenter(video));
+    final rect = tester.getRect(video);
+    // 点画面两侧：只把控制层叫回来，不暂停。
+    await tester.tapAt(rect.center + Offset(rect.width * 0.35, 0));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
-    expect(titleOpacity(), 1, reason: '点画面只把控制层叫回来');
+    expect(titleOpacity(), 1, reason: '点两侧只把控制层叫回来');
     expect(
       platform.calls.skip(before).where((c) => c.startsWith('pause')),
       isEmpty,
-      reason: '点画面不许直接暂停',
+      reason: '点两侧不暂停',
     );
 
-    // 暂停走控制条按钮；暂停时控制层保持可见。
-    await tester.tap(find.byIcon(Icons.pause));
+    // 点画面中间：暂停；暂停时控制层保持可见。
+    await tester.tapAt(rect.center);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 20));
     expect(platform.calls.skip(before), contains('pause:1'));
     await tester.pump(const Duration(seconds: 4));
     await tester.pump(const Duration(milliseconds: 250));
     expect(titleOpacity(), 1, reason: '暂停时控制层不自动收起');
+
+    // 再点中间：继续播放，3 秒后控制层重新收起。
+    final afterPause = platform.calls.length;
+    await tester.tapAt(rect.center);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(platform.calls.skip(afterPause), contains('play:1'));
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(titleOpacity(), 0, reason: '继续播放后控制层再次自动收起');
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump();

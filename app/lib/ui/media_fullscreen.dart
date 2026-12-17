@@ -12,6 +12,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart'
     show DeviceOrientation, SystemChrome;
@@ -127,8 +128,18 @@ class _FullscreenVideoPageState extends State<FullscreenVideoPage> {
     });
   }
 
-  /// 点画面只切换控制层显隐；播放/暂停走控制条上的按钮。
-  void _onSurfaceTap() {
+  /// 点画面中间切换播放/暂停；点在其余区域只切换控制层显隐。
+  void _onSurfaceTapUp(TapUpDetails details, Size surfaceSize) {
+    final center = Offset(surfaceSize.width / 2, surfaceSize.height / 2);
+    final radius = math.min(surfaceSize.width, surfaceSize.height) * 0.22;
+    if ((details.localPosition - center).distance <= radius) {
+      _toggle();
+    } else {
+      _toggleControls();
+    }
+  }
+
+  void _toggleControls() {
     if (_controlsVisible) {
       _hideTimer?.cancel();
       setState(() => _controlsVisible = false);
@@ -360,16 +371,21 @@ class _FullscreenVideoPageState extends State<FullscreenVideoPage> {
     return Stack(
       fit: StackFit.expand,
       children: [
-        GestureDetector(
-          key: const ValueKey('fullscreen-surface'),
-          behavior: HitTestBehavior.opaque,
-          onTap: _onSurfaceTap,
-          child: Center(
-            child: AspectRatio(
-              aspectRatio: controller.value.aspectRatio,
-              child: VideoPlayer(controller),
-            ),
-          ),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final surfaceSize = constraints.biggest;
+            return GestureDetector(
+              key: const ValueKey('fullscreen-surface'),
+              behavior: HitTestBehavior.opaque,
+              onTapUp: (details) => _onSurfaceTapUp(details, surfaceSize),
+              child: Center(
+                child: AspectRatio(
+                  aspectRatio: controller.value.aspectRatio,
+                  child: VideoPlayer(controller),
+                ),
+              ),
+            );
+          },
         ),
         Positioned(
           left: 0,
