@@ -21,6 +21,7 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../bridge/asset_cache.dart';
 import '../bridge/gateway.dart';
 import '../bridge/media.dart';
 import '../design/tokens.dart';
@@ -92,6 +93,43 @@ typedef MediaBytesFetcher = Future<Uint8List> Function(ContentMediaRef ref);
 /// resolve 每次都走（顺带拿到 size/mtime 判新鲜度），字节按需重下。
 MediaBytesFetcher gatewayMediaFetcher(GatewayClient gateway) {
   return (ContentMediaRef ref) async {
+    final disk = AssetCache.instance;
+    if (AssetCache.enabled && disk != null) {
+      ResolvedFile? resolved;
+      final bytes = await loadViaAssetCache(
+        path: ref.path,
+        cache: disk,
+        alwaysResolve: true,
+        resolveEtag: () async {
+          final r = await gatewayResolvePath(gateway, ref.path);
+          resolved = r;
+          final size = r.size;
+          if (size != null && size > maxMediaFetchBytes) {
+            throw RequestException(
+              'TOO_LARGE',
+              '文件 ${_humanSize(size)}，超过 ${_humanSize(maxMediaFetchBytes)} 不加载',
+            );
+          }
+          return weakEtagOf(r);
+        },
+        fetch: () async {
+          resolved ??= await gatewayResolvePath(gateway, ref.path);
+          final r = resolved!;
+          final bytes = await gatewayReadFileBytes(gateway, r.rootId, r.path);
+          if (bytes.isEmpty) throw RequestException('EMPTY', '文件为空');
+          return Uint8List.fromList(bytes);
+        },
+      );
+      if (resolved != null) {
+        _mediaCache[ref.path] = _MediaEntry(
+          bytes: bytes,
+          size: resolved!.size,
+          modifiedAt: resolved!.modifiedAt,
+        );
+      }
+      return bytes;
+    }
+    // 没有可用磁盘目录（桌面/测试/关掉开关）：保持原内存缓存路径。
     // 1) 绝对路径 → 授权根内的相对路径（根外 = FILE_404，不再往下走）。
     final resolved = await gatewayResolvePath(gateway, ref.path);
     final cached = _mediaCache[ref.path];

@@ -23,6 +23,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
 import 'gateway.dart';
+import 'video_cache.dart';
 
 /// 一条缓存记录的元信息（正文在头行之后）。
 class AssetCacheEntry {
@@ -124,7 +125,7 @@ class AssetCache {
   /// 当前占用（设置页直接 `await` 它，扫描只跑一次）。
   Future<String> usageLabel() async {
     await _ensureScanned();
-    return formatBytes(_totalBytes);
+    return formatBytes(_totalBytes + await videoCacheBytes(dir));
   }
 
   Future<AssetCacheEntry?> entry(String path) async {
@@ -236,6 +237,11 @@ class AssetCache {
       }
     } catch (_) {
       // 目录都列不出来就当作无缓存。
+    }
+    try {
+      removed += await clearVideoCache(dir);
+    } catch (_) {
+      // 视频目录清不掉不影响图片缓存。
     }
     _index.clear();
     _totalBytes = 0;
@@ -398,9 +404,10 @@ Future<Uint8List> loadViaAssetCache({
   required AssetCache cache,
   required Future<String?> Function() resolveEtag,
   required Future<Uint8List> Function() fetch,
+  bool alwaysResolve = false,
 }) async {
   final entry = await cache.entry(path);
-  if (entry != null && cache.isFresh(entry)) {
+  if (!alwaysResolve && entry != null && cache.isFresh(entry)) {
     final hit = await cache.bytes(path);
     if (hit != null) {
       await cache.touch(path);

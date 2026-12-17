@@ -274,8 +274,8 @@ class _GeneralSection extends StatelessWidget {
         ),
         _SwitchRow(
           colors: c,
-          title: '缓存图片到本地',
-          description: '正文里的工作区图片按路径+版本存到应用私有目录，第二次查看不再联网',
+          title: '缓存媒体到本地',
+          description: '聊天里的图片和视频按路径+版本存到应用私有目录，第二次查看不再重复下载',
           value: appSettings.assetDiskCache,
           onChanged: appSettings.setAssetDiskCache,
         ),
@@ -432,9 +432,9 @@ class _CacheClearRowState extends State<_CacheClearRow> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: const Text('清理图片缓存？'),
+        title: const Text('清理媒体缓存？'),
         content: Text(
-          '当前 $before，清空后图片会重新联网取一次（不影响宿主机上的文件）。',
+          '当前 $before，清空后图片和视频会重新联网取一次（不影响宿主机上的文件）。',
           style: DsTypography.small,
         ),
         actions: [
@@ -467,7 +467,7 @@ class _CacheClearRowState extends State<_CacheClearRow> {
     return _ActionRow(
       colors: widget.colors,
       icon: Icons.cleaning_services_outlined,
-      title: '清理图片缓存',
+      title: '清理媒体缓存',
       subtitle: '当前占用 $_label，清空后按需重取',
       onTap: _clear,
     );

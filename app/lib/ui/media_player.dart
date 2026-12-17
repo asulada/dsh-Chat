@@ -31,9 +31,11 @@ import 'dart:io' show Platform;
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:video_player/video_player.dart';
 
+import '../bridge/asset_cache.dart';
 import '../bridge/dlog.dart';
 import '../bridge/gateway.dart';
 import '../bridge/media.dart';
+import '../bridge/video_cache.dart';
 import '../design/l10n.dart';
 import 'image_load_limiter.dart';
 
@@ -91,10 +93,27 @@ MediaSourceResolver gatewayMediaSource(GatewayClient gateway) {
       throw RequestException('NO_TOKEN', L10n.tr('chatrender.s160'));
     }
     final resolved = await gatewayResolvePath(gateway, ref.path);
-    return MediaSource(
+    final upstream = MediaSource(
       uri: mediaContentUri(gateway.baseUrl, resolved.rootId, resolved.path),
       headers: {'Authorization': 'Bearer $token'},
     );
+    final cache = AssetCache.instance;
+    if (!AssetCache.enabled || cache == null) return upstream;
+    try {
+      final proxy = await VideoStreamCache.shared(cache.dir);
+      final local = await proxy.attach(
+        path: ref.path,
+        etag: weakEtagOf(resolved),
+        size: resolved.size,
+        contentType: resolved.contentType ?? ref.mediaType,
+        upstream: upstream.uri,
+        headers: upstream.headers,
+      );
+      if (local != null) return MediaSource(uri: local);
+    } catch (e) {
+      DshLog.w('video cache fallback: $e');
+    }
+    return upstream;
   };
 }
 
