@@ -756,12 +756,13 @@ dsh-Go 的「拍照」（本仓原生通道无相机 Intent）、「生成」「
 | token | 值 | 用途 |
 |---|---|---|
 | `DsSpacing.mediaGap`（**新增**） | 8 | 媒体块之间的间距，以及块内图标 ↔ 文字的间距（与 `codeBlockBannerPadV` 同为 8） |
+| `DsSpacing.mediaTileWidth` / `mediaTileHeight`（2026-12-18 新增） | 260 / 180 | 图片/视频固定展示框：加载占位与成图同盒，换入内容时正文行高不跳 |
 | `DsSpacing.codeBlockRadius` / `codeBlockPad` / `codeBlockPadV` | 8 / 12 / 10 | 复用：媒体块容器圆角与内边距（不当新常量再抄一遍） |
 | `DsColors.mdCodeBlockBg` | — | 复用：媒体块底色（深色 c900 / 浅色 c50） |
 | `DsColors.labelPrimary` / `labelSecondary` / `labelTertiary` / `link` | — | 文件名 / 弹窗里的路径文本 / 类型副行与占位图标 / 失败原因（`link` 色 = 可点重试） |
 | `DsTypography.base` / `DsTypography.caption` | — | 文件名用 body，类型副行与路径用 caption（沿用既有定义，不新增字号档） |
 
-形态：图片 → 圆角裁切 + `Image.memory`（最大宽 260，点按进 `openImageViewer`）；视频 → 平台有播放器就出播放器（Android，见 §4.22），否则出文件行；音频/其它 → 文件行（图标 + 文件名 + 「音频 · 点按看路径」），点按弹路径。
+形态：图片 → 固定 260×180 圆角盒子（占位与成图同盒，`Image.memory` 按 `BoxFit.cover` 缩放，点按进 `openImageViewer`）；视频 → 平台有播放器就出播放器（Android，见 §4.22），否则出文件行；音频/其它 → 文件行（图标 + 文件名 + 「音频 · 点按看路径」），点按弹路径。
 
 取字节失败（授权根外 404 / 超过 24 MiB / 网络错）一律落到占位行并显示原因，**不转圈、不静默**：根外不是网络抖动，重试一万次也一样。
 
@@ -772,7 +773,7 @@ dsh-Go 的「拍照」（本仓原生通道无相机 Intent）、「生成」「
 
 **没有引入新色值、也没有新增字号档**：播放器外壳（占位行、进度条、时间文本）全部复用媒体块那一套 —— `mdCodeBlockBg` 底、`codeBlockRadius/Pad/PadV`、`mediaGap` 间距、`labelPrimary`/`labelSecondary`/`labelTertiary`/`link`、`DsTypography.base`/`caption`。唯一「新东西」是压在画面上的播放箭头底盘（`Colors.black` α0.45 + 白色箭头），它盖在视频画面之上、不参与主题配色，所以不进 token。2026-12-17 新增两个动效时长 token：`DsMotion.mediaControlsAutoHide`（3 秒，全屏控制层播放中自动收起前的停留）与 `DsMotion.mediaControlsFade`（200ms，控制层淡入淡出）。
 
-交互：挂载即出首帧预览（`_prepare(gated: true)` 走全局 `videoPreviewLimiter`，并发上限 `videoPreviewMaxConcurrent = 2`，先 `initialize()` 再 `seekTo(0)` 定格首帧，**不自动播放**，停在暂停态；失败落到占位行并显示原因（根外 404 / 网络错 / 解码不支持）。点画面上的播放圆钮才 `play()`；播放中控制条给 暂停/进度/时间 + **全屏按钮**（`Icons.fullscreen`，与播放键同尺寸同 token，`_openFullscreen()` 复用内嵌已初始化的控制器进 `FullscreenVideoPage`——同一条流不重新下载，全屏期间内嵌改画黑占位，退出全屏暂停；全屏按视频宽高选横/竖屏，加载转圈在整屏正中）；解码失败时控制条占位只剩「点按全屏播放」入口。全屏页播放中 3 秒自动收起顶栏标题与底部控制条（暂停时保持可见），点画面中间（中心圆区）切换播放/暂停，点其余区域只切换控制层显隐，控制条播放/暂停按钮仍保留，起播与转屏并行，避免先等转屏再 play。点全屏的转场改 `PageRouteBuilder` 140ms 淡入（复用 `DsMotion.fabFade`），不再用默认 300ms 的页面切换。平台判据只有 `inlineVideoSupported()` 一处（`ui/media_player.dart`），加平台就改那一行。
+交互：挂载即出首帧预览（`_prepare(gated: true)` 走全局 `videoPreviewLimiter`，并发上限 `videoPreviewMaxConcurrent = 2`，先 `initialize()` 再 `seekTo(0)` 定格首帧，**不自动播放**，停在暂停态；失败落到占位行并显示原因（根外 404 / 网络错 / 解码不支持）。点画面上的播放圆钮才 `play()`；播放中控制条给 暂停/进度/时间 + **全屏按钮**（`Icons.fullscreen`，与播放键同尺寸同 token，`_openFullscreen()` 复用内嵌已初始化的控制器进 `FullscreenVideoPage`——同一条流不重新下载，全屏期间内嵌改画黑占位，退出全屏暂停；全屏按视频宽高选横/竖屏，加载转圈在整屏正中）；解码失败时控制条占位只剩「点按全屏播放」入口。全屏页播放中 3 秒自动收起顶栏标题与底部控制条（暂停时保持可见），点画面中间（中心圆区）切换播放/暂停，点其余区域只切换控制层显隐，控制条播放/暂停按钮仍保留，起播与转屏并行，避免先等转屏再 play。点全屏的转场改 `PageRouteBuilder` 140ms 淡入（复用 `DsMotion.fabFade`），不再用默认 300ms 的页面切换。平台判据只有 `inlineVideoSupported()` 一处（`ui/media_player.dart`），加平台就改那一行。**2026-12-18 起**内嵌视频区固定 260×180 盒子（画面按宽高比居中缩放、余边用 `mdCodeBlockBg`/黑底），占位与成图共用同盒且占位预留同形控制条（不可见、不通点），初始化前后整块总高不变。
 ## 4.23 输入条开合 · 超长编辑（2026-11-27）
 
 对照 dsh-Go `app/lib/ui/chat/composer.dart`（`_ComposerRows` / `_RenderComposerRows` /

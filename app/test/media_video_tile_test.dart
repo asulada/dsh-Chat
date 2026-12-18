@@ -22,13 +22,13 @@ const _ref = ContentMediaRef(
 );
 
 Future<MediaSource> _resolve(ContentMediaRef ref) async => MediaSource(
-  uri: Uri.parse(
-    'http://127.0.0.1:3090/api/v1/roots/r/content?path=clip.mp4',
-  ),
+  uri: Uri.parse('http://127.0.0.1:3090/api/v1/roots/r/content?path=clip.mp4'),
 );
 
 Widget _host(Widget child) => MaterialApp(
-  home: Scaffold(body: Center(child: SizedBox(width: 360, child: child))),
+  home: Scaffold(
+    body: Center(child: SizedBox(width: 360, child: child)),
+  ),
 );
 
 /// 假播放平台：创建即发 initialized 事件（有画面尺寸与时长），只记调用。
@@ -130,8 +130,46 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('播放中点全屏：复用同一条流，不再重新下载/建第二个解码器',
-      (tester) async {
+  testWidgets('视频加载态与成图共用固定 260×180 盒子，整块高度不变', (tester) async {
+    final platform = _FakeVideoPlatform();
+    final previous = VideoPlayerPlatform.instance;
+    VideoPlayerPlatform.instance = platform;
+    addTearDown(() => VideoPlayerPlatform.instance = previous);
+    final gate = Completer<MediaSource>();
+    await tester.pumpWidget(
+      _host(
+        DsVideoTile(
+          block: _ref,
+          colors: const DsColors(false),
+          resolver: (ref) => gate.future,
+        ),
+      ),
+    );
+    await tester.pump();
+    final box = find.byKey(const ValueKey('video-tile-box'));
+    expect(tester.getSize(box), const Size(260, 180));
+    final loadingHeight = tester.getSize(find.byType(DsVideoTile)).height;
+
+    gate.complete(
+      MediaSource(
+        uri: Uri.parse(
+          'http://127.0.0.1:3090/api/v1/roots/r/content?path=clip.mp4',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('fake-video-1')), findsOneWidget);
+    expect(tester.getSize(box), const Size(260, 180));
+    expect(
+      tester.getSize(find.byType(DsVideoTile)).height,
+      loadingHeight,
+      reason: '占位预留与成图同形的控制条，初始化完总高不跳',
+    );
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('播放中点全屏：复用同一条流，不再重新下载/建第二个解码器', (tester) async {
     final platform = _FakeVideoPlatform();
     final previous = VideoPlayerPlatform.instance;
     VideoPlayerPlatform.instance = platform;
@@ -198,11 +236,10 @@ void main() {
         .where((c) => c.method == 'SystemChrome.setPreferredOrientations')
         .toList();
     expect(orientation, isNotEmpty);
-    expect(
-      (orientation.first.arguments as List).cast<String>(),
-      ['DeviceOrientation.landscapeLeft', 'DeviceOrientation.landscapeRight'],
-      reason: '320x180 的横向视频要切横屏',
-    );
+    expect((orientation.first.arguments as List).cast<String>(), [
+      'DeviceOrientation.landscapeLeft',
+      'DeviceOrientation.landscapeRight',
+    ], reason: '320x180 的横向视频要切横屏');
     expect(systemUiCalls, isNotEmpty, reason: '测试默认平台是 Android');
     expect(systemUiCalls.last.method, 'setFullscreen');
     expect(
@@ -270,15 +307,14 @@ void main() {
     final orientation = methodCalls
         .where((c) => c.method == 'SystemChrome.setPreferredOrientations')
         .toList();
-    expect(
-      (orientation.first.arguments as List).cast<String>(),
-      ['DeviceOrientation.portraitUp'],
-      reason: '180x320 的纵向视频要切竖屏',
-    );
+    expect((orientation.first.arguments as List).cast<String>(), [
+      'DeviceOrientation.portraitUp',
+    ], reason: '180x320 的纵向视频要切竖屏');
   });
 
-  testWidgets('Android 全屏走原生系统栏通道（targetSdk 36 忽略旧 Flutter 标志）',
-      (tester) async {
+  testWidgets('Android 全屏走原生系统栏通道（targetSdk 36 忽略旧 Flutter 标志）', (
+    tester,
+  ) async {
     final calls = <MethodCall>[];
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -291,16 +327,17 @@ void main() {
 
     await applyFullscreenSystemUi(true, androidNative: true);
     await applyFullscreenSystemUi(false, androidNative: true);
-    expect(calls.map((c) => c.method).toList(), ['setFullscreen', 'setFullscreen']);
-    expect(
-      calls.map((c) => (c.arguments as Map)['enabled']).toList(),
-      [true, false],
-      reason: '进入隐藏、退出恢复系统栏',
-    );
+    expect(calls.map((c) => c.method).toList(), [
+      'setFullscreen',
+      'setFullscreen',
+    ]);
+    expect(calls.map((c) => (c.arguments as Map)['enabled']).toList(), [
+      true,
+      false,
+    ], reason: '进入隐藏、退出恢复系统栏');
   });
 
-  testWidgets('非 Android 全屏走 Flutter SystemChrome 隐藏/恢复系统栏',
-      (tester) async {
+  testWidgets('非 Android 全屏走 Flutter SystemChrome 隐藏/恢复系统栏', (tester) async {
     final calls = <MethodCall>[];
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -319,10 +356,7 @@ void main() {
         .where((c) => c.method == 'SystemChrome.setEnabledSystemUIMode')
         .map((c) => c.arguments)
         .toList();
-    expect(modes, [
-      'SystemUiMode.immersiveSticky',
-      'SystemUiMode.edgeToEdge',
-    ]);
+    expect(modes, ['SystemUiMode.immersiveSticky', 'SystemUiMode.edgeToEdge']);
   });
 
   testWidgets('全屏播放中 3 秒收起控制层：点中间暂停/继续，点两侧切显隐', (tester) async {

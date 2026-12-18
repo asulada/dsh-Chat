@@ -2,6 +2,8 @@
 /// content 解析、历史装配、两种渲染形态（图片占位 / 文件行）。
 library;
 
+import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -35,9 +37,7 @@ Map<String, dynamic> _assistantEvent(List<dynamic> content, {int seq = 3}) => {
 };
 
 Widget _host(Widget child) => MaterialApp(
-  home: Scaffold(
-    body: SizedBox(width: 360, child: child),
-  ),
+  home: Scaffold(body: SizedBox(width: 360, child: child)),
 );
 
 void main() {
@@ -59,7 +59,12 @@ void main() {
 
     test('没有 path 的块直接丢（点不开的东西不上屏）', () {
       final parts = ContentParts.from([
-        {'type': 'media', 'mediaType': 'image/png', 'path': '', 'name': 'a.png'},
+        {
+          'type': 'media',
+          'mediaType': 'image/png',
+          'path': '',
+          'name': 'a.png',
+        },
         _mediaBlock('D:/ok.png'),
       ]);
       expect(parts.media.length, 1);
@@ -218,39 +223,58 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('文件不存在或不在授权目录内'), findsOneWidget);
     });
+
+    testWidgets('图片加载态与成图共用固定 260×180 盒子', (tester) async {
+      final gate = Completer<Uint8List>();
+      Future<Uint8List> pending(ContentMediaRef ref) => gate.future;
+      await tester.pumpWidget(
+        _host(
+          DsMediaList(
+            blocks: const [
+              ContentMediaRef(
+                mediaType: 'image/png',
+                path: 'D:/ai/x/frame1s.png',
+                name: 'frame1s.png',
+              ),
+            ],
+            colors: const DsColors(false),
+            fetcher: pending,
+          ),
+        ),
+      );
+      await tester.pump();
+      final box = find.byKey(const ValueKey('media-image-box'));
+      expect(tester.getSize(box), const Size(260, 180));
+
+      gate.complete(
+        base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(Image), findsOneWidget);
+      expect(tester.getSize(box), const Size(260, 180));
+    });
   });
-  group(
-    'markdownImageTargets / normalizeMediaPath（正文内联图片的对位口径）',
-    () {
-      test(
-        '取出 markdown 图片语法的目标，反斜杠与尖括号都认',
-        () {
-          const text =
-              '前文\n![左人放大](D:\\ai\\短剧\\out\\left_1.5s.png)\n'
+  group('markdownImageTargets / normalizeMediaPath（正文内联图片的对位口径）', () {
+    test('取出 markdown 图片语法的目标，反斜杠与尖括号都认', () {
+      const text =
+          '前文\n![左人放大](D:\\ai\\短剧\\out\\left_1.5s.png)\n'
+          '[链接](D:\\ai\\a.md) 与 ![](<D:\\a b\\x.png>)';
+      final targets = markdownImageTargets(text);
+      // 链接（没有感叹号）不算图片；带空格的尖括号写法也算一个目标。
+      expect(targets, hasLength(2));
+      expect(targets.first, r'D:\ai\短剧\out\left_1.5s.png');
+      expect(targets.last, r'D:\a b\x.png');
+    });
 
-              '[链接](D:\\ai\\a.md) 与 ![](<D:\\a b\\x.png>)';
-          final targets = markdownImageTargets(text);
-          // 链接（没有感叹号）不算图片；带空格的尖括号写法也算一个目标。
-          expect(targets, hasLength(2));
-          expect(targets.first, r'D:\ai\短剧\out\left_1.5s.png');
-          expect(targets.last, r'D:\a b\x.png');
-        },
-      );
+    test('路径归一后正反斜杠视作同一路径', () {
+      expect(normalizeMediaPath(r'D:\ai\a.png'), 'D:/ai/a.png');
+      expect(normalizeMediaPath('D:/ai/a.png'), 'D:/ai/a.png');
+    });
 
-      test(
-        '路径归一后正反斜杠视作同一路径',
-        () {
-          expect(normalizeMediaPath(r'D:\ai\a.png'), 'D:/ai/a.png');
-          expect(normalizeMediaPath('D:/ai/a.png'), 'D:/ai/a.png');
-        },
-      );
-
-      test(
-        '没有图片语法时返回空，不影响尾部列表',
-        () {
-          expect(markdownImageTargets('只是提到 D:\\ai\\a.png'), isEmpty);
-        },
-      );
-    },
-  );
+    test('没有图片语法时返回空，不影响尾部列表', () {
+      expect(markdownImageTargets('只是提到 D:\\ai\\a.png'), isEmpty);
+    });
+  });
 }

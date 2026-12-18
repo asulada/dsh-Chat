@@ -71,6 +71,10 @@ class DsSpacing {
   /// 块内图标与文字之间的间距。取 8 与代码块 banner 同档，不新造刻度。
   static const mediaGap = 8.0;
 
+  /// 媒体块（图片/视频）固定展示框：加载占位与成图同盒，换入内容不撑动正文。
+  static const mediaTileWidth = 260.0;
+  static const mediaTileHeight = 180.0;
+
   // 工具调用过程组（折叠一行；官方是 14sp 灰字 + 小图标，行高紧凑）
   static const processRowHeight = 32.0;
   static const processIconSize = 15.0;
@@ -443,6 +447,7 @@ class DsSpacing {
 
   /// FAB 到右下角的间距（仿 companion padding 16.dp）。
   static const fabMargin = 12.0;
+
   /// FAB 内箭头图标尺寸。
   static const fabIconSize = 20.0;
 

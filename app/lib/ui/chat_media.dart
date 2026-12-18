@@ -134,7 +134,10 @@ MediaBytesFetcher gatewayMediaFetcher(GatewayClient gateway) {
     final resolved = await gatewayResolvePath(gateway, ref.path);
     final cached = _mediaCache[ref.path];
     if (cached != null &&
-        cached.isSameContent(size: resolved.size, modifiedAt: resolved.modifiedAt)) {
+        cached.isSameContent(
+          size: resolved.size,
+          modifiedAt: resolved.modifiedAt,
+        )) {
       return cached.bytes;
     }
     final size = resolved.size;
@@ -297,29 +300,33 @@ class _MediaImageState extends State<_MediaImage> {
   Widget build(BuildContext context) {
     final bytes = _bytes;
     if (bytes != null) {
-      return InkWell(
+      return _frame(
+        key: const ValueKey('media-image-box'),
         onTap: () => openImageViewer(context, bytes: bytes),
-        borderRadius: BorderRadius.circular(DsSpacing.codeBlockRadius),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(DsSpacing.codeBlockRadius),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: widget.maxWidth),
-            child: Image.memory(bytes, fit: BoxFit.cover),
-          ),
+        child: Image.memory(
+          bytes,
+          width: widget.maxWidth,
+          height: DsSpacing.mediaTileHeight,
+          fit: BoxFit.cover,
         ),
       );
     }
     // 占位：加载中转圈；失败给出原因（根外/过大/网络），点按重试。
-    return InkWell(
+    return _frame(
+      key: const ValueKey('media-image-box'),
       onTap: _error == null ? null : _load,
-      borderRadius: BorderRadius.circular(DsSpacing.codeBlockRadius),
       child: Container(
         width: widget.maxWidth,
-        padding: const EdgeInsets.symmetric(horizontal: DsSpacing.codeBlockPad, vertical: DsSpacing.codeBlockPadV),
+        height: DsSpacing.mediaTileHeight,
+        padding: const EdgeInsets.symmetric(
+          horizontal: DsSpacing.codeBlockPad,
+          vertical: DsSpacing.codeBlockPadV,
+        ),
         decoration: BoxDecoration(
           color: widget.colors.mdCodeBlockBg,
           borderRadius: BorderRadius.circular(DsSpacing.codeBlockRadius),
         ),
+        alignment: Alignment.center,
         child: Row(
           children: [
             if (_loading)
@@ -355,6 +362,27 @@ class _MediaImageState extends State<_MediaImage> {
       ),
     );
   }
+
+  /// 加载态与成图共用同一个固定盒子：替换内容不改变行高，也不会把上下内容推走。
+  Widget _frame({
+    required Key key,
+    required Widget child,
+    VoidCallback? onTap,
+  }) {
+    return SizedBox(
+      key: key,
+      width: widget.maxWidth,
+      height: DsSpacing.mediaTileHeight,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(DsSpacing.codeBlockRadius),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(DsSpacing.codeBlockRadius),
+          child: child,
+        ),
+      ),
+    );
+  }
 }
 
 /// 非图片媒体（视频/音频/其它）：文件行，点按弹路径与类型。
@@ -376,7 +404,10 @@ class _MediaFileTile extends StatelessWidget {
       onTap: () => _showPath(context),
       borderRadius: BorderRadius.circular(DsSpacing.codeBlockRadius),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: DsSpacing.codeBlockPad, vertical: DsSpacing.codeBlockPadV),
+        padding: const EdgeInsets.symmetric(
+          horizontal: DsSpacing.codeBlockPad,
+          vertical: DsSpacing.codeBlockPadV,
+        ),
         decoration: BoxDecoration(
           color: colors.mdCodeBlockBg,
           borderRadius: BorderRadius.circular(DsSpacing.codeBlockRadius),
@@ -394,7 +425,9 @@ class _MediaFileTile extends StatelessWidget {
                     block.name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: DsTypography.base.copyWith(color: colors.labelPrimary),
+                    style: DsTypography.base.copyWith(
+                      color: colors.labelPrimary,
+                    ),
                   ),
                   Text(
                     '${block.kindLabel} · 点按看路径',
@@ -422,7 +455,9 @@ class _MediaFileTile extends StatelessWidget {
           children: [
             SelectableText(
               block.path,
-              style: DsTypography.caption.copyWith(color: colors.labelSecondary),
+              style: DsTypography.caption.copyWith(
+                color: colors.labelSecondary,
+              ),
             ),
             const SizedBox(height: DsSpacing.mediaGap),
             Text(

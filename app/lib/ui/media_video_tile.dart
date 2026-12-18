@@ -100,9 +100,7 @@ class _DsVideoTileState extends State<DsVideoTile> {
     }
 
     try {
-      final ready = gated
-          ? await videoPreviewLimiter.run(open)
-          : await open();
+      final ready = gated ? await videoPreviewLimiter.run(open) : await open();
       if (!mounted || gen != _gen) {
         await ready.dispose();
         return;
@@ -203,23 +201,27 @@ class _DsVideoTileState extends State<DsVideoTile> {
     final progress = total <= 0
         ? 0.0
         : (value.position.inMilliseconds / total).clamp(0.0, 1.0).toDouble();
+    final ratio = value.aspectRatio > 0 ? value.aspectRatio : 16 / 9;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(DsSpacing.codeBlockRadius),
-          child: AspectRatio(
-            aspectRatio: value.aspectRatio,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: _toggle,
+        _box(
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _toggle,
+            child: ColoredBox(
+              color: _inFullscreen ? Colors.black : widget.colors.mdCodeBlockBg,
               child: Stack(
                 alignment: Alignment.center,
                 children: [
-                  _inFullscreen
-                      ? const ColoredBox(color: Colors.black)
-                      : VideoPlayer(controller),
+                  if (!_inFullscreen)
+                    Center(
+                      child: AspectRatio(
+                        aspectRatio: ratio,
+                        child: VideoPlayer(controller),
+                      ),
+                    ),
                   if (!value.isPlaying && !_inFullscreen)
                     Container(
                       width: 48,
@@ -240,49 +242,83 @@ class _DsVideoTileState extends State<DsVideoTile> {
           ),
         ),
         const SizedBox(height: DsSpacing.mediaGap),
-        Row(
-          children: [
-            InkWell(
-              onTap: _toggle,
+        _controls(
+          playing: value.isPlaying,
+          progress: progress,
+          position: value.position,
+          duration: value.duration,
+          onToggle: _toggle,
+          onFullscreen: _openFullscreen,
+        ),
+      ],
+    );
+  }
+
+  /// 成图与占位共用固定盒：初始化前后视频区尺寸一致，不会把下方内容推走。
+  Widget _box({required Widget child}) {
+    return SizedBox(
+      key: const ValueKey('video-tile-box'),
+      width: DsSpacing.mediaTileWidth,
+      height: DsSpacing.mediaTileHeight,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(DsSpacing.codeBlockRadius),
+        child: child,
+      ),
+    );
+  }
+
+  Widget _controls({
+    required bool playing,
+    required double progress,
+    required Duration position,
+    required Duration duration,
+    required VoidCallback onToggle,
+    required VoidCallback onFullscreen,
+  }) {
+    return SizedBox(
+      width: DsSpacing.mediaTileWidth,
+      child: Row(
+        children: [
+          InkWell(
+            onTap: onToggle,
+            borderRadius: BorderRadius.circular(DsSpacing.codeBlockRadius),
+            child: Icon(
+              playing ? Icons.pause : Icons.play_arrow,
+              size: 20,
+              color: widget.colors.labelSecondary,
+            ),
+          ),
+          const SizedBox(width: DsSpacing.mediaGap),
+          Expanded(
+            child: LinearProgressIndicator(
+              value: progress,
+              minHeight: 2,
+              backgroundColor: widget.colors.mdCodeBlockBg,
+              color: widget.colors.labelTertiary,
+            ),
+          ),
+          const SizedBox(width: DsSpacing.mediaGap),
+          Text(
+            '${mediaClock(position)} / ${mediaClock(duration)}',
+            style: DsTypography.caption.copyWith(
+              color: widget.colors.labelTertiary,
+            ),
+          ),
+          const SizedBox(width: DsSpacing.mediaGap),
+          Tooltip(
+            message: L10n.tr('chatrender.s196'),
+            child: InkWell(
+              onTap: onFullscreen,
               borderRadius: BorderRadius.circular(DsSpacing.codeBlockRadius),
               child: Icon(
-                value.isPlaying ? Icons.pause : Icons.play_arrow,
+                Icons.fullscreen,
                 size: 20,
                 color: widget.colors.labelSecondary,
               ),
             ),
-            const SizedBox(width: DsSpacing.mediaGap),
-            Expanded(
-              child: LinearProgressIndicator(
-                value: progress,
-                minHeight: 2,
-                backgroundColor: widget.colors.mdCodeBlockBg,
-                color: widget.colors.labelTertiary,
-              ),
-            ),
-            const SizedBox(width: DsSpacing.mediaGap),
-            Text(
-              '${mediaClock(value.position)} / ${mediaClock(value.duration)}',
-              style: DsTypography.caption.copyWith(
-                color: widget.colors.labelTertiary,
-              ),
-            ),
-            const SizedBox(width: DsSpacing.mediaGap),
-            Tooltip(
-              message: L10n.tr('chatrender.s196'),
-              child: InkWell(
-                onTap: _openFullscreen,
-                borderRadius: BorderRadius.circular(DsSpacing.codeBlockRadius),
-                child: Icon(
-                  Icons.fullscreen,
-                  size: 20,
-                  color: widget.colors.labelSecondary,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -332,78 +368,105 @@ class _DsVideoTileState extends State<DsVideoTile> {
   Widget _placeholder() {
     final failed = _error != null;
     final blocked = _decodeBlocked;
-    return InkWell(
-      onTap: _onPlaceholderTap,
-      borderRadius: BorderRadius.circular(DsSpacing.codeBlockRadius),
-      child: Container(
-        width: 260,
-        padding: const EdgeInsets.symmetric(
-          horizontal: DsSpacing.codeBlockPad,
-          vertical: DsSpacing.codeBlockPadV,
-        ),
-        decoration: BoxDecoration(
-          color: widget.colors.mdCodeBlockBg,
-          borderRadius: BorderRadius.circular(DsSpacing.codeBlockRadius),
-        ),
-        child: Row(
-          children: [
-            if (_loading)
-              SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: widget.colors.labelTertiary,
-                ),
-              )
-            else
-              Icon(
-                blocked
-                    ? Icons.fullscreen
-                    : (failed
-                          ? Icons.error_outline
-                          : Icons.play_circle_outline),
-                size: 20,
-                color: failed
-                    ? widget.colors.link
-                    : widget.colors.labelTertiary,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _box(
+          child: InkWell(
+            onTap: _onPlaceholderTap,
+            borderRadius: BorderRadius.circular(DsSpacing.codeBlockRadius),
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: DsSpacing.codeBlockPad,
+                vertical: DsSpacing.codeBlockPadV,
               ),
-            const SizedBox(width: DsSpacing.mediaGap),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
+              decoration: BoxDecoration(
+                color: widget.colors.mdCodeBlockBg,
+                borderRadius: BorderRadius.circular(DsSpacing.codeBlockRadius),
+              ),
+              alignment: Alignment.center,
+              child: Row(
                 children: [
-                  Text(
-                    widget.block.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: DsTypography.base.copyWith(
-                      color: widget.colors.labelPrimary,
-                    ),
-                  ),
-                  Text(
-                    blocked
-                        ? L10n.tr('chatrender.s6')
-                        : (_error == null
-                              ? (_loading
-                                    ? L10n.tr('chatrender.s7')
-                                    : L10n.tr('chatrender.s8'))
-                              : L10n.tr('chatrender.s9', {'error': _error})),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: DsTypography.caption.copyWith(
+                  if (_loading)
+                    SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: widget.colors.labelTertiary,
+                      ),
+                    )
+                  else
+                    Icon(
+                      blocked
+                          ? Icons.fullscreen
+                          : (failed
+                                ? Icons.error_outline
+                                : Icons.play_circle_outline),
+                      size: 20,
                       color: failed
                           ? widget.colors.link
                           : widget.colors.labelTertiary,
+                    ),
+                  const SizedBox(width: DsSpacing.mediaGap),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          widget.block.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: DsTypography.base.copyWith(
+                            color: widget.colors.labelPrimary,
+                          ),
+                        ),
+                        Text(
+                          blocked
+                              ? L10n.tr('chatrender.s6')
+                              : (_error == null
+                                    ? (_loading
+                                          ? L10n.tr('chatrender.s7')
+                                          : L10n.tr('chatrender.s8'))
+                                    : L10n.tr('chatrender.s9', {
+                                        'error': _error,
+                                      })),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: DsTypography.caption.copyWith(
+                            color: failed
+                                ? widget.colors.link
+                                : widget.colors.labelTertiary,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
               ),
             ),
-          ],
+          ),
         ),
-      ),
+        const SizedBox(height: DsSpacing.mediaGap),
+        // 预留与成图完全同形的控制条（不可见、不通点）：换入控制器时高度不跳。
+        ExcludeSemantics(
+          child: IgnorePointer(
+            child: Opacity(
+              opacity: 0,
+              child: _controls(
+                playing: false,
+                progress: 0,
+                position: Duration.zero,
+                duration: Duration.zero,
+                onToggle: _onPlaceholderTap,
+                onFullscreen: _onPlaceholderTap,
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
