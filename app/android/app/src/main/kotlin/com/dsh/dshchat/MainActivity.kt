@@ -34,8 +34,12 @@ class MainActivity : FlutterActivity() {
     // 手机能力（dshchat/device_tools）：日历/提醒/定位/相册/音乐/健康/闹钟，见 DeviceTools*.kt。
     private var deviceToolsChannel: DeviceToolsChannel? = null
 
+    // 全屏视频系统栏（dsh/system_ui），见 SystemUiChannel.kt。
+    private var systemUiChannel: SystemUiChannel? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        systemUiChannel = SystemUiChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dsh/device")
             .setMethodCallHandler { call, result ->
                 when (call.method) {

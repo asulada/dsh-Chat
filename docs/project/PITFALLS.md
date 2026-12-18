@@ -254,6 +254,7 @@ index 配对，key 对不上就把元素销毁重建 —— 图片 State 重走�
 两条都失败才降级「点按全屏播放」。鸿蒙 platformView 不随列表滚动，那里只能纹理或全屏兜底。
 
 **全屏播放像在重新下载 / 转圈偏心 / 不跟视频转向** —— 正文视频是 Range 边下边播，本就不落整段字节缓存；点全屏若让 `FullscreenVideoPage` 再走 resolver + `openMediaController`，会重新 resolve 再拉流、再占一个解码器，看着就是「没缓存、重下」。口径：内嵌已初始化控制器时把 `controller` + `source` 直接传给 `FullscreenVideoPage(controller:, source:)` 复用（借用方不 dispose），内嵌 `_inFullscreen` 时只画黑占位（同一 platformView 不能挂两处），退出全屏暂停内嵌。全屏方向按 `controller.value.size` 选横/竖屏并 `SystemChrome.setPreferredOrientations`（退出恢复四向）；转圈用 `Positioned.fill` + `Center`，别放在带 AppBar 的 body 里（中心偏下）。回归 `app/test/media_video_tile_test.dart` 四例。
+**全屏状态栏还在（targetSdk 36 + 原生通道）** —— 2026-12-17 真机/用户报「全屏播放状态栏没隐藏」：`android/app/build.gradle.kts` 用 Flutter 默认 `targetSdkVersion=36`，Android 15+ 起系统忽略 Flutter `SystemChrome.setEnabledSystemUIMode` 底部发的旧 `SYSTEM_UI_FLAG_*`（`FlutterExtension.kt` 默认 36；Flutter 无新实现）。口径：`media_fullscreen.dart` 的 `applyFullscreenSystemUi(enabled)` 在 Android（`defaultTargetPlatform`，测试可传 `androidNative`）调 `dsh/system_ui` 原生 `setFullscreen {enabled}` 走 `WindowInsetsControllerCompat`（`hide/systemBars` + `BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE`，恢复 `show`），进全屏 `initState` 调 true、`dispose` 调 false；其余平台仍旧 `SystemUiMode.immersiveSticky`/`edgeToEdge`。原生实现在 `SystemUiChannel.kt`（`core-ktx:1.13.1`）。回归 `app/test/media_video_tile_test.dart`：页面进入/退出断言原生通道参数，另有显式原生与 Flutter 两路用例。未真机验证前不要当作 Android 实际通过。
 
 ## 5. 连接与 iroh
 

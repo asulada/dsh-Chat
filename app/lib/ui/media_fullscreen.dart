@@ -15,7 +15,9 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart'
-    show DeviceOrientation, SystemChrome;
+    show DeviceOrientation, MethodChannel, SystemChrome, SystemUiMode;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
 
@@ -26,6 +28,35 @@ import '../design/tokens.dart';
 import '../design/l10n.dart';
 import 'file_actions.dart';
 import 'media_player.dart';
+
+const MethodChannel _systemUiChannel = MethodChannel('dsh/system_ui');
+
+/// 进入/退出全屏视频时隐藏/恢复系统栏（状态栏与导航栏）。
+///
+/// Android 不能只靠 `SystemChrome`：targetSdk 36 起系统忽略 Flutter 引擎用的旧
+/// `SYSTEM_UI_FLAG_FULLSCREEN`，必须走原生 `WindowInsetsControllerCompat`
+/// （`app/android/.../SystemUiChannel.kt`）。iOS/鸿蒙仍用 Flutter 系统栏通道。
+/// [androidNative] 仅测试用：真实运行时恒由当前平台决定。
+Future<void> applyFullscreenSystemUi(
+  bool enabled, {
+  bool? androidNative,
+}) async {
+  try {
+    final native =
+        androidNative ?? (defaultTargetPlatform == TargetPlatform.android);
+    if (native) {
+      await _systemUiChannel.invokeMethod<void>('setFullscreen', {
+        'enabled': enabled,
+      });
+    } else {
+      await SystemChrome.setEnabledSystemUIMode(
+        enabled ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
+      );
+    }
+  } on Exception catch (e) {
+    DshLog.w('fullscreen system ui failed: $enabled $e');
+  }
+}
 
 /// 返回时 `pop(true)`，调用方据此保留「点按重新全屏」的入口。
 class FullscreenVideoPage extends StatefulWidget {
@@ -74,6 +105,7 @@ class _FullscreenVideoPageState extends State<FullscreenVideoPage> {
   @override
   void initState() {
     super.initState();
+    unawaited(applyFullscreenSystemUi(true));
     final shared = widget.controller;
     if (shared != null && shared.value.isInitialized) {
       _borrowed = true;
@@ -96,6 +128,7 @@ class _FullscreenVideoPageState extends State<FullscreenVideoPage> {
     controller?.removeListener(_onTick);
     if (!_borrowed) controller?.dispose();
     if (_orientationApplied) _restoreOrientation();
+    unawaited(applyFullscreenSystemUi(false));
     super.dispose();
   }
 

@@ -137,15 +137,22 @@ void main() {
     VideoPlayerPlatform.instance = platform;
     addTearDown(() => VideoPlayerPlatform.instance = previous);
     final methodCalls = <MethodCall>[];
+    final systemUiCalls = <MethodCall>[];
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
       methodCalls.add(call);
       return null;
     });
-    addTearDown(
-      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
-    );
+    const systemUiChannel = MethodChannel('dsh/system_ui');
+    messenger.setMockMethodCallHandler(systemUiChannel, (call) async {
+      systemUiCalls.add(call);
+      return null;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+      messenger.setMockMethodCallHandler(systemUiChannel, null);
+    });
 
     await tester.pumpWidget(
       _host(
@@ -196,6 +203,13 @@ void main() {
       ['DeviceOrientation.landscapeLeft', 'DeviceOrientation.landscapeRight'],
       reason: '320x180 的横向视频要切横屏',
     );
+    expect(systemUiCalls, isNotEmpty, reason: '测试默认平台是 Android');
+    expect(systemUiCalls.last.method, 'setFullscreen');
+    expect(
+      (systemUiCalls.last.arguments as Map)['enabled'],
+      true,
+      reason: '进入全屏立即隐藏系统栏（targetSdk 36 走原生通道）',
+    );
 
     await tester.tap(find.byIcon(Icons.arrow_back));
     await tester.pump();
@@ -206,6 +220,11 @@ void main() {
       platform.calls.skip(before),
       contains('pause:1'),
       reason: '退出全屏后停在内嵌',
+    );
+    expect(
+      (systemUiCalls.last.arguments as Map)['enabled'],
+      false,
+      reason: '退出全屏恢复系统栏',
     );
     expect(
       methodCalls
@@ -256,6 +275,54 @@ void main() {
       ['DeviceOrientation.portraitUp'],
       reason: '180x320 的纵向视频要切竖屏',
     );
+  });
+
+  testWidgets('Android 全屏走原生系统栏通道（targetSdk 36 忽略旧 Flutter 标志）',
+      (tester) async {
+    final calls = <MethodCall>[];
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const channel = MethodChannel('dsh/system_ui');
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    await applyFullscreenSystemUi(true, androidNative: true);
+    await applyFullscreenSystemUi(false, androidNative: true);
+    expect(calls.map((c) => c.method).toList(), ['setFullscreen', 'setFullscreen']);
+    expect(
+      calls.map((c) => (c.arguments as Map)['enabled']).toList(),
+      [true, false],
+      reason: '进入隐藏、退出恢复系统栏',
+    );
+  });
+
+  testWidgets('非 Android 全屏走 Flutter SystemChrome 隐藏/恢复系统栏',
+      (tester) async {
+    final calls = <MethodCall>[];
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      calls.add(call);
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
+    await applyFullscreenSystemUi(true, androidNative: false);
+    await applyFullscreenSystemUi(false, androidNative: false);
+    await tester.pump();
+    final modes = calls
+        .where((c) => c.method == 'SystemChrome.setEnabledSystemUIMode')
+        .map((c) => c.arguments)
+        .toList();
+    expect(modes, [
+      'SystemUiMode.immersiveSticky',
+      'SystemUiMode.edgeToEdge',
+    ]);
   });
 
   testWidgets('全屏播放中 3 秒收起控制层：点中间暂停/继续，点两侧切显隐', (tester) async {
