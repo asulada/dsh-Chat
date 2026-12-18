@@ -247,7 +247,8 @@ class _MediaImageState extends State<_MediaImage> {
   @override
   void didUpdateWidget(covariant _MediaImage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // 换了文件，或者第一次拿到下载器：重新走一遍（不要拿旧字节顶着）。
+    // 换了文件，或者换了下载器（换会话/网关）：重新走一遍（不要拿旧字节顶着）。
+    // 同会话通知必须复用同一闭包，否则每次通知都会清字节重拉（见 ChatPage._bindMediaFetchers）。
     if (oldWidget.block.path != widget.block.path ||
         oldWidget.fetcher != widget.fetcher) {
       _bytes = null;

@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 
 import '../bridge/capabilities.dart';
 import '../bridge/capability_gate.dart';
+import '../bridge/gateway.dart';
 import '../bridge/goal.dart';
 import '../bridge/jobs.dart';
 import '../bridge/projections.dart';
@@ -91,13 +92,8 @@ class _ChatPageState extends State<ChatPage>
       ..addListener(_onJobsChange);
     st.loadSessions();
     // 历史图片下载器（真机反馈 2026-11-04 第 1 项）：attachment / image-handoff
-    // 都走 REST，token 从 gateway 拿；sessionId 在 _onChange 里随会话刷新。
-    final sid0 = st.sessionId;
-    if (sid0 != null && sid0.isNotEmpty) {
-      MessageItem.imageFetcher = gatewayImageFetcher(st.gateway, sid0);
-      MessageItem.mediaFetcher = gatewayMediaFetcher(st.gateway);
-      MessageItem.mediaSourceResolver = gatewayMediaSource(st.gateway);
-    }
+    // 都走 REST，token 从 gateway 拿；只跟 sid/gateway 变化重绑，见 `_bindMediaFetchers`。
+    _bindMediaFetchers();
     _drawerCtrl = AnimationController(
       vsync: this,
       duration: DsMotion.drawerShift,
@@ -132,13 +128,28 @@ class _ChatPageState extends State<ChatPage>
     _jobs = JobsController(gateway: st.gateway, sessionId: st.sessionId)
       ..addListener(_onJobsChange);
     _listRefreshFor = null;
-    final sid = st.sessionId;
-    if (sid != null && sid.isNotEmpty) {
-      MessageItem.imageFetcher = gatewayImageFetcher(st.gateway, sid);
-      MessageItem.mediaFetcher = gatewayMediaFetcher(st.gateway);
-      MessageItem.mediaSourceResolver = gatewayMediaSource(st.gateway);
-    }
+    _bindMediaFetchers();
     st.loadSessions();
+  }
+
+  /// 已绑定下载器的会话/网关：同一 sid 与同一 gateway 不重建闭包。
+  ///
+  /// 流式每帧都会触发 `_onChange`；此前每次重赋 `MessageItem.mediaFetcher`
+  /// 等闭包，稳定消息行重建时 `_MediaImage.didUpdateWidget` 见函数实例变了
+  /// 就清掉已取到的字节重新拉——图片占位与正文高度来回闪（2026-12-18 反馈）。
+  String? _fetcherSid;
+  GatewayClient? _fetcherGateway;
+
+  void _bindMediaFetchers() {
+    final sid = st.sessionId;
+    if (sid == null || sid.isEmpty) return;
+    final gateway = st.gateway;
+    if (_fetcherSid == sid && identical(_fetcherGateway, gateway)) return;
+    _fetcherSid = sid;
+    _fetcherGateway = gateway;
+    MessageItem.imageFetcher = gatewayImageFetcher(gateway, sid);
+    MessageItem.mediaFetcher = gatewayMediaFetcher(gateway);
+    MessageItem.mediaSourceResolver = gatewayMediaSource(gateway);
   }
 
   @override
@@ -171,12 +182,10 @@ class _ChatPageState extends State<ChatPage>
     // 后台任务按会话隔离：换会话就换基线，旧会话的推送不再归并。
     if (_jobs.sessionId != st.sessionId) _jobs.bind(st.sessionId);
     // 图片下载器要跟当前会话走：attachments 接口必填 sessionId query
-    // （内核按会话事件校验引用），换会话就换下载器。
+    // （内核按会话事件校验引用），换会话才换下载器；同会话通知不重赋闭包。
+    _bindMediaFetchers();
     final sid = st.sessionId;
     if (sid != null && sid.isNotEmpty) {
-      MessageItem.imageFetcher = gatewayImageFetcher(st.gateway, sid);
-      MessageItem.mediaFetcher = gatewayMediaFetcher(st.gateway);
-      MessageItem.mediaSourceResolver = gatewayMediaSource(st.gateway);
       // 新建会话（问题 2）：send() 预建/首帧建好会话后 sessions 里还没有它，
       // 这里补拉一次；每个 sid 只补一次，服务端清单缺当前会话也不会死循环。
       if (_listRefreshFor != sid && !st.sessions.any((s) => s.id == sid)) {
