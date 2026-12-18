@@ -67,6 +67,14 @@ final class AssistantRow extends ChatRow {
   bool get stable => message.seq >= 0;
 }
 
+final class SessionTokenFooterRow extends ChatRow {
+  const SessionTokenFooterRow({this.turnTokens, this.sessionTokens});
+  final int? turnTokens;
+  final int? sessionTokens;
+  @override
+  String get key => 'tok';
+}
+
 /// 工具过程组（一组工具调用）。
 final class ProcessRow extends ChatRow {
   const ProcessRow(this.message, {required this.index});
@@ -271,6 +279,8 @@ class ChatRowsInput {
     required this.maxTokensNotice,
     required this.linkError,
     this.errorRetry,
+    this.sessionTokens,
+    this.lastTurnTokens,
   });
 
   final List<ChatMessage> messages;
@@ -287,6 +297,12 @@ class ChatRowsInput {
   /// 错误条上的「重试」动作（仅 lastErrorRetryable 时传）。
   final VoidCallback? errorRetry;
 
+  /// 本次对话累计 token（桥 projections.values.tokenUsage）。
+  final int? sessionTokens;
+
+  /// 刚结束那一轮的 token（最后一条消息的 [ChatMessage.turnTokens]）。
+  final int? lastTurnTokens;
+
   /// 派生结果的输入指纹：变了才重算。
   Object get signature => (
     messages.length,
@@ -301,6 +317,8 @@ class ChatRowsInput {
     maxTokensNotice,
     linkError,
     errorRetry != null,
+    sessionTokens,
+    lastTurnTokens,
   );
 }
 
@@ -347,6 +365,11 @@ List<ChatRow> deriveRows(ChatRowsInput input) {
     }
   }
 
+  // 一轮收尾后贴一条用量脚注（本轮 + 本次对话）；生成中、未落库的
+  // 本地回声都不算收尾，避免数字随着流式事件来回跳。
+  final footer = _sessionTokenFooter(input, turns, messages);
+  if (footer != null) rows.add(footer);
+
   // 顺序：思考 → 工具组 → 正文。思考在上面（它在描述「为什么调用」），
   // 命令跟在下面；思考结束自动收成一行，页面随之回缩。
   if (input.streaming && input.streamReasoning.trim().isNotEmpty) {
@@ -362,7 +385,21 @@ List<ChatRow> deriveRows(ChatRowsInput input) {
   return _dedupe(_liftTurnEnd(rows));
 }
 
+SessionTokenFooterRow? _sessionTokenFooter(
+  ChatRowsInput input, List<TurnRange> turns, List<ChatMessage> messages,
+) {
+  if (input.streaming || turns.isEmpty) return null;
+  // 轮内还有 seq<0 的未落库消息（本地回声 / 流式草稿）不算结束。
+  if (turnIsRunning(messages, turns.last, false)) return null;
+  final t = input.lastTurnTokens, s = input.sessionTokens;
+  final hasTurn = t != null && t > 0, hasSession = s != null && s > 0;
+  if (!hasTurn && !hasSession) return null;
+  return SessionTokenFooterRow(
+    turnTokens: hasTurn ? t : null, sessionTokens: hasSession ? s : null);
+}
+
 /// 轮尾摘要行（`已完成 · N 次工具调用 · M 条消息`）挪到**这一轮工具组的上方**。
+
 ///
 /// 2026-12-13 用户口径：「已完成这行挪到工具组上面才合理」。原来它排在整轮最后一条
 /// 消息之后 —— 回复一长，摘要就被挤到屏幕外，既看不出这一轮干了多少活，也和它概括的

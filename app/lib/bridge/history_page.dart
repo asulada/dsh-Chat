@@ -35,6 +35,39 @@ class SessionEvent {
   );
 }
 
+/// Token 用量合计（输入未命中缓存 + 缓存读取 + 缓存写入 + 输出）。
+///
+/// 收的形状：history `projections.values.tokenUsage`（fixture 为扁平的
+/// `uncachedInputTokens/outputTokens/cacheReadTokens/cacheWriteTokens`，新桥
+/// 可能包一层 `totals`）与 assistant/message 的 `usage`（旧名
+/// `inputTokens/outputTokens/cacheReadTokens`）。有 `totalTokens` 直接用；
+/// 全 0/缺输入返回 null，界面由此决定不显示。
+int? tokenUsageTotalOf(Object? raw) {
+  if (raw is! Map) return null;
+  final totals = raw['totals'];
+  final usage = totals is Map ? totals : raw;
+
+  int? count(String key) {
+    final v = usage[key];
+    if (v is int) return v;
+    if (v is num) return v.round();
+    if (v is String) return int.tryParse(v);
+    return null;
+  }
+
+  final explicit = count('totalTokens');
+  if (explicit != null) return explicit > 0 ? explicit : null;
+  // 老内核的 inputTokens 就是未命中缓存的输入（projection 会把它映射成
+  // uncachedInputTokens）；两者都在时优先前者，缓存读取另计，避免重复。
+  final input = count('uncachedInputTokens') ?? count('inputTokens');
+  if (input == null) return null;
+  final sum = input +
+      (count('cacheReadTokens') ?? 0) +
+      (count('cacheWriteTokens') ?? 0) +
+      (count('outputTokens') ?? 0);
+  return sum > 0 ? sum : null;
+}
+
 /// ContentParts / ContentImageRef / PromptPart 已拆到 content.dart
 /// （宪法 §7 单文件 ≤500 行），经上方 export 继续暴露。
 
@@ -204,6 +237,10 @@ class ChatMessage {
   int? turnStartedAt;
   int? turnFinishedAt;
 
+  /// 本轮 assistant/message 携带的 usage 合计（输入 + 缓存读取/写入 + 输出）。
+  /// 只挂在本轮最后一条消息上（[HistoryPage.fromEvents] 的 turn/end 填）。
+  int? turnTokens;
+
   /// 本地合成、服务端历史里还没有的回复（[ChatState.flushHeldStreamText]
   /// 在轮结束时把没被历史接住的流式正文固化成消息）。
   ///
@@ -330,6 +367,11 @@ class HistoryPage {
     // 用它算「用时」，避免只用过程组首尾（问题 4）。
     int? turnStart;
 
+    // 本轮已累计的 token 用量（assistant/message 的 usage 合计）；轮尾挂到
+    // 该轮最后一条消息上，供会话末尾的用量脚注显示「本轮」。
+    var turnTokens = 0;
+    var hasTurnTokens = false;
+
     // 文件卡暂存（2026-11-14 反馈）：内核在 present 工具 result 成功的**当场**
     // 追加 deliverables/presented（dsh-tool-present/lib/index.js tools/result 分支），
     // seq 落在收尾正文之前 —— 按事件序内联插卡，卡片会卡在工具过程与收尾回复
@@ -432,6 +474,8 @@ class HistoryPage {
             // 新一轮开始：上一轮的文件卡挂尾（本轮之后、这条用户消息之前）。
             flushFileCards();
             turnStart = event.time;
+            turnTokens = 0;
+            hasTurnTokens = false;
             items.add(
               ChatMessage(
                 role: 'user',
@@ -448,6 +492,12 @@ class HistoryPage {
 
         case 'assistant/message':
           // 一条 assistant/message 可能同时含正文与工具调用（content 数组混排）。
+          // usage 在分流前累计：纯工具/思考步同样消耗 token，不能漏。
+          final usageTotal = tokenUsageTotalOf(event.data['usage']);
+          if (usageTotal != null) {
+            turnTokens += usageTotal;
+            hasTurnTokens = true;
+          }
           final parts = ContentParts.from(content);
           final calls = extractToolCalls(content);
           if (parts.text.isEmpty &&
@@ -693,6 +743,8 @@ class HistoryPage {
 
         case 'turn/start':
           turnStart = event.time;
+          turnTokens = 0;
+          hasTurnTokens = false;
 
         case 'turn/end':
           // 本轮到此结束（正常/失败都算）：文件卡挂在本轮流尾 —— 两轮之间
@@ -716,11 +768,16 @@ class HistoryPage {
           }
           // 轮的真实起止记到本轮最后一条消息上：轮尾行据此显示「用时」
           // （问题 4），不再用过程组首尾近似（会漏掉钩子/模型思考的时间）。
-          if (items.isNotEmpty && turnStartedAt != null) {
+          if (items.isNotEmpty) {
             final last = items.last;
-            last.turnStartedAt = turnStartedAt;
-            last.turnFinishedAt = turnEndTime;
+            if (turnStartedAt != null) {
+              last.turnStartedAt = turnStartedAt;
+              last.turnFinishedAt = turnEndTime;
+            }
+            if (hasTurnTokens) last.turnTokens = turnTokens;
           }
+          turnTokens = 0;
+          hasTurnTokens = false;
           // 轮结束时还挂着的重试 = 排上了但没真跑起来（内核的 cancelled 态）：
           // 轮/步已关闭，退避没走完。对齐内核 RetryItem 的 cancelled 标签。
           // 只有**每一跳链里最后一次**未 started 的重试算取消；同一 retryId

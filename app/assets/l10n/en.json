@@ -2208,5 +2208,8 @@
   "ds-bot.s121": "{count} members",
   "ds-bot.s122": "Bots",
   "ds-bot.s123": "Everyone",
-  "chatrender.s196": "Full screen"
+  "chatrender.s196": "Full screen",
+  "chatrender.s197": "This turn {tokens} tokens",
+  "chatrender.s198": "This chat {tokens} tokens",
+  "chatrender.s199": "View session stats"
 }

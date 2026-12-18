@@ -21,6 +21,8 @@ import 'chat_state.dart';
 import 'chat_thinking.dart';
 import 'md_view.dart';
 import 'process_group.dart';
+import 'stats_sheet.dart';
+import 'token_usage_footer.dart';
 import 'workspace_link.dart';
 import 'workspace_change_source.dart';
 import 'turn_process_row.dart';
@@ -102,6 +104,15 @@ Widget chatRowView(
             onToggle: info.canCollapse ? () => onToggleTurn(r.turn) : null,
           );
         },
+      );
+    case final SessionTokenFooterRow r:
+      return Builder(
+        builder: (context) => TokenUsageFooter(
+          turnTokens: r.turnTokens,
+          sessionTokens: r.sessionTokens,
+          colors: colors,
+          onTap: () => showChatStatsSheet(context, state, colors),
+        ),
       );
     case final ChangeCardRow r:
       // 有会话才能问桥要「本轮改动」的真实行号；拿不到就交给本地推导
