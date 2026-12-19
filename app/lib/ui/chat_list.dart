@@ -1001,16 +1001,20 @@ class _ChatListState extends State<ChatList> {
     if (!mounted) return;
     final ctx = FocusManager.instance.primaryFocus?.context;
     if (ctx == null) return;
-    // 只认列表内部的可编辑控件：输入条自己的输入框不在这个子树里。
+    // 只认列表内部的输入控件。主输入条是列表的兄弟节点，不在这个子树里；
+    // 沿着祖先链一路走到它也会碰到 EditableText，必须先确认在 ChatList 内
+    // （2026-12-19：点输入条把正在看旧内容的正文直接拽回底部）。
     var editableInside = false;
+    var insideList = false;
     ctx.visitAncestorElements((e) {
-      if (e.widget is EditableText) {
-        editableInside = true;
+      if (e == context) {
+        insideList = true;
         return false;
       }
-      return e != context;
+      if (e.widget is EditableText) editableInside = true;
+      return true;
     });
-    if (!editableInside) return;
+    if (!insideList || !editableInside) return;
     _wantsBottom = true;
     _scrollToBottomDeferred(animated: false);
   }

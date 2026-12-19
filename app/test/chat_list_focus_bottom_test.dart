@@ -416,4 +416,75 @@ void main() {
       reason: '有选区时贴底滚动会把菜单收掉，跟随必须暂停',
     );
   });
+
+  testWidgets('点正文外的输入条只聚焦，不把正文拽到底部；发送才贴底', (tester) async {
+    tester.view.physicalSize = const Size(1080, 1800);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    final gateway = GatewayClient(baseUrl: 'http://127.0.0.1:1');
+    final state = _PokeState(gateway);
+    addTearDown(state.dispose);
+    state.sessionId = 's1';
+    state.messages = <ChatMessage>[
+      for (var i = 0; i < 30; i++)
+        ChatMessage(
+          role: i.isEven ? 'user' : 'assistant',
+          text: 'message $i lorem ipsum dolor sit amet',
+          seq: i + 1,
+        ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 360,
+            height: 600,
+            child: Column(
+              children: [
+                Expanded(
+                  child: ChatList(state: state, colors: DsColors(false)),
+                ),
+                const TextField(
+                  decoration: InputDecoration(hintText: '发消息'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final scrollable = find.descendant(
+      of: find.byType(CustomScrollView),
+      matching: find.byType(Scrollable),
+    );
+    final pos = tester.state<ScrollableState>(scrollable.first).position;
+    pos.jumpTo(pos.maxScrollExtent - 300);
+    await tester.pump();
+    final pixelsBefore = pos.pixels;
+    expect(
+      pos.maxScrollExtent - pos.pixels,
+      greaterThan(kAtBottomTolerance * 4),
+    );
+
+    await tester.showKeyboard(find.byType(TextField));
+    await tester.pumpAndSettle();
+    expect(
+      pos.pixels,
+      pixelsBefore,
+      reason: '输入条不在正文列表里，聚焦它不该把正文拽到底部',
+    );
+
+    state.sendEpoch += 1;
+    state.poke();
+    await tester.pumpAndSettle();
+    expect(
+      pos.maxScrollExtent - pos.pixels,
+      lessThanOrEqualTo(kAtBottomTolerance),
+      reason: '点发送后才应滚到最底部',
+    );
+  });
 }
