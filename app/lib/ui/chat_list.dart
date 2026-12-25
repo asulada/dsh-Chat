@@ -1173,17 +1173,6 @@ class _ChatListState extends State<ChatList> {
 
   /// 重算行序列（输入指纹没变就不重算）。
   void _deriveRows(ChatState state) {
-    final values = state.projections?['values'];
-    final sessionTokens = values is Map
-        ? tokenUsageTotalOf(values['tokenUsage'])
-        : null;
-    int? lastTurnTokens;
-    for (var i = state.messages.length - 1; i >= 0; i--) {
-      final m = state.messages[i];
-      if (m.role == 'command') continue;
-      lastTurnTokens = m.turnTokens;
-      break;
-    }
     final input = ChatRowsInput(
       messages: state.messages,
       folded: appSettings.foldedReplies,
@@ -1200,8 +1189,6 @@ class _ChatListState extends State<ChatList> {
       // B：仅 bridge 明确 retryable 的错误给动作；429 已由 reportError 转成
       // 等待提示，不会挂可点的「重试」。
       errorRetry: state.lastErrorRetryable ? state.lastErrorRetry : null,
-      sessionTokens: sessionTokens,
-      lastTurnTokens: lastTurnTokens,
     );
     final signature = input.signature;
     if (signature == _rowsSignature) return;

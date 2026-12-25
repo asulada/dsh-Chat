@@ -1,6 +1,6 @@
-/// 会话末尾的 token 用量脚注：本轮与本次对话各一条数字。
+/// 每一轮正文底部的 token 用量脚注：「本轮 N tokens」。
 ///
-/// 只在轮收尾后出现（判定见 chat_rows.dart 的会话轮尾逻辑）；
+/// 只在轮收尾后出现（判定见 chat_rows.dart 的轮尾逻辑），每轮各一条；
 /// 点一下打开统计 Sheet，复用 showChatStatsSheet。
 library;
 
@@ -14,25 +14,21 @@ class TokenUsageFooter extends StatelessWidget {
   const TokenUsageFooter({
     super.key,
     required this.turnTokens,
-    required this.sessionTokens,
     required this.colors,
     this.onTap,
   });
 
   final int? turnTokens;
-  final int? sessionTokens;
   final DsColors colors;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    final parts = <String>[
-      if (turnTokens != null && turnTokens! > 0)
-        L10n.tr('chatrender.s197', {'tokens': formatTokenCount(turnTokens!)}),
-      if (sessionTokens != null && sessionTokens! > 0)
-        L10n.tr('chatrender.s198', {'tokens': formatTokenCount(sessionTokens!)}),
-    ];
-    if (parts.isEmpty) return const SizedBox.shrink();
+    final tokens = turnTokens;
+    if (tokens == null || tokens <= 0) return const SizedBox.shrink();
+    final label = L10n.tr('chatrender.s197', {
+      'tokens': formatTokenCount(tokens),
+    });
     final body = Padding(
       padding: const EdgeInsets.symmetric(
         vertical: DsSpacing.nestedListGap,
@@ -49,7 +45,7 @@ class TokenUsageFooter extends StatelessWidget {
           const SizedBox(width: DsSpacing.processIconGap),
           Flexible(
             child: Text(
-              parts.join(' · '),
+              label,
               style: DsTypography.caption.copyWith(
                 color: colors.labelSecondary,
               ),

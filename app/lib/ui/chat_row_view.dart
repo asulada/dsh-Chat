@@ -105,11 +105,10 @@ Widget chatRowView(
           );
         },
       );
-    case final SessionTokenFooterRow r:
+    case final TurnTokenFooterRow r:
       return Builder(
         builder: (context) => TokenUsageFooter(
-          turnTokens: r.turnTokens,
-          sessionTokens: r.sessionTokens,
+          turnTokens: r.tokens,
           colors: colors,
           onTap: () => showChatStatsSheet(context, state, colors),
         ),

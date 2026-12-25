@@ -1,4 +1,4 @@
-// 会话末尾 token 用量脚注：口径解析、历史装配、行派生与渲染。
+// 每轮正文底部 token 用量脚注：口径解析、历史装配、行派生与渲染。
 import 'package:dshchat/bridge/models.dart';
 import 'package:dshchat/design/app_settings.dart';
 import 'package:dshchat/design/tokens.dart';
@@ -8,28 +8,27 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:material_ui/material_ui.dart';
 
-Map<String, dynamic> _ev(String type, int seq, int time, Map<String, dynamic> data) => {
+Map<String, dynamic> _ev(
+  String type,
+  int seq,
+  int time,
+  Map<String, dynamic> data,
+) => {
   'event': {'type': type, 'seq': seq, 'time': time, 'data': data},
 };
 
-ChatRowsInput _input(
-  List<ChatMessage> messages, {
-  bool streaming = false,
-  int? lastTurnTokens,
-  int? sessionTokens,
-}) => ChatRowsInput(
-  messages: messages,
-  folded: FoldedReplies.all,
-  streaming: streaming,
-  hasMoreHistory: false,
-  historyTruncated: false,
-  streamingProcess: null,
-  streamReasoning: '',
-  maxTokensNotice: false,
-  linkError: null,
-  lastTurnTokens: lastTurnTokens,
-  sessionTokens: sessionTokens,
-);
+ChatRowsInput _input(List<ChatMessage> messages, {bool streaming = false}) =>
+    ChatRowsInput(
+      messages: messages,
+      folded: FoldedReplies.all,
+      streaming: streaming,
+      hasMoreHistory: false,
+      historyTruncated: false,
+      streamingProcess: null,
+      streamReasoning: '',
+      maxTokensNotice: false,
+      linkError: null,
+    );
 
 void main() {
   test('tokenUsageTotalOf：投影扁平/包 totals/旧 assistant usage/全 0', () {
@@ -64,32 +63,55 @@ void main() {
     expect(tokenUsageTotalOf(null), isNull);
   });
 
-  test('fromEvents 把本轮所有 assistant usage 合计挂到轮尾消息', () {
+  test('fromEvents 把每轮所有 assistant usage 合计挂到该轮尾消息', () {
     final page = HistoryPage.fromEvents([
       _ev('user/message', 1, 1000, {'content': '问一'}),
       _ev('assistant/message', 2, 1100, {
         'content': [
-          {'type': 'tool-call', 'callId': 'c1', 'name': 'bash', 'arguments': '{}'},
+          {
+            'type': 'tool-call',
+            'callId': 'c1',
+            'name': 'bash',
+            'arguments': '{}',
+          },
         ],
-        'usage': {'inputTokens': 100, 'cacheReadTokens': 800, 'outputTokens': 20},
+        'usage': {
+          'inputTokens': 100,
+          'cacheReadTokens': 800,
+          'outputTokens': 20,
+        },
       }),
       _ev('tool/result', 3, 1200, {
         'message': {
           'toolCallId': 'c1',
-          'content': [{'type': 'text', 'text': 'ok'}],
+          'content': [
+            {'type': 'text', 'text': 'ok'},
+          ],
         },
       }),
       _ev('assistant/message', 4, 1300, {
-        'content': [{'type': 'text', 'text': '答一'}],
-        'usage': {'uncachedInputTokens': 200, 'cacheWriteTokens': 5, 'outputTokens': 30},
+        'content': [
+          {'type': 'text', 'text': '答一'},
+        ],
+        'usage': {
+          'uncachedInputTokens': 200,
+          'cacheWriteTokens': 5,
+          'outputTokens': 30,
+        },
       }),
-      _ev('turn/end', 5, 2000, {'reason': {'kind': 'completed'}}),
+      _ev('turn/end', 5, 2000, {
+        'reason': {'kind': 'completed'},
+      }),
       _ev('user/message', 6, 3000, {'content': '问二'}),
       _ev('assistant/message', 7, 3100, {
-        'content': [{'type': 'text', 'text': '答二'}],
+        'content': [
+          {'type': 'text', 'text': '答二'},
+        ],
         'usage': {'inputTokens': 4, 'outputTokens': 3},
       }),
-      _ev('turn/end', 8, 4000, {'reason': {'kind': 'completed'}}),
+      _ev('turn/end', 8, 4000, {
+        'reason': {'kind': 'completed'},
+      }),
     ]);
     final first = page.items.firstWhere((m) => m.text == '答一');
     final second = page.items.firstWhere((m) => m.text == '答二');
@@ -97,50 +119,69 @@ void main() {
     expect(second.turnTokens, 7);
   });
 
-  test('deriveRows：轮收尾后出脚注，生成中/未落库/无用量不出', () {
+  test('deriveRows：每个完成的轮各自在轮尾出一条脚注', () {
+    final u1 = ChatMessage(role: 'user', text: '问一', seq: 1);
+    final a1 = ChatMessage(role: 'assistant', text: '答一', seq: 2)
+      ..turnFinishedAt = 2000
+      ..turnTokens = 1155;
+    final u2 = ChatMessage(role: 'user', text: '问二', seq: 5);
+    final a2 = ChatMessage(role: 'assistant', text: '答二', seq: 6)
+      ..turnFinishedAt = 4000
+      ..turnTokens = 7;
+
+    final rows = deriveRows(_input([u1, a1, u2, a2]));
+    final footers = rows.whereType<TurnTokenFooterRow>().toList();
+    expect(footers.map((f) => f.tokens), [1155, 7]);
+    expect(footers.map((f) => f.anchorSeq), [1, 5]);
+    final firstAssistantAt = rows.indexWhere(
+      (r) => r is AssistantRow && r.message == a1,
+    );
+    expect(rows[firstAssistantAt + 1], isA<TurnTokenFooterRow>());
+    final secondAssistantAt = rows.indexWhere(
+      (r) => r is AssistantRow && r.message == a2,
+    );
+    expect(rows[secondAssistantAt + 1], isA<TurnTokenFooterRow>());
+    expect(rows.last, isA<TurnTokenFooterRow>());
+  });
+
+  test('deriveRows：流式中的末轮不出脚注，已完成的前几轮照常出', () {
+    final u1 = ChatMessage(role: 'user', text: '问一', seq: 1);
+    final a1 = ChatMessage(role: 'assistant', text: '答一', seq: 2)
+      ..turnFinishedAt = 2000
+      ..turnTokens = 1155;
+    final u2 = ChatMessage(role: 'user', text: '问二', seq: 5);
+    final a2 = ChatMessage(role: 'assistant', text: '答二', seq: 6)
+      ..turnTokens = 7;
+
+    final streaming = deriveRows(_input([u1, a1, u2, a2], streaming: true))
+        .whereType<TurnTokenFooterRow>()
+        .toList();
+    expect(streaming.map((f) => f.tokens), [1155]);
+
+    final pending = ChatMessage(role: 'process', text: '', seq: -1);
+    final withPending = deriveRows(_input([u1, a1, u2, a2, pending]))
+        .whereType<TurnTokenFooterRow>()
+        .toList();
+    expect(withPending.map((f) => f.tokens), [1155]);
+  });
+
+  test('deriveRows：无用量不出脚注', () {
     final user = ChatMessage(role: 'user', text: '问', seq: 1);
     final answer = ChatMessage(role: 'assistant', text: '答', seq: 2)
       ..turnFinishedAt = 2000;
-
-    final rows = deriveRows(
-      _input([user, answer], lastTurnTokens: 1155, sessionTokens: 1500),
-    );
-    expect(rows.last, isA<SessionTokenFooterRow>());
-    final footer = rows.last as SessionTokenFooterRow;
-    expect(footer.turnTokens, 1155);
-    expect(footer.sessionTokens, 1500);
-
     expect(
-      deriveRows(
-        _input([user, answer], streaming: true, lastTurnTokens: 1155),
-      ).whereType<SessionTokenFooterRow>(),
-      isEmpty,
-    );
-    expect(
-      deriveRows(_input([user, answer])).whereType<SessionTokenFooterRow>(),
-      isEmpty,
-    );
-    final pending = ChatMessage(role: 'process', text: '', seq: -1);
-    expect(
-      deriveRows(
-        _input(
-          [user, answer, pending],
-          lastTurnTokens: 1155,
-          sessionTokens: 1500,
-        ),
-      ).whereType<SessionTokenFooterRow>(),
+      deriveRows(_input([user, answer])).whereType<TurnTokenFooterRow>(),
       isEmpty,
     );
   });
 
-  testWidgets('TokenUsageFooter 显示本轮与本次对话并可点击', (tester) async {
+  testWidgets('TokenUsageFooter 只显示本轮用量并可点击', (tester) async {
     var taps = 0;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: TokenUsageFooter(
             turnTokens: 1155,
-            sessionTokens: 1500,
             colors: const DsColors(false),
             onTap: () => taps++,
           ),
@@ -148,8 +189,8 @@ void main() {
       ),
     );
     expect(find.textContaining('本轮 1.16k tokens'), findsOneWidget);
-    expect(find.textContaining('本次对话 1.5k tokens'), findsOneWidget);
-    await tester.tap(find.byType(TokenUsageFooter));
+    expect(find.textContaining('本次对话'), findsNothing);
+    await tester.tap(find.textContaining('本轮 1.16k tokens'));
     expect(taps, 1);
   });
 }

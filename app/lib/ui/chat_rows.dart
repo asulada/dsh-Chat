@@ -67,12 +67,16 @@ final class AssistantRow extends ChatRow {
   bool get stable => message.seq >= 0;
 }
 
-final class SessionTokenFooterRow extends ChatRow {
-  const SessionTokenFooterRow({this.turnTokens, this.sessionTokens});
-  final int? turnTokens;
-  final int? sessionTokens;
+final class TurnTokenFooterRow extends ChatRow {
+  const TurnTokenFooterRow({required this.tokens, required this.anchorSeq});
+
+  final int tokens;
+
+  /// 该轮首条消息的 seq（一行一个轮，跨轮 key 不能撞）。
+  final int anchorSeq;
+
   @override
-  String get key => 'tok';
+  String get key => 'tk$anchorSeq';
 }
 
 /// 工具过程组（一组工具调用）。
@@ -279,8 +283,6 @@ class ChatRowsInput {
     required this.maxTokensNotice,
     required this.linkError,
     this.errorRetry,
-    this.sessionTokens,
-    this.lastTurnTokens,
   });
 
   final List<ChatMessage> messages;
@@ -289,6 +291,7 @@ class ChatRowsInput {
   final bool hasMoreHistory;
   final bool historyTruncated;
   final ChatMessage? streamingProcess;
+
   /// 本轮还在输出的思考文本（空 = 没有思考，不出思考行）。
   final String streamReasoning;
   final bool maxTokensNotice;
@@ -296,12 +299,6 @@ class ChatRowsInput {
 
   /// 错误条上的「重试」动作（仅 lastErrorRetryable 时传）。
   final VoidCallback? errorRetry;
-
-  /// 本次对话累计 token（桥 projections.values.tokenUsage）。
-  final int? sessionTokens;
-
-  /// 刚结束那一轮的 token（最后一条消息的 [ChatMessage.turnTokens]）。
-  final int? lastTurnTokens;
 
   /// 派生结果的输入指纹：变了才重算。
   Object get signature => (
@@ -317,9 +314,19 @@ class ChatRowsInput {
     maxTokensNotice,
     linkError,
     errorRetry != null,
-    sessionTokens,
-    lastTurnTokens,
+    _turnTokenFingerprint(messages),
   );
+}
+
+/// 每轮 token 记在消息对象上；历史刷新可能复用同一批末条对象，
+/// 指纹里带上各条 turnTokens，数字变了才会重新派生。
+String _turnTokenFingerprint(List<ChatMessage> messages) {
+  final out = StringBuffer();
+  for (final m in messages) {
+    final t = m.turnTokens;
+    if (t != null) out.write('${m.seq}:$t,');
+  }
+  return out.toString();
 }
 
 /// 把消息序列折成列表行。
@@ -345,30 +352,36 @@ List<ChatRow> deriveRows(ChatRowsInput input) {
     rows.add(_rowFor(message, i));
     final turn = _turnEndingAt(turns, i);
     if (turn == null) continue;
-    if (!_turnHasProcess(messages, turn)) continue;
-    // 轮还在跑：不出轮尾行（问题 4：没执行完不能显示「已完成」）；
+    // 轮还在跑：不出轮尾行与用量脚注（问题 4：没执行完不能显示「已完成」）；
     // 改动/生成卡同样等轮结束，工具结果没到齐时计数会一路跳。
     if (turnIsRunning(messages, turn, input.streaming)) continue;
-    rows.add(TurnEndRow(turn, hasProcess: true));
-    final changes = turnChangesOf(messages, turn);
-    if (changes != null && !changes.isEmpty) {
-      rows.add(ChangeCardRow(changes, anchorSeq: changes.anchorSeq));
+    if (_turnHasProcess(messages, turn)) {
+      rows.add(TurnEndRow(turn, hasProcess: true));
+      final changes = turnChangesOf(messages, turn);
+      if (changes != null && !changes.isEmpty) {
+        rows.add(ChangeCardRow(changes, anchorSeq: changes.anchorSeq));
+      }
+      final artifacts = turnArtifactsOf(messages, turn);
+      if (artifacts.isNotEmpty) {
+        rows.add(
+          ArtifactCardRow(
+            artifacts,
+            anchorSeq: changes?.anchorSeq ?? messages[turn.start].seq,
+          ),
+        );
+      }
     }
-    final artifacts = turnArtifactsOf(messages, turn);
-    if (artifacts.isNotEmpty) {
+    // 每轮各自在正文底部贴「本轮 N tokens」：不是只有最后一条回复才有。
+    final turnTokens = _turnTokensOf(messages, turn);
+    if (turnTokens != null) {
       rows.add(
-        ArtifactCardRow(
-          artifacts,
-          anchorSeq: changes?.anchorSeq ?? messages[turn.start].seq,
+        TurnTokenFooterRow(
+          tokens: turnTokens,
+          anchorSeq: messages[turn.start].seq,
         ),
       );
     }
   }
-
-  // 一轮收尾后贴一条用量脚注（本轮 + 本次对话）；生成中、未落库的
-  // 本地回声都不算收尾，避免数字随着流式事件来回跳。
-  final footer = _sessionTokenFooter(input, turns, messages);
-  if (footer != null) rows.add(footer);
 
   // 顺序：思考 → 工具组 → 正文。思考在上面（它在描述「为什么调用」），
   // 命令跟在下面；思考结束自动收成一行，页面随之回缩。
@@ -385,17 +398,14 @@ List<ChatRow> deriveRows(ChatRowsInput input) {
   return _dedupe(_liftTurnEnd(rows));
 }
 
-SessionTokenFooterRow? _sessionTokenFooter(
-  ChatRowsInput input, List<TurnRange> turns, List<ChatMessage> messages,
-) {
-  if (input.streaming || turns.isEmpty) return null;
-  // 轮内还有 seq<0 的未落库消息（本地回声 / 流式草稿）不算结束。
-  if (turnIsRunning(messages, turns.last, false)) return null;
-  final t = input.lastTurnTokens, s = input.sessionTokens;
-  final hasTurn = t != null && t > 0, hasSession = s != null && s > 0;
-  if (!hasTurn && !hasSession) return null;
-  return SessionTokenFooterRow(
-    turnTokens: hasTurn ? t : null, sessionTokens: hasSession ? s : null);
+/// 这一轮的 token 合计（装配层挂在轮尾消息上；命令卡/文件卡可能排在后面，
+/// 所以整轮扫一遍取非空值）。
+int? _turnTokensOf(List<ChatMessage> messages, TurnRange turn) {
+  for (var i = turn.end - 1; i >= turn.start; i--) {
+    final t = messages[i].turnTokens;
+    if (t != null) return t > 0 ? t : null;
+  }
+  return null;
 }
 
 /// 轮尾摘要行（`已完成 · N 次工具调用 · M 条消息`）挪到**这一轮工具组的上方**。
