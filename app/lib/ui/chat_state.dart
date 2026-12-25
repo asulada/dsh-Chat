@@ -759,6 +759,9 @@ class ChatState extends ChangeNotifier
     // 不这么做时，A 在执行的 delta/committed 仍会因为 _pendingSessionId
     // 指回 A 而写进 B 页；而历史重拉又会拿 B 的 fresh 和 A 的 messages
     // 做 merge，把 A 的旧消息当「已翻出来的更早历史」保留下来。
+    // 引用只属于当前会话的输入条：切走时清掉，不然会被带到另一个会话发出去
+    // （2026-12-24 用户反馈）。
+    quote = null;
     _pendingSessionId = null;
     // 切会话必须先清 messages：reloadChatHistory 会把 previous 里 seq 更小的
     // 消息当同会话旧页保留。B 的 fresh 首条 seq 若大于 A 的旧消息，A 的
@@ -845,6 +848,7 @@ class ChatState extends ChangeNotifier
     // 已经显式选过（pendingLocation 非空）就尊重那次选择，不覆盖。
     final inheritedLocation = pendingLocation ?? _currentSessionLocation();
     sessionId = null;
+    quote = null; // 新对话不继承上一会话的引用（2026-12-24）
     _pendingSessionId = null;
     historyRequestId++; // 作废上一会话仍在路上的历史应答
     loadingHistory = false; // 新对话没有待加载的历史

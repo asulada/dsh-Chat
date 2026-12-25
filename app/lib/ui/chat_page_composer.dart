@@ -62,6 +62,7 @@ Widget buildChatComposer({
     topGap: (activity != null || todoDock != null)
         ? DsSpacing.dockStackGap
         : DsSpacing.blockGap,
+    hasQuote: state.quote != null,
     enabled: state.connectionState == GatewayState.ready,
     beforeSend: () => _ensureLocation(context, state, colors),
     onSend: (text) {

@@ -83,7 +83,12 @@ class Composer extends StatefulWidget {
     this.onPendingPlan,
     this.topGap = DsSpacing.blockGap,
     this.hideDisclaimer = false,
+    this.hasQuote = false,
   });
+
+  /// 输入条上方挂着引用：允许空输入直接发送引用块（2026-12-24 用户反馈
+  /// 「引用正文没有发送」）。由装配层按 `ChatState.quote != null` 传入。
+  final bool hasQuote;
 
   /// 与上方组件（活动条 / 任务条）的间距；有 dock 时传小值，避免叠成一大块空白。
   final double topGap;

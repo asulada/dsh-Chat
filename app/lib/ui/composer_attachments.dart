@@ -59,7 +59,7 @@ extension _ComposerAttachments on ComposerState {
   /// 老桥没有 turn-cancel-v1（或帧表没声明 session-cancel）时「停止」不出现：
   /// 否则点了也不会应答，界面一直卡在生成中。
   _SendKeyState get _sendKeyState {
-    if (_hasText || _hasImage || _pendingAttachments.isNotEmpty) {
+    if (_hasText || _hasImage || _pendingAttachments.isNotEmpty || widget.hasQuote) {
       return _SendKeyState.send;
     }
     if (widget.streaming) {
@@ -74,7 +74,10 @@ extension _ComposerAttachments on ComposerState {
 
   Future<void> _send() async {
     final text = _controller.text.trim();
-    if (text.isEmpty && _pendingImages.isEmpty && _pendingAttachments.isEmpty) {
+    if (text.isEmpty &&
+        _pendingImages.isEmpty &&
+        _pendingAttachments.isEmpty &&
+        !widget.hasQuote) {
       return;
     }
     // 发送前守卫（新会话必须选工作目录）：取消就原样保留输入与待发图片。

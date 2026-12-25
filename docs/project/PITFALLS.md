@@ -235,6 +235,10 @@ index 配对，key 对不上就把元素销毁重建 —— 图片 State 重走�
 换算 `split-1-index` / `index-split`，不在本段返回 null）；不要靠改 `_split` 或加 GlobalKey 绕。
 回归 `app/test/chat_list_row_reuse_test.dart` 两例（新稳定消息 / 流式思考行消失），去掉回调即红。
 
+### 引用不输入文字发不出去 / 切会话引用被带走
+引用横幅挂在 `ChatState.quote`，输入条此前只在有文字/图片时算可发送（`_sendKeyState`、`canSend`、`_send` 空内容拦截），用户只点「引用」不输入正文就发不出去；且 `openSession()` / `newChat()` 没清 `quote`，切到另一个会话后引用横幅和待发引用被带过去。
+口径：`Composer.hasQuote`（装配层按 `state.quote != null` 传入）计入发送键可亮与 `_send` 放行；`ChatState.openSession` / `newChat` 清 `quote = null`。回归 `app/test/quote_send_test.dart` 三例（只引用发送、切会话清、新对话清）。
+
 ## 4. 媒体
 
 **桥侧 media 块投影** —— 桥 ≥2.24.0 把助手正文里**绝对媒体路径**投影成 `type:'media'` 块（能力位

@@ -126,7 +126,7 @@ extension _ComposerBuild on ComposerState {
               insertAtMention(_controller, _onChanged);
             },
             sendState: _sendKeyState,
-            canSend: widget.enabled && (_hasText || _hasImage),
+            canSend: widget.enabled && (_hasText || _hasImage || widget.hasQuote),
             onSend: _send,
             onStop: widget.onCancel,
             answering: widget.answering,
