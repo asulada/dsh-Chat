@@ -587,16 +587,18 @@ readableColumnWidth(可用宽)
 
 | 卡 | 触发 | 结构 |
 |---|---|---|
-| 改动了 N 个文件 | 本轮有成功的 edit/write | 标题 + 多文件时合计 `+N −M`；最多 3 行（文件名 / 弱化目录 / `+N −M`）；底栏「查看改动」+「还有 N 个文件」 |
+| 改动了 N 个文件 | 本轮有成功的 edit/write | 标题 + 多文件时合计 `+N −M`；最多 3 行（文件名 / 弱化目录 / `+N −M`）；底栏两个点击区：「查看改动 ›」→ diff 页第 1 个文件，「还有 N 个文件 ⌄」→ **原地展开**全部行（再点变「收起 ⌃」折回 3 行，2026-12-27，同「全部 N 个文件」的交互） |
 | 生成了 N 个文件 | 本轮 write 新建了文件，或回复里有 markdown 图片/文件链接 | 最多 4 行（40×40 缩略图 / 文件名 / 「图片 · PNG」）；超出收进「全部 N 个文件 ⌄」；行尾 ⋯ 开复制路径 / 分享 |
 
 两张卡都复用既有视觉：`bgLayer1` 底、`bubbleRadius` 圆角、`borderL2` 描边、
 `DsTypography.smallStrong/small/codeBlockLabel`，**不新增颜色与字号**；
 行间距走 `chatGapCard`（与交付文件卡同一档）。
 
-**「查看改动」页**：顶栏（返回 / 「本轮改动」/ 合计 / 复制路径）、横向文件 chips、
+**「查看改动」页**：顶栏（返回 / 「本轮改动」/ 合计 / **「第 X/N 个」当前位置** / 复制路径）、
+横向文件 chips（`ui/chat_diff_tabs.dart`，选中的 chip 自动滚进可视区，2026-12-27）、
 正文文件绝对路径 + `+N −M 修改 K 次`、每个 hunk 标「第 i 次修改」并画红绿行
-（`diffAdd`/`diffRemove`/`mdCodeBlockText`，等宽字体）。
+（`diffAdd`/`diffRemove`/`mdCodeBlockText`，等宽字体）。顶栏位置用 `DsTypography.small` +
+`labelTertiary`，chips 沿用旧 chip 样式，均未新增 token。
 
 **数据从哪来**（桥没有 workspace-changes 查询面，客户端自己推导）：
 

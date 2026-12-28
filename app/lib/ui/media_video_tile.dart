@@ -170,8 +170,9 @@ class _DsVideoTileState extends State<DsVideoTile> {
       return;
     }
     if (_loading) {
-      // 预览还在路上：记下「就绪后直接播」，不重复起第二条初始化。
-      _wantPlay = true;
+      // 预览还在路上（或初始化卡住，要等 [mediaInitTimeout] 看门狗）：
+      // 别让点按石沉大海，直接进全屏另起一条（全屏不受预览并发闸限制）。
+      await _openFullscreen();
       return;
     }
     await _prepare(gated: false, play: true);

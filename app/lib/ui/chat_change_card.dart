@@ -40,6 +40,9 @@ class ChangeCard extends StatefulWidget {
 class _ChangeCardState extends State<ChangeCard> {
   late WorkspaceChangeData _data = WorkspaceChangeData.local(widget.changes);
 
+  /// 「还有 N 个文件」点开的全部行：收在卡里原地展开，不进 diff 页。
+  bool _expanded = false;
+
   /// 防串轮：快速翻历史时旧请求的应答不能盖掉新一卡。
   int _requestId = 0;
 
@@ -55,6 +58,7 @@ class _ChangeCardState extends State<ChangeCard> {
     if (!identical(oldWidget.changes, widget.changes) ||
         oldWidget.source != widget.source) {
       _data = WorkspaceChangeData.local(widget.changes);
+      _expanded = false;
       _resolve();
     }
   }
@@ -93,8 +97,11 @@ class _ChangeCardState extends State<ChangeCard> {
     final colors = widget.colors;
     final changes = _data.changes;
     final files = changes.files;
-    final visible = files.take(ChangeCard._shownCount).toList();
+    final visible = _expanded
+        ? files
+        : files.take(ChangeCard._shownCount).toList();
     final hidden = files.length - visible.length;
+    final hasMore = files.length > ChangeCard._shownCount;
     return Container(
       decoration: BoxDecoration(
         color: colors.bgLayer1,
@@ -153,38 +160,68 @@ class _ChangeCardState extends State<ChangeCard> {
             ),
           const SizedBox(height: 4),
           Container(height: 1, color: colors.borderL1),
-          InkWell(
-            onTap: () => _open(context, 0),
-            child: ConstrainedBox(
-              // dsh-go ChatCardFooter：minHeight 44。
-              constraints: const BoxConstraints(minHeight: 44),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 12, 4),
-                child: Row(
-                  children: [
-                    Text(
-                      L10n.tr('chatui.s66'),
-                      style: DsTypography.smallStrong.copyWith(
-                        color: colors.brand,
+          // dsh-go ChatCardFooter：minHeight 44。两个独立点击区：
+          // 左边「查看改动」进 diff 页（从第 1 个起）；右边「还有 N 个文件」
+          // 原地展开出被收起的行（2026-12-27 真机：原来整行都是进 diff 页
+          // 且固定停在第 1 个文件，点「还有 2 个文件」永远看不到后两个）。
+          SizedBox(
+            height: 44,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: InkWell(
+                    onTap: () => _open(context, 0),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 12, 0),
+                      child: Row(
+                        children: [
+                          Text(
+                            L10n.tr('chatui.s66'),
+                            style: DsTypography.smallStrong.copyWith(
+                              color: colors.brand,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Icon(
+                            Icons.chevron_right,
+                            size: 18,
+                            color: colors.labelTertiary,
+                          ),
+                        ],
                       ),
                     ),
-                    const Spacer(),
-                    if (hidden > 0)
-                      Text(
-                        L10n.tr('chatui.s67', {'count': hidden}),
-                        style: DsTypography.small.copyWith(
-                          color: colors.labelTertiary,
-                        ),
-                      ),
-                    const SizedBox(width: 4),
-                    Icon(
-                      Icons.chevron_right,
-                      size: 18,
-                      color: colors.labelTertiary,
-                    ),
-                  ],
+                  ),
                 ),
-              ),
+                if (hasMore)
+                  InkWell(
+                    onTap: () => setState(() => _expanded = !_expanded),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _expanded
+                                ? L10n.tr('chatui.s88')
+                                : L10n.tr('chatui.s67', {'count': hidden}),
+                            style: DsTypography.small.copyWith(
+                              color: colors.labelTertiary,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Icon(
+                            _expanded
+                                ? Icons.expand_less
+                                : Icons.expand_more,
+                            size: 18,
+                            color: colors.labelTertiary,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
         ],

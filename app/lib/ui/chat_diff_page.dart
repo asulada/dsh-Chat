@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import '../design/l10n.dart';
 import '../bridge/workspace_changes.dart';
 import '../design/tokens.dart';
+import 'chat_diff_tabs.dart';
 import 'code_diff.dart';
 import 'turn_changes.dart';
 import 'workspace_change_source.dart';
@@ -164,6 +165,17 @@ class _ChatDiffPageState extends State<ChatDiffPage> {
               ],
             ),
           ),
+          // 第 X/N 个：屏窄时 chips 只露一两枚，给一个一直看得见的位置。
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(
+              L10n.tr('chatui.s115', {
+                'index': _index + 1,
+                'count': widget.files.length,
+              }),
+              style: DsTypography.small.copyWith(color: colors.labelTertiary),
+            ),
+          ),
           IconButton(
             onPressed: _copyPath,
             icon: Icon(Icons.link, color: colors.labelSecondary),
@@ -251,7 +263,7 @@ class _ChatDiffPageState extends State<ChatDiffPage> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _header(colors),
-            _FileTabs(
+            DiffFileTabs(
               files: widget.files,
               index: _index,
               colors: colors,
@@ -272,121 +284,6 @@ class _ChatDiffPageState extends State<ChatDiffPage> {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-class _FileTabs extends StatefulWidget {
-  const _FileTabs({
-    required this.files,
-    required this.index,
-    required this.colors,
-    required this.onSelect,
-  });
-
-  final List<FileChange> files;
-  final int index;
-  final DsColors colors;
-  final ValueChanged<int> onSelect;
-
-  @override
-  State<_FileTabs> createState() => _FileTabsState();
-}
-
-class _FileTabsState extends State<_FileTabs> {
-  final ScrollController _ctrl = ScrollController();
-
-  @override
-  void didUpdateWidget(covariant _FileTabs old) {
-    super.didUpdateWidget(old);
-    // 左右滑页时把选中的那枚 chip 带进可视区，否则标题条停在旧位置，
-    // 看起来像是「标题没跟着变」。
-    if (old.index != widget.index) _revealSelected();
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  void _revealSelected() {
-    if (!_ctrl.hasClients) return;
-    // chip 宽度不定（文件名长短不同），按平均宽估一个位置再夹到可滚范围内。
-    const double chipStep = 132;
-    final target = (widget.index * chipStep - 60).clamp(
-      0.0,
-      _ctrl.position.maxScrollExtent,
-    );
-    _ctrl.animateTo(
-      target,
-      duration: DsMotion.scrollSettle,
-      curve: Curves.easeOutCubic,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final files = widget.files;
-    final index = widget.index;
-    final colors = widget.colors;
-    return SizedBox(
-      height: 44,
-      child: ListView.separated(
-        controller: _ctrl,
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        itemCount: files.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemBuilder: (context, i) {
-          final selected = i == index;
-          final file = files[i];
-          return Center(
-            child: InkWell(
-              onTap: () => widget.onSelect(i),
-              borderRadius: BorderRadius.circular(18),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: selected ? colors.brand.withValues(alpha: 0.12) : null,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(
-                    color: selected ? colors.brand : colors.borderL2,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      file.name,
-                      style: DsTypography.small.copyWith(
-                        color: selected ? colors.brand : colors.labelSecondary,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      '+${file.added}',
-                      style: DsTypography.codeBlockLabel.copyWith(
-                        color: colors.diffAdd,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      '−${file.removed}',
-                      style: DsTypography.codeBlockLabel.copyWith(
-                        color: colors.diffRemove,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
       ),
     );
   }

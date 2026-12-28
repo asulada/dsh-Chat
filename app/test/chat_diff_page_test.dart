@@ -62,4 +62,54 @@ void main() {
 
     expect(titleOf('/w/b.dart').textAlign, TextAlign.center);
   });
+
+  testWidgets('进页就在第 4 个：顶栏给第 4/5 个，选中的 chip 自动滚进可视区', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3.0;
+    addTearDown(tester.view.reset);
+
+    final files = [
+      for (var i = 0; i < 5; i++) _file('a_$i.dart'),
+    ];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ChatDiffPage(
+          files: files,
+          colors: DsColors(false),
+          initialIndex: 3,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('第 4/5 个'), findsOneWidget);
+    final chip = tester.getRect(find.text('a_3.dart'));
+    expect(chip.left, greaterThanOrEqualTo(0));
+    expect(chip.right, lessThanOrEqualTo(360));
+  });
+
+  testWidgets('滑到第 5 个：顶栏跟着变，且原先屏外的第 5 枚 chip 被滚进来', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3.0;
+    addTearDown(tester.view.reset);
+
+    final files = [
+      for (var i = 0; i < 5; i++) _file('a_$i.dart'),
+    ];
+    await tester.pumpWidget(
+      MaterialApp(home: ChatDiffPage(files: files, colors: DsColors(false))),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('第 1/5 个'), findsOneWidget);
+
+    for (var i = 0; i < 4; i++) {
+      await tester.fling(find.byType(PageView), const Offset(-400, 0), 1200);
+      await tester.pumpAndSettle();
+    }
+
+    expect(find.text('第 5/5 个'), findsOneWidget);
+    final chip = tester.getRect(find.text('a_4.dart'));
+    expect(chip.left, greaterThanOrEqualTo(0));
+    expect(chip.right, lessThanOrEqualTo(360));
+  });
 }

@@ -232,4 +232,79 @@ void main() {
       }
     }
   });
+
+  test('同一路径两条播放同时开读：只让一条追加缓存，另一条直通，落盘不错序', () async {
+    final body = List<int>.generate(64, (i) => (i * 7 + 3) % 256);
+    var hits = 0;
+    final upstream = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final root = Directory.systemTemp.createTempSync('video_cache_race');
+    VideoStreamCache? cache;
+    try {
+      upstream.listen((req) async {
+        final res = req.response;
+        hits++;
+        final raw = req.headers.value(HttpHeaders.rangeHeader);
+        final m = RegExp(r'bytes=(\d+)-(\d+)').firstMatch(raw ?? '');
+        final start = m == null ? 0 : int.parse(m[1]!);
+        final end = m == null ? body.length - 1 : int.parse(m[2]!);
+        res
+          ..statusCode = 206
+          ..headers.set(
+            HttpHeaders.contentRangeHeader,
+            'bytes $start-$end/${body.length}',
+          )
+          ..headers.contentLength = end - start + 1;
+        // 第一条（正在追加的那条）晚一点回：让第二条在它写盘途中进来。
+        if (hits == 1) {
+          await Future<void>.delayed(const Duration(milliseconds: 80));
+        }
+        res.add(body.sublist(start, end + 1));
+        await res.close();
+      });
+      final dir = Directory('${root.path}/video_cache');
+      final upstreamUri = Uri.parse(
+        'http://127.0.0.1:${upstream.port}/api/v1/roots/r/content',
+      );
+      cache = await VideoStreamCache.start(dir, maxBytes: 1 << 20);
+      Future<Uri?> attach() => cache!.attach(
+        path: r'C:\work\clip.mp4',
+        etag: 'W/"g-1"',
+        size: body.length,
+        contentType: 'video/mp4',
+        upstream: upstreamUri,
+        headers: const {},
+      );
+      final one = await attach();
+      final two = await attach();
+      expect(one, isNotNull);
+      expect(two, isNotNull);
+      expect(two, isNot(one), reason: '每次播放一条 entry（同路径共享同一份缓存）');
+
+      final both = await Future.wait([_get(one!), _get(two!)]);
+      expect(both[0].body, body);
+      expect(both[1].body, body, reason: '后到的那条走直通，字节也要完整');
+      expect(
+        cache.debugAppendStarts,
+        1,
+        reason: '同键并发只允许一条在追加写盘，第二条必须直通上游',
+      );
+      final data = dir
+          .listSync()
+          .whereType<File>()
+          .firstWhere((f) => f.path.endsWith('.data'));
+      expect(
+        data.readAsBytesSync(),
+        body,
+        reason: '两条同时追加会把同一个 .data 交错写坏（长度翻倍）',
+      );
+    } finally {
+      await cache?.dispose();
+      await upstream.close(force: true);
+      try {
+        root.deleteSync(recursive: true);
+      } catch (_) {
+        // ignore
+      }
+    }
+  });
 }

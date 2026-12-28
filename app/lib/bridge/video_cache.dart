@@ -119,6 +119,15 @@ class VideoStreamCache {
   final Map<int, _Entry> _entries = {};
   int _nextId = 0;
 
+  /// 诊断/测试用：本代理进入「边下边追加写盘」分支的累计次数。
+  /// 同一路径两条播放同时开读时只应有 1 条在追加、另一条直通上游。
+  int debugAppendStarts = 0;
+
+  /// 正在往 `.data` 末尾追加的缓存键（`attach` 每次播放一条 entry，同路径
+  /// 可能挂着多条 entry；只靠 entry 自己的 `writing` 挡不住第二条一起追加——
+  /// 两条各开一个追加句柄交错写，文件就再也回不到正确字节序）。
+  final Set<String> _appending = <String>{};
+
   static VideoStreamCache? _shared;
   static Future<VideoStreamCache>? _sharedFuture;
   static String? _sharedPath;
@@ -307,12 +316,18 @@ class VideoStreamCache {
     }
     final tailStart = hasPrefix ? prefixEnd : start;
     if (tailStart > end) return;
-    final canAppend = tailStart == cached && !entry.writing && cached < entry.size;
+    final canAppend =
+        tailStart == cached &&
+        !entry.writing &&
+        !_appending.contains(entry.key) &&
+        cached < entry.size;
     if (!canAppend) {
       yield* await _openUpstream(entry, tailStart, end);
       return;
     }
     entry.writing = true;
+    _appending.add(entry.key);
+    debugAppendStarts++;
     RandomAccessFile? raf;
     try {
       raf = await entry.dataFile.open(mode: FileMode.append);
@@ -329,6 +344,7 @@ class VideoStreamCache {
         // ignore
       }
       entry.writing = false;
+      _appending.remove(entry.key);
       unawaited(_evictIfNeeded(keepKey: entry.key));
     }
   }

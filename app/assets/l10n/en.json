@@ -128,6 +128,7 @@
   "chatui.s112": "{line}\\n✓ Done",
   "chatui.s113": "Command failed: {error}",
   "chatui.s114": ", working",
+  "chatui.s115": "{index} of {count}",
   "chatrender.s1": "Can't open audio",
   "chatrender.s2": "Retry",
   "chatrender.s3": "Audio · ",

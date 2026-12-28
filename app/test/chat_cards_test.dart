@@ -172,6 +172,56 @@ void main() {
     expect(find.text('还有 2 个文件'), findsOneWidget);
     expect(find.text('file_0.dart'), findsOneWidget);
     expect(find.text('file_4.dart'), findsNothing);
+
+    // 2026-12-27 真机：点「还有 2 个文件」原来只是再进一次 diff 页第 1 个文件，
+    // 后两个行永远看不到。现在原地展开出全部行，再点「收起」折回 3 行。
+    await tester.tap(find.text('还有 2 个文件'));
+    await tester.pumpAndSettle();
+    expect(find.text('file_3.dart'), findsOneWidget);
+    expect(find.text('file_4.dart'), findsOneWidget);
+    expect(find.text('收起'), findsOneWidget);
+    expect(find.text('还有 2 个文件'), findsNothing);
+
+    await tester.tap(find.text('收起'));
+    await tester.pumpAndSettle();
+    expect(find.text('file_4.dart'), findsNothing);
+    expect(find.text('还有 2 个文件'), findsOneWidget);
+  });
+
+  testWidgets('改动卡：展开后点第 5 个文件，diff 页停在第 5 个且标签滚到它', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      _host(
+        ChangeCard(
+          colors: DsColors(false),
+          changes: TurnChanges(
+            anchorSeq: 1,
+            files: [
+              for (var i = 0; i < 5; i++)
+                _change('/w/app/lib/ui/a_$i.dart'),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('还有 2 个文件'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('a_4.dart'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('本轮改动'), findsOneWidget);
+    expect(find.text('第 5/5 个'), findsOneWidget);
+    final pv = tester.widget<PageView>(find.byType(PageView));
+    expect(pv.controller!.page, 4.0);
+    // 选中的 chip 原来在屏外（5 枚 chip 总宽远超 360），必须自动滚进可视区。
+    final chip = tester.getRect(find.text('a_4.dart'));
+    expect(chip.left, greaterThanOrEqualTo(0));
+    expect(chip.right, lessThanOrEqualTo(360));
   });
 
   testWidgets('生成文件卡：标题、行、类型说明、展开', (tester) async {

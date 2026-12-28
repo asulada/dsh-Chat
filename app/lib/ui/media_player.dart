@@ -26,6 +26,7 @@
 /// `FullscreenAudioPage`（`media_audio.dart`）。
 library;
 
+import 'dart:async' show TimeoutException;
 import 'dart:io' show Platform;
 
 import 'package:flutter/services.dart' show PlatformException;
@@ -50,11 +51,23 @@ final ImageLoadLimiter videoPreviewLimiter = ImageLoadLimiter(
 
 /// 一次播放需要的全部材料：地址 + 请求头。
 class MediaSource {
-  const MediaSource({required this.uri, this.headers = const {}});
+  const MediaSource({required this.uri, this.headers = const {}, this.direct});
 
   final Uri uri;
   final Map<String, String> headers;
+
+  /// 走本机缓存代理（loopback）时，桥的原始地址 + 鉴权头。
+  ///
+  /// 代理初始化卡死时按它直连兜底；没走代理就是 null。
+  final MediaSource? direct;
 }
+
+/// 单次 `initialize()` 的看门狗：超时就弃掉这条控制器换下一种地址。
+///
+/// 2026-12-26 真机：点视频名一直转圈、整页不发一条日志——原生 ExoPlayer
+/// 既不 READY 也不报错时 `initialize()` 永不完成，Dart 侧没有任何超时。
+/// 原生读超时是 8s，正常初始化远早于此；10s 只为兜住「事件丢了/挂住」。
+const Duration mediaInitTimeout = Duration(seconds: 10);
 
 /// 由聊天页注入（拿到 gateway 才能 resolve 并带 token）。
 typedef MediaSourceResolver = Future<MediaSource> Function(ContentMediaRef ref);
@@ -109,7 +122,7 @@ MediaSourceResolver gatewayMediaSource(GatewayClient gateway) {
         upstream: upstream.uri,
         headers: upstream.headers,
       );
-      if (local != null) return MediaSource(uri: local);
+      if (local != null) return MediaSource(uri: local, direct: upstream);
     } catch (e) {
       DshLog.w('video cache fallback: $e');
     }
@@ -140,6 +153,13 @@ String describeMediaError(Object e) =>
 /// 反过来，纹理真的初始化失败（华为兼容层实测 `setPortMode DynamicANWBuffer
 /// failed`）说明容器里确实有视频轨，此时 platformView 的 `videoFormat` 必然
 /// 非空，换过去才安全。iOS/鸿蒙没有 platformView 兜底（[allowPlatformView]）。
+/// 兜底直连地址：先试 [source]（可能是本机代理），不行再试 [MediaSource.direct]。
+///
+/// - 初始化**报错**：沿用原口径，纹理失败才换 platformView（那说明容器里确有
+///   视频轨）；整组都失败再换直连地址。
+/// - 初始化**超时**（[mediaInitTimeout]）：不据此换 platformView（没确认有视频轨
+///   就换过去会在原生主线程抛 `sendInitialized called with no video playing`），
+///   直接换下一种地址；直连是最后一种时抛超时。
 Future<VideoPlayerController> openMediaController(
   MediaSource source, {
   required String label,
@@ -147,25 +167,56 @@ Future<VideoPlayerController> openMediaController(
 }) async {
   final fallback = allowPlatformView ?? Platform.isAndroid;
   Object? firstError;
-  for (final type in <VideoViewType>[
-    VideoViewType.textureView,
-    if (fallback) VideoViewType.platformView,
-  ]) {
-    final controller = VideoPlayerController.networkUrl(
-      source.uri,
-      httpHeaders: source.headers,
-      viewType: type,
-    );
-    try {
-      await controller.initialize();
-      return controller;
-    } catch (e) {
-      firstError = e;
-      DshLog.w('media init failed ($type): $label ${describeMediaError(e)}');
-      await controller.dispose();
+  final candidates = <MediaSource>[
+    source,
+    if (source.direct != null) source.direct!,
+  ];
+  for (final candidate in candidates) {
+    for (final type in <VideoViewType>[
+      VideoViewType.textureView,
+      if (fallback) VideoViewType.platformView,
+    ]) {
+      final controller = VideoPlayerController.networkUrl(
+        candidate.uri,
+        httpHeaders: candidate.headers,
+        viewType: type,
+      );
+      final watch = Stopwatch()..start();
+      try {
+        await controller.initialize().timeout(mediaInitTimeout);
+        DshLog.w(
+          'media ready ($type): $label ${watch.elapsedMilliseconds}ms '
+          'uri=${candidate.uri}',
+        );
+        return controller;
+      } on TimeoutException catch (e) {
+        firstError ??= e;
+        DshLog.w(
+          'media init timed out ($type): $label ${describeMediaError(e)} '
+          'uri=${candidate.uri}',
+        );
+        await _disposeQuietly(controller);
+        break;
+      } catch (e) {
+        firstError ??= e;
+        DshLog.w(
+          'media init failed ($type): $label ${describeMediaError(e)} '
+          'uri=${candidate.uri}',
+        );
+        await _disposeQuietly(controller);
+      }
     }
   }
   throw firstError ?? StateError('media init failed: $label');
+}
+
+/// 弃掉没建成的控制器；`dispose()` 本身可能等不到创建完成，最多等 2s。
+Future<void> _disposeQuietly(VideoPlayerController controller) async {
+  try {
+    await controller.dispose().timeout(const Duration(seconds: 2));
+  } catch (_) {
+    // 初始化挂住时 dispose 可能永远不完成：尽力而为，不等它。
+  }
 }
 
 /// `m:ss` / `h:mm:ss`。播放器不显示毫秒，够用即可。
