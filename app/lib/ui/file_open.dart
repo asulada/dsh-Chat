@@ -67,7 +67,11 @@ Future<void> openWorkspaceFile(
   // ③ 音频必须进**音频页**：视频页在 Android 的兜底是 platformView，纯音频
   //    没有视频轨，video_player_android 的原生监听器会抛未捕获异常直接闪退
   //    （2026-12-09 真机 mp3 事故）。
-  final mediaType = mediaTypeForName(name);
+  var mediaType = mediaTypeForName(name);
+  // 显示名可能不带扩展名（个别卡片只传了标题），退回按路径末段判一次。
+  if (mediaType == 'application/octet-stream') {
+    mediaType = mediaTypeForName(baseNameOf(absolute));
+  }
   if (inlineVideoEnabled && mediaType.startsWith('audio/')) {
     await Navigator.push<void>(
       context,

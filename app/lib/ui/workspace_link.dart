@@ -8,12 +8,26 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import '../bridge/asset_cache.dart';
+import '../bridge/dlog.dart';
+import '../bridge/media.dart';
 import '../design/tokens.dart';
 import '../design/l10n.dart';
 import 'chat_state.dart';
+import 'file_open.dart';
 import 'image_viewer.dart';
 import 'md_image.dart';
 import 'md_viewer.dart';
+
+/// 正文链接指向视频/音频时不算文本文件：只认这些扩展名进播放页。
+///
+/// 2026-12-28 真机反馈「正文点视频名字进去转圈后卡死」：`openWorkspacePath`
+/// 以前把解析出的路径一律塞进 [MdViewerPage]，那份页面会把整份字节读进内存
+/// 再 UTF-8 解码，大 mp4 直接卡死。口径：视频/音频一律走 `openWorkspaceFile`
+/// （App 内播放页，边下边播），文本查看页只收文本。
+bool isPlayableWorkspacePath(String path) {
+  final t = mediaTypeForName(path);
+  return t.startsWith('video/') || t.startsWith('audio/');
+}
 
 /// 常见可读文本扩展名：命中这些才当作「工作区文件」去打开。
 const List<String> kReadableExtensions = [
@@ -82,15 +96,16 @@ String? workspacePathOf(String raw, {String? cwd}) {
 
   final lower = path.toLowerCase();
   final readable = kReadableExtensions.any(lower.endsWith);
+  final playable = isPlayableWorkspacePath(path);
 
   // 3) 绝对路径：POSIX `/…`、Windows `C:\…` / `C:/…`、UNC `\\…`。
   //    只要看起来有扩展名，或者本来就是绝对路径，都算。
   if (isAbsoluteWorkspacePath(path)) {
-    return readable || path.contains('.') ? toWirePath(path) : null;
+    return readable || playable || path.contains('.') ? toWirePath(path) : null;
   }
 
-  // 4) 相对路径：必须有明确扩展名，且有 cwd 才能拼。
-  if (!readable) return null;
+  // 4) 相对路径：必须有明确扩展名（可读文本或视频/音频），且有 cwd 才能拼。
+  if (!readable && !playable) return null;
   final base = cwd?.trim();
   if (base == null || base.isEmpty) return null;
   return joinWorkspacePath(base, path);
@@ -127,6 +142,18 @@ Future<bool> openWorkspacePath(
   if (!context.mounted) return true;
 
   final name = path.split('/').where((s) => s.isNotEmpty).lastOrNull ?? path;
+  // 视频/音频链接交给播放页（与产物卡、交付卡同一个入口），不进文本查看页。
+  if (isPlayableWorkspacePath(name)) {
+    DshLog.w('workspace link: media $path -> openWorkspaceFile');
+    await openWorkspaceFile(
+      context,
+      gateway: state.gateway,
+      path: path,
+      name: name,
+      colors: colors,
+    );
+    return true;
+  }
   await Navigator.of(context).push(
     MaterialPageRoute<void>(
       builder: (_) => MdViewerPage(

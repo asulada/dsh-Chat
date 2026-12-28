@@ -9,6 +9,7 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import '../bridge/gateway.dart';
+import '../bridge/media.dart';
 import '../design/tokens.dart';
 import '../design/l10n.dart';
 import 'file_actions.dart';
@@ -53,6 +54,17 @@ class _MdViewerPageState extends State<MdViewerPage> {
       _loading = true;
       _error = null;
     });
+    // 视频/音频不许走文本查看页：本页会把整份字节读进内存再 UTF-8 解码，
+    // 大文件就是「转圈后卡死」（2026-12-28 真机）。正常入口已在 file_open /
+    // workspace_link 分流到播放页，这里是兜底闸门。
+    final kind = mediaTypeForName(widget.absolutePath);
+    if (kind.startsWith('video/') || kind.startsWith('audio/')) {
+      setState(() {
+        _error = '这是视频/音频文件，请在正文链接或文件卡片里点开播放';
+        _loading = false;
+      });
+      return;
+    }
     try {
       final resolved = await gatewayResolvePath(
         widget.gateway,
