@@ -13,8 +13,10 @@
 ///
 /// 视频（Android/iOS/鸿蒙，[inlineVideoSupported] 为真时）出 `DsVideoTile`：
 /// 进屏先自动初始化出首帧预览、点按播放，控制条带全屏入口；没有解析器或
-/// 桌面平台退回文件行。音频与其它文件仍出文件行（图标 + 文件名 + 类型），
-/// 点按弹路径/大小，至少在手机上能确认「有这么个文件、在哪」。
+/// 桌面平台退回文件行。音频同样在能播的平台出可点行，点按进
+/// `FullscreenAudioPage` 播放（2026-12-29 真机：原来只弹「手机端暂不内嵌播放」）；
+/// 没有解析器或桌面平台仍出文件行（图标 + 文件名 + 类型），点按弹路径/大小，
+/// 至少在手机上能确认「有这么个文件、在哪」。
 library;
 
 import 'dart:typed_data';
@@ -26,6 +28,7 @@ import '../bridge/gateway.dart';
 import '../bridge/media.dart';
 import '../design/tokens.dart';
 import 'image_viewer.dart';
+import 'media_audio.dart';
 import 'media_player.dart';
 import 'media_video_tile.dart';
 
@@ -194,28 +197,74 @@ class DsMediaList extends StatelessWidget {
         for (final block in blocks)
           Padding(
             padding: const EdgeInsets.only(bottom: DsSpacing.mediaGap),
-            child: _tile(block),
+            child: _tile(context, block),
           ),
       ],
     );
   }
 
-  Widget _tile(ContentMediaRef block) {
-    if (block.isImage) {
-      return _MediaImage(
-        block: block,
-        colors: colors,
-        fetcher: fetcher,
-        maxWidth: maxWidth,
-      );
-    }
-    // 视频优先内嵌播放（Android）；其它平台/没有解析器时退回文件行。
+  Widget _tile(BuildContext context, ContentMediaRef block) {
     final resolver = sourceResolver;
-    if (block.isVideo && resolver != null && inlineVideoEnabled) {
-      return DsVideoTile(block: block, colors: colors, resolver: resolver);
+    switch (mediaTileKindFor(
+      block,
+      hasResolver: resolver != null,
+      inlinePlayable: inlineVideoEnabled,
+    )) {
+      case MediaTileKind.image:
+        return _MediaImage(
+          block: block,
+          colors: colors,
+          fetcher: fetcher,
+          maxWidth: maxWidth,
+        );
+      case MediaTileKind.video:
+        return DsVideoTile(block: block, colors: colors, resolver: resolver!);
+      case MediaTileKind.audio:
+        return _MediaFileTile(
+          block: block,
+          colors: colors,
+          onTap: () => _openAudio(context, block, resolver!),
+        );
+      case MediaTileKind.file:
+        return _MediaFileTile(block: block, colors: colors);
     }
-    return _MediaFileTile(block: block, colors: colors);
   }
+
+  /// 音频行点按：进全屏音频页（与文件卡 `openWorkspaceFile` 同一个页面与解析器）。
+  void _openAudio(
+    BuildContext context,
+    ContentMediaRef block,
+    MediaSourceResolver resolver,
+  ) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => FullscreenAudioPage(
+          block: block,
+          resolver: resolver,
+          colors: colors,
+        ),
+      ),
+    );
+  }
+}
+
+/// 媒体块出哪种行（判据收一处，便于单测）。
+enum MediaTileKind { image, video, audio, file }
+
+/// 图片永远出图（自己取字节）；视频/音频只在「有解析器且平台能内嵌播放」时
+/// 出播放形态（视频 `DsVideoTile`、音频可点行进 `FullscreenAudioPage`），
+/// 否则退回文件行（点按看路径）。桌面没有内嵌播放器，仍走文件行。
+MediaTileKind mediaTileKindFor(
+  ContentMediaRef block, {
+  required bool hasResolver,
+  required bool inlinePlayable,
+}) {
+  if (block.isImage) return MediaTileKind.image;
+  if (hasResolver && inlinePlayable) {
+    if (block.isVideo) return MediaTileKind.video;
+    if (block.isAudio) return MediaTileKind.audio;
+  }
+  return MediaTileKind.file;
 }
 
 /// 图片块：自己在 initState 里取字节（解析失败/根外/过大都落到占位行）。
@@ -387,10 +436,13 @@ class _MediaImageState extends State<_MediaImage> {
 
 /// 非图片媒体（视频/音频/其它）：文件行，点按弹路径与类型。
 class _MediaFileTile extends StatelessWidget {
-  const _MediaFileTile({required this.block, required this.colors});
+  const _MediaFileTile({required this.block, required this.colors, this.onTap});
 
   final ContentMediaRef block;
   final DsColors colors;
+
+  /// 给了就点按执行（音频进播放页）；不给则弹路径说明框。
+  final VoidCallback? onTap;
 
   IconData get _icon {
     if (block.isVideo) return Icons.movie_outlined;
@@ -401,7 +453,7 @@ class _MediaFileTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return InkWell(
-      onTap: () => _showPath(context),
+      onTap: onTap ?? () => _showPath(context),
       borderRadius: BorderRadius.circular(DsSpacing.codeBlockRadius),
       child: Container(
         padding: const EdgeInsets.symmetric(
@@ -430,7 +482,7 @@ class _MediaFileTile extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    '${block.kindLabel} · 点按看路径',
+                    '${block.kindLabel} · ${onTap == null ? '点按看路径' : '点按播放'}',
                     style: DsTypography.caption.copyWith(
                       color: colors.labelTertiary,
                     ),

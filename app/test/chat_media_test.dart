@@ -15,6 +15,7 @@ import 'package:dshchat/bridge/history_page.dart';
 import 'package:dshchat/bridge/media.dart';
 import 'package:dshchat/design/tokens.dart';
 import 'package:dshchat/ui/chat_media.dart';
+import 'package:dshchat/ui/media_player.dart';
 
 Map<String, dynamic> _mediaBlock(
   String path, {
@@ -275,6 +276,80 @@ void main() {
 
     test('没有图片语法时返回空，不影响尾部列表', () {
       expect(markdownImageTargets('只是提到 D:\\ai\\a.png'), isEmpty);
+    });
+  });
+
+  group('音频块（2026-12-29 真机：点正文下面的音频提示「手机端暂不内嵌播放」）', () {
+    const audio = ContentMediaRef(
+      mediaType: 'audio/flac',
+      path: 'D:/Programs/Toonflow-app/.tmp/no9hook10s.flac',
+      name: 'no9hook10s.flac',
+    );
+    const video = ContentMediaRef(
+      mediaType: 'video/mp4',
+      path: 'D:/ai/x/clip.mp4',
+      name: 'clip.mp4',
+    );
+    const image = ContentMediaRef(
+      mediaType: 'image/png',
+      path: 'D:/ai/x/a.png',
+      name: 'a.png',
+    );
+
+    test('有解析器且平台能内嵌播放：音频出播放行、视频出内嵌块、图片出图', () {
+      expect(
+        mediaTileKindFor(audio, hasResolver: true, inlinePlayable: true),
+        MediaTileKind.audio,
+      );
+      expect(
+        mediaTileKindFor(video, hasResolver: true, inlinePlayable: true),
+        MediaTileKind.video,
+      );
+      expect(
+        mediaTileKindFor(image, hasResolver: true, inlinePlayable: true),
+        MediaTileKind.image,
+      );
+    });
+
+    test('没解析器或桌面平台：音频退回文件行（点按看路径），图片不受影响', () {
+      expect(
+        mediaTileKindFor(audio, hasResolver: false, inlinePlayable: true),
+        MediaTileKind.file,
+      );
+      expect(
+        mediaTileKindFor(audio, hasResolver: true, inlinePlayable: false),
+        MediaTileKind.file,
+      );
+      expect(
+        mediaTileKindFor(video, hasResolver: true, inlinePlayable: false),
+        MediaTileKind.file,
+      );
+      expect(
+        mediaTileKindFor(image, hasResolver: false, inlinePlayable: false),
+        MediaTileKind.image,
+      );
+    });
+
+    testWidgets('桌面/测试宿主机（无内嵌播放）：音频点按仍弹路径说明，不崩', (tester) async {
+      // 宿主机测试里 inlineVideoEnabled 为假（只认 android/ios/ohos），走文件行兜底。
+      Future<MediaSource> deny(ContentMediaRef ref) async =>
+          throw UnimplementedError();
+      await tester.pumpWidget(
+        _host(
+          DsMediaList(
+            blocks: const [audio],
+            colors: const DsColors(false),
+            fetcher: null,
+            sourceResolver: deny,
+          ),
+        ),
+      );
+      expect(find.text('no9hook10s.flac'), findsOneWidget);
+      expect(find.textContaining('点按看路径'), findsOneWidget);
+      await tester.tap(find.text('no9hook10s.flac'));
+      await tester.pumpAndSettle();
+      expect(find.text('D:/Programs/Toonflow-app/.tmp/no9hook10s.flac'), findsOneWidget);
+      expect(find.textContaining('暂不内嵌播放'), findsOneWidget);
     });
   });
 }
