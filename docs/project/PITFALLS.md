@@ -324,6 +324,13 @@ android context was not initialized`，netdev 自己 catch 了所以进程活着
   `release.yml` 实际挂的是 `dsh-Chat-<ver>.apk`；2.x Release 被过滤掉，列表掉回 `v1.0.55-asulada.3`
   （不比本机新）→ 显示「已是最新」。已补 `dsh-chat-` 前缀（回归 `release_check_test.dart`）；
   **已装 1.0.55 的机器自身没有这份修法，需手动下载 2.x APK 装一次**。
+- **取消安装后再点更新又从头下载** —— 2026-12-29 用户反馈：更新包下载成功后取消系统安装，再点更新又从 0% 下。
+  病根：`apk_download.dart` 的 `downloadApkTo` 每次直接 `file.openWrite()`，把上次已下完的整包（`cacheDir/update/<名>`，
+  原生 `PlatformFile.installApk` 只是拷走一份到 `cacheDir/install/update.apk`，并不删源文件）截断重下。
+  口径：进下载前先认整包——`expectedBytes`（`ReleaseInfo.size`）给了就按「文件长度 == 它」，没给就按完成时写的
+  `<名>.done`（url + 字节数）；命中回调一次进度并返回 `ApkDownload(reused: true)`、不请求上游。远端换包同名不同大小 → 重下；
+  截断文件长度对不上 → 重下。两处调用（`settings_update.dart`、`update_prompt.dart`）都传 `expectedBytes`。
+  回归 `app/test/apk_download_test.dart` 三例。
 
 ## 8. 其它
 

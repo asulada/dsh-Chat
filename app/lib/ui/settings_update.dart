@@ -188,6 +188,7 @@ class _UpdateCheckRowState extends State<_UpdateCheckRow> {
         url: rel.apkUrl,
         fileName: rel.apkName,
         proxy: appSettings.updateProxyInUse,
+        expectedBytes: rel.size,
         onProgress: (got, total) {
           if (!mounted) return;
           setState(() {
