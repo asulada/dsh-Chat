@@ -14,6 +14,7 @@ import '../bridge/capability_gate.dart';
 import '../bridge/gateway.dart';
 import '../design/tokens.dart';
 import 'file_open.dart';
+import 'resource_open.dart';
 import 'file_ops_sheet.dart';
 import 'turn_changes.dart';
 
@@ -135,7 +136,7 @@ class _ArtifactRow extends StatelessWidget {
           .showSnackBar(SnackBar(content: Text(L10n.tr('chatui.s109'))));
       return;
     }
-    openWorkspaceFile(
+    openResource(
       context,
       gateway: client,
       path: file.path,

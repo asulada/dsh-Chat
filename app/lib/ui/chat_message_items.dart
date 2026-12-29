@@ -21,7 +21,7 @@ import 'media_player.dart';
 import 'chat_state.dart';
 import 'chat_thinking.dart';
 import 'translate_block.dart';
-import 'file_open.dart';
+import 'resource_open.dart';
 import 'md_view.dart';
 import 'workspace_link.dart';
 import 'message_actions.dart';
@@ -568,7 +568,7 @@ class DeliverablesCard extends StatelessWidget {
   final String? cwd;
 
   void _open(BuildContext context, DeliverableFile f) {
-    openWorkspaceFile(
+    openResource(
       context,
       gateway: gateway,
       path: f.path,

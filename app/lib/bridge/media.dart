@@ -48,6 +48,79 @@ final RegExp _markdownImagePattern = RegExp(
 /// 路径比较口径：统一正斜杠（Windows 的 `D:\a` 与 wire 里的 `D:/a` 是同一路径）。
 String normalizeMediaPath(String path) => path.replaceAll('\\', '/');
 
+/// 资源种类：客户端「一个工作区路径该怎么打开/渲染」的**唯一判据**（2026-12-29 收口）。
+///
+/// 此前图片/视频/音频/文本各判各的：[mediaTileKindFor]（`ui/chat_media.dart`）
+/// 认音视频、`ui/workspace_link.dart` 的 `isPlayableWorkspacePath` +
+/// `kReadableExtensions` 再判一遍、`ui/file_open.dart` 自己 `_isMarkdown`、
+/// `ui/md_viewer.dart` 兜底再判、[mediaRefsFromText] 又判一次 —— 真机连续报
+/// 「正文点视频名转圈卡死」「音频块点开说不支持」都是判据分散漏改。
+/// 新增可打开的资源类型只改 [resourceKindOf] 这一处，其余代码按种类选动作。
+enum ResourceKind { image, video, audio, markdown, text, other }
+
+/// 可当文本查看的扩展名（含 markdown 两种）。
+const List<String> kReadableExtensions = [
+  '.md',
+  '.markdown',
+  '.txt',
+  '.json',
+  '.yaml',
+  '.yml',
+  '.dart',
+  '.ts',
+  '.js',
+  '.py',
+  '.kt',
+  '.java',
+  '.c',
+  '.cpp',
+  '.h',
+  '.sh',
+  '.log',
+  '.csv',
+  '.html',
+  '.css',
+  '.xml',
+  '.toml',
+  '.ini',
+];
+
+const Set<String> _markdownExtensions = {'.md', '.markdown'};
+
+/// 判定 [path] 的资源种类（[ResourceKind]）。
+///
+/// 顺序：MIME → 扩展名（markdown 先于普通文本）。
+/// [mediaType]（桥给的 MIME）优先于扩展名；[name] 是显示名，可能比 path 更准
+/// （个别卡片只传标题），两边扩展名都认。[mediaTypeForName] 查不到时的
+/// `application/octet-stream` 不当作有效 MIME，继续按扩展名判。
+ResourceKind resourceKindOf(String path, {String? name, String? mediaType}) {
+  final candidate = (name != null && name.trim().isNotEmpty)
+      ? name.trim()
+      : path;
+  var mime = (mediaType ?? '').trim().toLowerCase();
+  if (mime.isEmpty || mime == 'application/octet-stream') {
+    final guess = mediaTypeForName(candidate);
+    if (guess != 'application/octet-stream') {
+      mime = guess;
+    } else {
+      final byPath = mediaTypeForName(path);
+      if (byPath != 'application/octet-stream') mime = byPath;
+    }
+  }
+  if (mime.startsWith('image/')) return ResourceKind.image;
+  if (mime.startsWith('video/')) return ResourceKind.video;
+  if (mime.startsWith('audio/')) return ResourceKind.audio;
+  if (mime == 'text/markdown') return ResourceKind.markdown;
+  final lowerName = candidate.toLowerCase();
+  final lowerPath = path.toLowerCase();
+  bool endsWithAny(Set<String> exts) =>
+      exts.any(lowerName.endsWith) || exts.any(lowerPath.endsWith);
+  if (endsWithAny(_markdownExtensions)) return ResourceKind.markdown;
+  if (endsWithAny(kReadableExtensions.toSet())) return ResourceKind.text;
+  if (mime.startsWith('text/')) return ResourceKind.text;
+  return ResourceKind.other;
+}
+
 class ContentMediaRef {
   const ContentMediaRef({
     required this.mediaType,
@@ -211,10 +284,9 @@ List<ContentMediaRef> mediaRefsFromText(String text) {
       path = path.substring(0, path.length - 1);
     }
     if (path.length < 2) continue;
+    final kind = resourceKindOf(path);
+    if (kind != ResourceKind.video && kind != ResourceKind.audio) continue;
     final mediaType = mediaTypeForName(baseNameOf(path));
-    if (!mediaType.startsWith('video/') && !mediaType.startsWith('audio/')) {
-      continue;
-    }
     if (!seen.add(path)) continue;
     out.add(
       ContentMediaRef(mediaType: mediaType, path: path, name: baseNameOf(path)),

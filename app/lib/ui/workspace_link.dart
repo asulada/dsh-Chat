@@ -1,6 +1,8 @@
 /// 消息正文里的「链接」出口：
 /// - `http/https` 交给系统浏览器（`md_view.dart` 已有逻辑，这里不重复）；
-/// - 工作区文件路径（绝对路径 / 相对会话 cwd 的路径 / `file://`）→ 全屏查看页。
+/// - 工作区文件路径（绝对路径 / 相对会话 cwd 的路径 / `file://`）→ 解析出
+///   路径后统一交给 `ui/resource_open.dart` 的 `openResource`（判据与去向都在
+///   那里，见 `bridge/media.dart` 的 `ResourceKind`）。
 library;
 
 import 'dart:typed_data';
@@ -8,53 +10,11 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import '../bridge/asset_cache.dart';
-import '../bridge/dlog.dart';
 import '../bridge/media.dart';
 import '../design/tokens.dart';
-import '../design/l10n.dart';
 import 'chat_state.dart';
-import 'file_open.dart';
-import 'image_viewer.dart';
 import 'md_image.dart';
-import 'md_viewer.dart';
-
-/// 正文链接指向视频/音频时不算文本文件：只认这些扩展名进播放页。
-///
-/// 2026-12-28 真机反馈「正文点视频名字进去转圈后卡死」：`openWorkspacePath`
-/// 以前把解析出的路径一律塞进 [MdViewerPage]，那份页面会把整份字节读进内存
-/// 再 UTF-8 解码，大 mp4 直接卡死。口径：视频/音频一律走 `openWorkspaceFile`
-/// （App 内播放页，边下边播），文本查看页只收文本。
-bool isPlayableWorkspacePath(String path) {
-  final t = mediaTypeForName(path);
-  return t.startsWith('video/') || t.startsWith('audio/');
-}
-
-/// 常见可读文本扩展名：命中这些才当作「工作区文件」去打开。
-const List<String> kReadableExtensions = [
-  '.md',
-  '.markdown',
-  '.txt',
-  '.json',
-  '.yaml',
-  '.yml',
-  '.dart',
-  '.ts',
-  '.js',
-  '.py',
-  '.kt',
-  '.java',
-  '.c',
-  '.cpp',
-  '.h',
-  '.sh',
-  '.log',
-  '.csv',
-  '.html',
-  '.css',
-  '.xml',
-  '.toml',
-  '.ini',
-];
+import 'resource_open.dart';
 
 /// 把消息里的链接解析成「可 resolve 的工作区路径」；不是文件路径就返回 null。
 ///
@@ -62,7 +22,8 @@ const List<String> kReadableExtensions = [
 /// 1. 带 scheme（`http://` 等）→ null，交给浏览器；
 /// 2. `file://` → 去掉 scheme 当前缀；
 /// 3. 绝对路径（POSIX `/…`、Windows `C:\…`、UNC `\\…`）→ 直接用；
-/// 4. 相对路径：**必须命中 [kReadableExtensions]**，且给了 [cwd] 才拼；
+/// 4. 相对路径：**必须命中 [resourceKindOf] 的文本/视频/音频**（图片另有
+///    [workspaceImagePathOf] 通道），且给了 [cwd] 才拼；
 ///    否则一律 null（避免把 `a/b` 这种正文片段误当文件）。
 String? workspacePathOf(String raw, {String? cwd}) {
   final text = raw.trim();
@@ -94,24 +55,29 @@ String? workspacePathOf(String raw, {String? cwd}) {
   );
   if (path.isEmpty) return null;
 
-  final lower = path.toLowerCase();
-  final readable = kReadableExtensions.any(lower.endsWith);
-  final playable = isPlayableWorkspacePath(path);
+  // 判据统一在 `resourceKindOf`（2026-12-29 收口）：
+  // 文本（markdown/text）与视频/音频算「可打开的工作区文件」；图片走
+  // `workspaceImagePathOf` 自己的通道，不算在这里。
+  final kind = resourceKindOf(path);
+  final openable = kind == ResourceKind.markdown ||
+      kind == ResourceKind.text ||
+      kind == ResourceKind.video ||
+      kind == ResourceKind.audio;
 
   // 3) 绝对路径：POSIX `/…`、Windows `C:\…` / `C:/…`、UNC `\\…`。
   //    只要看起来有扩展名，或者本来就是绝对路径，都算。
   if (isAbsoluteWorkspacePath(path)) {
-    return readable || playable || path.contains('.') ? toWirePath(path) : null;
+    return openable || path.contains('.') ? toWirePath(path) : null;
   }
 
-  // 4) 相对路径：必须有明确扩展名（可读文本或视频/音频），且有 cwd 才能拼。
-  if (!readable && !playable) return null;
+  // 4) 相对路径：必须是认得的文本/视频/音频扩展名，且有 cwd 才能拼。
+  if (!openable) return null;
   final base = cwd?.trim();
   if (base == null || base.isEmpty) return null;
   return joinWorkspacePath(base, path);
 }
 
-/// 打开工作区文件（全屏查看）。返回 true 表示这次点击已被本模块消化。
+/// 打开正文里的工作区链接。返回 true 表示这次点击已被本模块消化。
 Future<bool> openWorkspacePath(
   BuildContext context,
   ChatState state,
@@ -121,48 +87,30 @@ Future<bool> openWorkspacePath(
   final current = state.sessions.where((s) => s.id == state.sessionId);
   final cwd = current.isEmpty ? null : current.first.cwdAbsolute;
 
-  // 图片链接（`[截图](app/build/shots/x.png)`）先走全屏查看器：这类路径的
-  // 扩展名不在 kReadableExtensions 里，落到下面会当「不是文件」丢给浏览器，
-  // 手机上没有能打开它的程序 —— 点了等于没反应（2026-12-03 真机反馈）。
+  // 图片链接（`[截图](app/build/shots/x.png)`）先按图片规则解析路径
+  // （相对路径拼 cwd、判「是不是图片」都在 workspaceImagePathOf）。
   final imagePath = workspaceImagePathOf(raw, cwd: cwd);
   if (imagePath != null) {
-    try {
-      final bytes = await loadWorkspaceImageBytes(state, imagePath);
-      if (!context.mounted) return true;
-      await openImageViewer(context, bytes: bytes);
-    } on Exception {
-      if (!context.mounted) return true;
-      _toastImageFailure(context, raw);
-    }
+    await openResource(
+      context,
+      gateway: state.gateway,
+      path: imagePath,
+      name: baseNameOf(imagePath),
+      colors: colors,
+      mediaType: mediaTypeForName(baseNameOf(imagePath)),
+    );
     return true;
   }
 
   final path = workspacePathOf(raw, cwd: cwd);
   if (path == null) return false;
   if (!context.mounted) return true;
-
-  final name = path.split('/').where((s) => s.isNotEmpty).lastOrNull ?? path;
-  // 视频/音频链接交给播放页（与产物卡、交付卡同一个入口），不进文本查看页。
-  if (isPlayableWorkspacePath(name)) {
-    DshLog.w('workspace link: media $path -> openWorkspaceFile');
-    await openWorkspaceFile(
-      context,
-      gateway: state.gateway,
-      path: path,
-      name: name,
-      colors: colors,
-    );
-    return true;
-  }
-  await Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (_) => MdViewerPage(
-        gateway: state.gateway,
-        absolutePath: path,
-        title: name,
-        colors: colors,
-      ),
-    ),
+  await openResource(
+    context,
+    gateway: state.gateway,
+    path: path,
+    name: baseNameOf(path),
+    colors: colors,
   );
   return true;
 }
@@ -194,12 +142,4 @@ Future<Uint8List> loadWorkspaceImageBytes(
   String absolutePath,
 ) {
   return loadWorkspaceImageBytesCached(state.gateway, absolutePath);
-}
-
-/// 图片取不到时的提示：手机端只弹一条，不打断阅读。
-void _toastImageFailure(BuildContext context, String raw) {
-  final name = raw.split('/').where((s) => s.isNotEmpty).lastOrNull ?? raw;
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(content: Text(L10n.tr('ui-misc.s31', {'name': name}))),
-  );
 }

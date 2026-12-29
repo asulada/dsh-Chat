@@ -55,10 +55,10 @@ class _MdViewerPageState extends State<MdViewerPage> {
       _error = null;
     });
     // 视频/音频不许走文本查看页：本页会把整份字节读进内存再 UTF-8 解码，
-    // 大文件就是「转圈后卡死」（2026-12-28 真机）。正常入口已在 file_open /
-    // workspace_link 分流到播放页，这里是兜底闸门。
-    final kind = mediaTypeForName(widget.absolutePath);
-    if (kind.startsWith('video/') || kind.startsWith('audio/')) {
+    // 大文件就是「转圈后卡死」（2026-12-28 真机）。正常入口都在
+    // `ui/resource_open.dart` 的 openResource 按 resourceKindOf 分流，这里是兜底闸门。
+    final kind = resourceKindOf(widget.absolutePath);
+    if (kind == ResourceKind.video || kind == ResourceKind.audio) {
       setState(() {
         _error = '这是视频/音频文件，请在正文链接或文件卡片里点开播放';
         _loading = false;

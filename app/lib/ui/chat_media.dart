@@ -230,7 +230,7 @@ class DsMediaList extends StatelessWidget {
     }
   }
 
-  /// 音频行点按：进全屏音频页（与文件卡 `openWorkspaceFile` 同一个页面与解析器）。
+  /// 音频行点按：进全屏音频页（与 `openResource` 打开音频是同一个页面与解析器）。
   void _openAudio(
     BuildContext context,
     ContentMediaRef block,
@@ -259,10 +259,16 @@ MediaTileKind mediaTileKindFor(
   required bool hasResolver,
   required bool inlinePlayable,
 }) {
-  if (block.isImage) return MediaTileKind.image;
+  // 判据统一走 `resourceKindOf`（2026-12-29 收口），这里只把种类翻译成行形态。
+  final kind = resourceKindOf(
+    block.path,
+    name: block.name,
+    mediaType: block.mediaType,
+  );
+  if (kind == ResourceKind.image) return MediaTileKind.image;
   if (hasResolver && inlinePlayable) {
-    if (block.isVideo) return MediaTileKind.video;
-    if (block.isAudio) return MediaTileKind.audio;
+    if (kind == ResourceKind.video) return MediaTileKind.video;
+    if (kind == ResourceKind.audio) return MediaTileKind.audio;
   }
   return MediaTileKind.file;
 }

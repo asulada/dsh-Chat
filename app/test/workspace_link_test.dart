@@ -1,5 +1,6 @@
 // 消息内「工作区文件链接」的判定与解析（ui/workspace_link.dart）。
 import 'package:dshchat/bridge/gateway.dart';
+import 'package:dshchat/bridge/media.dart';
 import 'package:dshchat/design/tokens.dart';
 import 'package:dshchat/ui/chat_state.dart';
 import 'package:dshchat/ui/media_fullscreen.dart';
@@ -123,15 +124,41 @@ void main() {
         expect(workspacePathOf('out/shot.png', cwd: '/w'), isNull);
       });
 
-      test('isPlayableWorkspacePath 只认视频/音频', () {
-        expect(isPlayableWorkspacePath('a/b.mp4'), isTrue);
-        expect(isPlayableWorkspacePath('a/b.MP4'), isTrue);
-        expect(isPlayableWorkspacePath('a/b.mkv'), isTrue);
-        expect(isPlayableWorkspacePath('a/b.mp3'), isTrue);
-        expect(isPlayableWorkspacePath('a/b.md'), isFalse);
-        expect(isPlayableWorkspacePath('a/b.txt'), isFalse);
-        expect(isPlayableWorkspacePath('a/b.png'), isFalse);
-        expect(isPlayableWorkspacePath('a/b.unknownext'), isFalse);
+      test('resourceKindOf 扩展名矩阵：唯一判据覆盖图/视/音/文本/其他', () {
+        expect(resourceKindOf('a/b.mp4'), ResourceKind.video);
+        expect(resourceKindOf('a/b.MKV'), ResourceKind.video);
+        expect(resourceKindOf('a/b.mov'), ResourceKind.video);
+        expect(resourceKindOf('a/b.webm'), ResourceKind.video);
+        expect(resourceKindOf('a/b.mp3'), ResourceKind.audio);
+        expect(resourceKindOf('a/b.WAV'), ResourceKind.audio);
+        expect(resourceKindOf('a/b.flac'), ResourceKind.audio);
+        expect(resourceKindOf('a/b.png'), ResourceKind.image);
+        expect(resourceKindOf('a/b.JPG'), ResourceKind.image);
+        expect(resourceKindOf('a/b.svg'), ResourceKind.image);
+        expect(resourceKindOf('a/b.md'), ResourceKind.markdown);
+        expect(resourceKindOf('a/b.MARKDOWN'), ResourceKind.markdown);
+        expect(resourceKindOf('a/b.txt'), ResourceKind.text);
+        expect(resourceKindOf('a/b.json'), ResourceKind.text);
+        expect(resourceKindOf('a/b.dart'), ResourceKind.text);
+        expect(resourceKindOf('a/b.log'), ResourceKind.text);
+        expect(resourceKindOf('a/b.unknownext'), ResourceKind.other);
+        expect(resourceKindOf('a/b.zip'), ResourceKind.other);
+      });
+
+      test('resourceKindOf：mediaType 优先、name 可补扩展名、octet-stream 当没给', () {
+        expect(
+          resourceKindOf('D:/x/clip.bin', mediaType: 'video/mp4'),
+          ResourceKind.video,
+        );
+        expect(
+          resourceKindOf('D:/x/clip.mp4', mediaType: 'application/octet-stream'),
+          ResourceKind.video,
+        );
+        expect(resourceKindOf('D:/x/noext', name: 'README.md'), ResourceKind.markdown);
+        expect(
+          resourceKindOf('D:/x/plain', mediaType: 'text/plain'),
+          ResourceKind.text,
+        );
       });
 
       testWidgets('正文点视频路径：不进 MdViewerPage（不再白底转圈）', (tester) async {
@@ -166,7 +193,7 @@ void main() {
             find.textContaining('正在打开').evaluate().isNotEmpty ||
             find.textContaining('文件读取失败').evaluate().isNotEmpty ||
             find.textContaining('打开失败').evaluate().isNotEmpty;
-        expect(routed, isTrue, reason: '视频链接应经 openWorkspaceFile 分流');
+        expect(routed, isTrue, reason: '视频链接应经 openResource 分流');
         await tester.pump(const Duration(seconds: 31));
         await tester.pumpAndSettle();
       });
@@ -183,6 +210,33 @@ void main() {
                     context,
                     state,
                     'D:/w/README.md',
+                    colors: colors,
+                  ),
+                  child: const Text('点我'),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('点我'));
+        await tester.pump();
+        await tester.pump();
+        expect(find.byType(MdViewerPage), findsOneWidget);
+        await tester.pumpAndSettle();
+      });
+
+      testWidgets('正文点 .txt 链接：也进 MdViewerPage（文本统一走 App 内查看）', (tester) async {
+        final state = ChatState(GatewayClient(baseUrl: 'http://127.0.0.1:1'));
+        final colors = DsColors(false);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => openWorkspacePath(
+                    context,
+                    state,
+                    'D:/w/notes.txt',
                     colors: colors,
                   ),
                   child: const Text('点我'),

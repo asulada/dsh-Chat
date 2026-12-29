@@ -250,7 +250,7 @@ index 配对，key 对不上就把元素销毁重建 —— 图片 State 重走�
 **video_player 走 CPF 鸿蒙分支** —— `dependency_overrides` 钉 `video_player` + `video_player_ohos`
 到 `video_player-v2.11.1-ohos-1.0.1`（2.9.2 分支不导出 `VideoViewType`，Android 兜底要用）。
 `lib/ui/media_player.dart` 的 `inlineVideoSupported` 三端都开，加平台只改这一处。
-**文件行要真可点**：降级行接 `openWorkspaceFile`（整份字节 → 原生写 cacheDir → `startAbility(viewData)`），
+**文件行要真可点**：降级行接 `openResource`（`ui/resource_open.dart`，2026-12-29 前的名字是 `openWorkspaceFile`；整份字节 → 原生写 cacheDir → `startAbility(viewData)`），
 上限 `maxSystemMediaOpenBytes = 64 MiB`；鸿蒙播放器 MIME 只认 UT 类型，插件按扩展名映射。
 
 **HiSilicon 纹理解码失败** —— 华为兼容层机器上 `setPortMode DynamicANWBuffer failed` → MediaCodec 起不来。
