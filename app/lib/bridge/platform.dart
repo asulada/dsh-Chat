@@ -259,6 +259,49 @@ class DshPlatform {
     }
   }
 
+  /// 用系统「打开方式」打开**已经落盘的文件**（大文件下载通道用，2026-12-31）。
+  ///
+  /// 与 [openFile] 的区别：不把字节搬过平台通道（几百 MB 会 OOM），只传路径；
+  /// Android 只认应用缓存 `downloads/` 目录下的文件，其余一律返回 false。
+  /// iOS / 鸿蒙暂未接入（返回 false）→ 调用方回退 [openFile] 读字节。
+  static Future<bool> openFilePath({
+    required String path,
+    String? mime,
+  }) async {
+    if (path.trim().isEmpty) return false;
+    try {
+      return await _channel.invokeMethod<bool>('openFilePath', {
+            'path': path,
+            'mime': mime ?? '',
+          }) ??
+          false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  /// 分享**已经落盘的文件**：Android 同 [openFilePath] 的目录限制，经 FileProvider
+  /// 发 ACTION_SEND；未接入的平台返回 false。
+  static Future<bool> shareFilePath({
+    required String path,
+    String? mime,
+  }) async {
+    if (path.trim().isEmpty) return false;
+    try {
+      return await _channel.invokeMethod<bool>('shareFilePath', {
+            'path': path,
+            'mime': mime ?? '',
+          }) ??
+          false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
   /// 文件打开页（md / 视频 / 音频）是否提供「保存到本机」与「分享」。
   ///
   /// Android：保存进系统「下载」目录，分享走系统面板（PlatformMedia.kt）。

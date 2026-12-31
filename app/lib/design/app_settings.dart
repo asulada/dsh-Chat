@@ -186,6 +186,10 @@ class AppSettings extends ChangeNotifier {
   String _irohRelayMode = 'ap';
   String _irohRelayUrl = '';
 
+  /// 「大文件下载阈值」：大于它的文件走 HTTP Range 分块落盘 + 断点续传通道
+  /// （`bridge/large_file_download.dart`），不再整份读进内存（2026-12-31）。
+  int _largeFileThresholdMb = 50;
+
   AppThemeMode get themeMode => _themeMode;
   double get fontScale => _fontScale;
   bool get fontFollowsSystem => _fontFollowsSystem;
@@ -213,6 +217,10 @@ class AppSettings extends ChangeNotifier {
   bool get clientBrief => _clientBrief;
   String get irohRelayMode => _irohRelayMode;
   String get irohRelayUrl => _irohRelayUrl;
+
+  /// 大文件下载阈值（MB，1..2048，默认 50）与换算后的字节数。
+  int get largeFileThresholdMb => _largeFileThresholdMb;
+  int get largeFileThresholdBytes => _largeFileThresholdMb * 1024 * 1024;
 
   /// 与系统字号相乘的系数：跟随系统时为 1.0（即只用系统无障碍字号），
   /// 否则为应用内设定的缩放（对齐 AppPreferences.effectiveFontScale()）。
@@ -269,6 +277,8 @@ class AppSettings extends ChangeNotifier {
           : 'ap';
       final ru = j['irohRelayUrl'];
       _irohRelayUrl = ru is String ? ru : '';
+      final lf = j['largeFileThresholdMb'];
+      if (lf is num) _largeFileThresholdMb = clampLargeFileThresholdMb(lf.round());
     }
     notifyListeners();
   }
@@ -297,6 +307,7 @@ class AppSettings extends ChangeNotifier {
           'irohEnabled': _irohEnabled,
           'irohRelayMode': _irohRelayMode,
           'irohRelayUrl': _irohRelayUrl,
+          'largeFileThresholdMb': _largeFileThresholdMb,
         }),
       );
     } catch (_) {
@@ -433,6 +444,15 @@ class AppSettings extends ChangeNotifier {
     _save();
   }
 
+  /// 设大文件下载阈值（MB）；夹在 1..2048（0 会让所有文件都走大文件通道）。
+  void setLargeFileThresholdMb(int v) {
+    final n = clampLargeFileThresholdMb(v);
+    if (_largeFileThresholdMb == n) return;
+    _largeFileThresholdMb = n;
+    notifyListeners();
+    _save();
+  }
+
   /// 恢复出厂偏好（清除本地数据时用）。
   ///
   /// [load] 在键缺失时只会保留当前内存值，所以「清数据」必须显式复位，
@@ -450,10 +470,14 @@ class AppSettings extends ChangeNotifier {
     _foldedReplies = FoldedReplies.all;
     _codeWorkView = false;
     _inputJumpToBottom = true;
+    _largeFileThresholdMb = 50;
     notifyListeners();
     await _save();
   }
 }
+
+/// 大文件下载阈值（MB）归一：越界夹到 1..2048。
+int clampLargeFileThresholdMb(int v) => v < 1 ? 1 : (v > 2048 ? 2048 : v);
 
 /// 全局单例（与 DshCredentials 的静态风格一致）：必须位于 MaterialApp 之上，
 /// 因为主题三档与字号缩放要重建 MaterialApp / MediaQuery。

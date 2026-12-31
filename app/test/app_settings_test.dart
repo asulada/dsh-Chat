@@ -214,5 +214,34 @@ void main() {
       expect(s2.themeMode, AppThemeMode.system);
       expect(s2.busySendMode, BusySendMode.queue);
     });
+
+    test('大文件下载阈值：默认 50MB、夹在 1..2048、存取归一（2026-12-31）', () async {
+      final s = AppSettings();
+      expect(s.largeFileThresholdMb, 50);
+      expect(s.largeFileThresholdBytes, 50 * 1024 * 1024);
+      s.setLargeFileThresholdMb(0);
+      expect(s.largeFileThresholdMb, 1);
+      s.setLargeFileThresholdMb(9999);
+      expect(s.largeFileThresholdMb, 2048);
+      s.setLargeFileThresholdMb(128);
+      expect(s.largeFileThresholdBytes, 128 * 1024 * 1024);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      final raw = (await SharedPreferences.getInstance()).getString('dsh.settings')!;
+      expect(jsonDecode(raw)['largeFileThresholdMb'], 128);
+
+      SharedPreferences.setMockInitialValues({
+        'dsh.settings': jsonEncode({'largeFileThresholdMb': 77}),
+      });
+      final r = AppSettings();
+      await r.load();
+      expect(r.largeFileThresholdMb, 77);
+
+      SharedPreferences.setMockInitialValues({
+        'dsh.settings': jsonEncode({'largeFileThresholdMb': -5}),
+      });
+      final r2 = AppSettings();
+      await r2.load();
+      expect(r2.largeFileThresholdMb, 1);
+    });
   });
 }

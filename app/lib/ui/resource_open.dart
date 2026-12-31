@@ -19,11 +19,13 @@ import 'package:material_ui/material_ui.dart';
 import '../bridge/asset_cache.dart';
 import '../bridge/dlog.dart';
 import '../bridge/gateway.dart';
+import '../bridge/large_file_download.dart';
 import '../bridge/media.dart';
 import '../bridge/platform.dart';
 import '../design/l10n.dart';
 import '../design/tokens.dart';
 import 'file_open.dart';
+import 'file_ops_actions.dart' show formatFileBytes;
 import 'image_viewer.dart';
 import 'md_viewer.dart';
 import 'media_audio.dart';
@@ -168,6 +170,25 @@ Future<void> _openWithSystem(
       _warn(messenger, L10n.tr('ui-misc.s41', {'mb': _mb(size)}));
       return;
     }
+    if (isLargeWorkspaceFile(resolved)) {
+      // 大文件：分块落盘 + 断点续传，下完按路径交系统（字节不进内存）。
+      DshLog.w('resource open large: $name size=$size -> large channel');
+      final how = await deliverLargeWorkspaceFile(
+        messenger: messenger,
+        gateway: gateway,
+        resolved: resolved,
+        name: name,
+        forShare: false,
+      );
+      if (how != LargeDelivery.failed) return;
+      if (!messenger.mounted) return;
+      final ok = await DshPlatform.share(absolute);
+      _warn(
+        messenger,
+        ok ? '没有可打开此文件的应用，已改为分享路径' : L10n.tr('ui-misc.s35'),
+      );
+      return;
+    }
     final bytes = await gatewayReadFileBytes(
       gateway,
       resolved.rootId,
@@ -197,6 +218,12 @@ Future<void> _openWithSystem(
       gateway: gateway,
       path: absolute,
       name: name,
+    );
+  } on LargeFileDownloadInterrupted catch (e) {
+    DshLog.w('resource open interrupted at ${e.received}/${e.total}: $e <- $absolute');
+    _warn(
+      messenger,
+      '下载中断（已保留 ${formatFileBytes(e.received)}），再点一次接着下',
     );
   } on RequestException catch (e) {
     // 带上 message：光说「文件读取失败」看不出是路径不在根内、还是 400 相对路径。

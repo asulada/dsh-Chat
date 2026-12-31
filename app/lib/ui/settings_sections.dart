@@ -280,6 +280,7 @@ class _GeneralSection extends StatelessWidget {
           onChanged: appSettings.setAssetDiskCache,
         ),
         _CacheClearRow(colors: c),
+        _LargeFileThresholdRow(colors: c),
       ],
     );
   }

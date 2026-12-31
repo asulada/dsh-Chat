@@ -57,6 +57,7 @@ part 'settings_legal.dart';
 part 'settings_widgets.dart';
 part 'settings_update.dart';
 part 'settings_notify.dart';
+part 'settings_large_file.dart';
 
 /// 版本展示与更新检查的基准：运行时经 DshPlatform.appVersion() 读构建系统
 /// 注入的 versionName+versionCode（Flutter 工具链自动从 app/pubspec.yaml 的

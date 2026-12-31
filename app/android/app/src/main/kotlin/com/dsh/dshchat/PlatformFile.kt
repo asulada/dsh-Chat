@@ -112,6 +112,67 @@ object PlatformFile {
         }
     }
 
+    /**
+     * 大文件下载通道（2026-12-31）：文件已由 Dart 侧分块落在
+     * `cacheDir/downloads/`（见 bridge/large_file_download.dart），这里只校验
+     * 路径仍在那个目录里，再经 FileProvider 交给系统查看器 / 分享面板 ——
+     * 几百 MB 的字节不再搬过平台通道（会被读进内存）。
+     */
+    private fun deliveredInDownloads(activity: Activity, path: String): File? {
+        return try {
+            val root = File(activity.cacheDir, "downloads").canonicalFile
+            val file = File(path).canonicalFile
+            val inside = file.path.startsWith(root.path + File.separator)
+            if (!inside || !file.isFile || file.length() <= 0L) null else file
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** 打开 `cacheDir/downloads/` 里已落盘的文件；目录外 / 空文件返回 false。 */
+    fun openPath(activity: Activity, path: String, mime: String?): Boolean {
+        return try {
+            val file = deliveredInDownloads(activity, path) ?: return false
+            val uri = uriFor(activity, file)
+            val view = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(
+                    uri,
+                    mime?.takeIf { it.isNotBlank() } ?: "application/octet-stream",
+                )
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            val hasTarget = view.resolveActivity(activity.packageManager) != null
+            if (hasTarget) activity.startActivity(view)
+            hasTarget
+        } catch (e: Exception) {
+            noteFailure(activity, "openPath", e)
+            false
+        }
+    }
+
+    /** 分享 `cacheDir/downloads/` 里已落盘的文件；目录外 / 空文件返回 false。 */
+    fun sharePath(activity: Activity, path: String, mime: String?): Boolean {
+        return try {
+            val file = deliveredInDownloads(activity, path) ?: return false
+            val uri = uriFor(activity, file)
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = mime?.takeIf { it.isNotBlank() } ?: "application/octet-stream"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(send, "分享文件")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            activity.startActivity(chooser)
+            true
+        } catch (e: Exception) {
+            noteFailure(activity, "sharePath", e)
+            false
+        }
+    }
+
     /** 系统分享面板，接收方拿到文件本体。 */
     fun share(
         activity: Activity,

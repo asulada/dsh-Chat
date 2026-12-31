@@ -14,9 +14,11 @@ import '../bridge/capabilities.dart';
 import '../bridge/capability_gate.dart';
 import '../bridge/files_models.dart';
 import '../bridge/gateway.dart';
+import '../bridge/large_file_download.dart';
 import '../bridge/platform.dart';
 import '../design/tokens.dart';
 import '../design/l10n.dart';
+import 'file_open.dart' show isLargeWorkspaceFile;
 import 'file_ops_actions.dart';
 
 enum _Mode { menu, download, upload, trash }
@@ -97,6 +99,7 @@ class _FileOpsSheetState extends State<FileOpsSheet> {
   int _cn = 0;
   List<TrashEntry> _trash = const [];
   FileDownloadSession? _dl;
+  LargeFileDownload? _ldl;
   FileUploadTask? _ul;
 
   DsColors get c => widget.colors;
@@ -117,6 +120,7 @@ class _FileOpsSheetState extends State<FileOpsSheet> {
   @override
   void dispose() {
     unawaited(_dl?.cancel() ?? Future<void>.value());
+    unawaited(_ldl?.cancel() ?? Future<void>.value());
     unawaited(_ul?.cancel() ?? Future<void>.value());
     super.dispose();
   }
@@ -586,6 +590,16 @@ class _FileOpsSheetState extends State<FileOpsSheet> {
     try {
       // 下载属于会话沙箱，桥只收会话根内相对路径；文件卡给的是绝对路径。
       final target = await resolveFileOpsTarget(widget.gateway, widget.path);
+      ResolvedFile? resolved;
+      try {
+        resolved = await gatewayResolvePath(widget.gateway, widget.path);
+      } on Object catch (_) {
+        resolved = null; // 解析不出来就按原 WS 通道（它会报出具体原因）
+      }
+      if (resolved != null && isLargeWorkspaceFile(resolved)) {
+        await _downloadLarge(resolved);
+        return;
+      }
       final task = FileDownloadSession(
         gateway: widget.gateway,
         sessionId: _sid,
@@ -624,10 +638,72 @@ class _FileOpsSheetState extends State<FileOpsSheet> {
           mime: result.mimeType,
         );
       }
+    } on LargeFileDownloadCancelled {
+      _handle(const FileOpCancelled(), _startDownload);
+    } on LargeFileDownloadInterrupted catch (e) {
+      _setError(
+        '下载中断，已保留 ${formatFileBytes(e.received)}，点重试接着下',
+        _startDownload,
+      );
     } on Object catch (error) {
       _handle(error, _startDownload);
     } finally {
       _dl = null;
+      _ldl = null;
+    }
+  }
+
+  /// 大文件（> 设置阈值，Android）：HTTP Range 分块落盘 + 断点续传
+  /// （`bridge/large_file_download.dart`），下完只把路径交系统，字节不过平台通道。
+  Future<void> _downloadLarge(ResolvedFile resolved) async {
+    final display = widget.name.isNotEmpty
+        ? widget.name
+        : resolved.path.split('/').last;
+    final task = LargeFileDownload(
+      gateway: widget.gateway,
+      rootId: resolved.rootId,
+      wirePath: resolved.path,
+      dir: Directory.systemTemp,
+      fileName: display,
+      expectedBytes: resolved.size,
+      onProgress: (got, total) {
+        if (!mounted) return;
+        setState(() {
+          _sent = got;
+          _total = total ?? 0;
+          _frac = total != null && total > 0
+              ? (got / total).clamp(0.0, 1.0)
+              : 0;
+        });
+      },
+    );
+    _ldl = task;
+    final result = await task.run();
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _frac = 1;
+      _mode = _Mode.menu;
+      _notice =
+          '${L10n.tr('ui-misc.s95', {'size': formatFileBytes(result.bytes)})}'
+          '${result.resumedFrom > 0 && !result.reused ? '（已断点续传）' : ''}';
+    });
+    final mime = resolved.contentType;
+    var delivered = await DshPlatform.openFilePath(
+      path: result.file.path,
+      mime: mime,
+    );
+    if (!delivered) {
+      delivered = await DshPlatform.shareFilePath(
+        path: result.file.path,
+        mime: mime,
+      );
+    }
+    if (!delivered && mounted) {
+      _setError(
+        '文件已下载（${formatFileBytes(result.bytes)}），但没有可打开或分享它的应用',
+        _startDownload,
+      );
     }
   }
 
@@ -743,6 +819,7 @@ class _FileOpsSheetState extends State<FileOpsSheet> {
     if (_cancelling) return;
     setState(() => _cancelling = true);
     await (_dl?.cancel() ?? Future<void>.value());
+    await (_ldl?.cancel() ?? Future<void>.value());
     await (_ul?.cancel() ?? Future<void>.value());
   }
 }

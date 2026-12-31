@@ -295,6 +295,24 @@ class MainActivity : FlutterActivity() {
                             result.success(PlatformFile.share(this, name, mime, bytes))
                         }
                     }
+                    "openFilePath" -> {
+                        // 大文件下载通道（2026-12-31）：文件已在 cacheDir/downloads/，
+                        // 只传路径不传字节；目录校验 + FileProvider 在 PlatformFile.kt。
+                        val args = call.arguments as? Map<*, *>
+                        val path = args?.get("path") as? String
+                        val mime = args?.get("mime") as? String
+                        result.success(
+                            if (path.isNullOrBlank()) false
+                            else PlatformFile.openPath(this, path, mime))
+                    }
+                    "shareFilePath" -> {
+                        val args = call.arguments as? Map<*, *>
+                        val path = args?.get("path") as? String
+                        val mime = args?.get("mime") as? String
+                        result.success(
+                            if (path.isNullOrBlank()) false
+                            else PlatformFile.sharePath(this, path, mime))
+                    }
                     "saveFile" -> {
                         // 文件页「保存」：字节写进系统下载目录（PlatformMedia.kt）。
                         val args = call.arguments as? Map<*, *>
