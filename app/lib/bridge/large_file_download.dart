@@ -116,11 +116,12 @@ class LargeFileDownload {
     if (token == null || token.isEmpty) {
       throw RequestException('NO_TOKEN', L10n.tr('bridge-net.s12'));
     }
-    final safe = _safeName(fileName ?? wirePath.split('/').last);
+    final safe = largeFileSafeName(fileName ?? wirePath.split('/').last);
     final outDir = Directory('${dir.path}${Platform.pathSeparator}downloads');
     if (!outDir.existsSync()) outDir.createSync(recursive: true);
-    final tag = crypto.sha1.convert(utf8.encode(rootId)).toString().substring(0, 8);
-    final target = File('${outDir.path}${Platform.pathSeparator}$tag-$safe');
+    final target = File(
+      '${outDir.path}${Platform.pathSeparator}${largeFileTargetName(rootId, safe)}',
+    );
     final part = File('${target.path}.part');
 
     // 1) 整包已在盘上（上次下完没删）：长度对得上就直接复用。
@@ -347,7 +348,17 @@ Future<LargeFileDownloadResult> downloadLargeFilePath({
   return task.run();
 }
 
-String _safeName(String raw) {
+/// 落盘文件名前缀：`rootId` 的 sha1 前 8 位（防不同根下同名文件互撞）。
+String largeFileTag(String rootId) =>
+    crypto.sha1.convert(utf8.encode(rootId)).toString().substring(0, 8);
+
+/// `downloads/` 下的目标文件名（`<tag>-<安全文件名>`）；也是下载管理里的任务 id。
+String largeFileTargetName(String rootId, String name) =>
+    '${largeFileTag(rootId)}-${largeFileSafeName(name)}';
+
+/// 把文件名里的路径分隔符与不安全字符换掉，只留盘上能用的名字（2026-12-31 公开给
+/// `bridge/download_center.dart` 共用，两处必须同一口径）。
+String largeFileSafeName(String raw) {
   final base = raw.split('/').last.split('\\').last;
   final safe = base.replaceAll(RegExp(r'[^A-Za-z0-9._\-\u4e00-\u9fa5]'), '_');
   if (safe.isEmpty || safe == '.' || safe == '..') return 'download.bin';

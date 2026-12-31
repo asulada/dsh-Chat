@@ -11,6 +11,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import '../bridge/dlog.dart';
+import '../bridge/download_center.dart';
 import '../bridge/gateway.dart';
 import '../bridge/large_file_download.dart';
 import '../bridge/platform.dart';
@@ -44,12 +45,13 @@ Future<LargeDelivery> deliverLargeWorkspaceFile({
 }) async {
   var lastPct = -1;
   var lastAt = DateTime.fromMillisecondsSinceEpoch(0);
-  final task = LargeFileDownload(
+  // 登记到 DownloadCenter：下载管理页能看到这条任务并暂停/继续/删除（2026-12-31）。
+  final result = await DownloadCenter.instance.start(
     gateway: gateway,
     rootId: resolved.rootId,
     wirePath: resolved.path,
-    dir: Directory.systemTemp,
-    fileName: name,
+    name: name,
+    mime: resolved.contentType,
     expectedBytes: resolved.size,
     onProgress: (got, total) {
       final now = DateTime.now();
@@ -71,7 +73,6 @@ Future<LargeDelivery> deliverLargeWorkspaceFile({
         );
     },
   );
-  final result = await task.run();
   final mime = resolved.contentType;
   if (!forShare) {
     final opened = await DshPlatform.openFilePath(

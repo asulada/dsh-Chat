@@ -206,9 +206,10 @@ class _AppearanceSection extends StatelessWidget {
 // ---------- 通用（对照官方 App「通用设置」）----------
 
 class _GeneralSection extends StatelessWidget {
-  const _GeneralSection({required this.colors});
+  const _GeneralSection({required this.colors, required this.gateway});
 
   final DsColors colors;
+  final GatewayClient? gateway;
 
   @override
   Widget build(BuildContext context) {
@@ -281,6 +282,7 @@ class _GeneralSection extends StatelessWidget {
         ),
         _CacheClearRow(colors: c),
         _LargeFileThresholdRow(colors: c),
+        _DownloadManagerRow(colors: c, gateway: gateway),
       ],
     );
   }

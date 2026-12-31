@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../bridge/capabilities.dart';
 import '../bridge/capability_gate.dart';
+import '../bridge/download_center.dart';
 import '../bridge/files_models.dart';
 import '../bridge/gateway.dart';
 import '../bridge/large_file_download.dart';
@@ -99,7 +100,7 @@ class _FileOpsSheetState extends State<FileOpsSheet> {
   int _cn = 0;
   List<TrashEntry> _trash = const [];
   FileDownloadSession? _dl;
-  LargeFileDownload? _ldl;
+  String? _ldlJobId;
   FileUploadTask? _ul;
 
   DsColors get c => widget.colors;
@@ -120,7 +121,7 @@ class _FileOpsSheetState extends State<FileOpsSheet> {
   @override
   void dispose() {
     unawaited(_dl?.cancel() ?? Future<void>.value());
-    unawaited(_ldl?.cancel() ?? Future<void>.value());
+    // 大文件下载交给 DownloadCenter：关掉面板下载继续跑，进度可在「下载管理」看。
     unawaited(_ul?.cancel() ?? Future<void>.value());
     super.dispose();
   }
@@ -649,7 +650,7 @@ class _FileOpsSheetState extends State<FileOpsSheet> {
       _handle(error, _startDownload);
     } finally {
       _dl = null;
-      _ldl = null;
+      _ldlJobId = null;
     }
   }
 
@@ -659,12 +660,14 @@ class _FileOpsSheetState extends State<FileOpsSheet> {
     final display = widget.name.isNotEmpty
         ? widget.name
         : resolved.path.split('/').last;
-    final task = LargeFileDownload(
+    // 登记到 DownloadCenter（下载管理页可见）；任务 id 与落盘目标文件名同源。
+    _ldlJobId = largeFileTargetName(resolved.rootId, display);
+    final result = await DownloadCenter.instance.start(
       gateway: widget.gateway,
       rootId: resolved.rootId,
       wirePath: resolved.path,
-      dir: Directory.systemTemp,
-      fileName: display,
+      name: display,
+      mime: resolved.contentType,
       expectedBytes: resolved.size,
       onProgress: (got, total) {
         if (!mounted) return;
@@ -677,8 +680,6 @@ class _FileOpsSheetState extends State<FileOpsSheet> {
         });
       },
     );
-    _ldl = task;
-    final result = await task.run();
     if (!mounted) return;
     setState(() {
       _busy = false;
@@ -819,7 +820,8 @@ class _FileOpsSheetState extends State<FileOpsSheet> {
     if (_cancelling) return;
     setState(() => _cancelling = true);
     await (_dl?.cancel() ?? Future<void>.value());
-    await (_ldl?.cancel() ?? Future<void>.value());
+    final jobId = _ldlJobId;
+    if (jobId != null) await DownloadCenter.instance.pause(jobId);
     await (_ul?.cancel() ?? Future<void>.value());
   }
 }
