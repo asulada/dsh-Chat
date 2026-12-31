@@ -14,6 +14,7 @@ import 'ai_origin_mark.dart';
 import 'chat_state.dart';
 import 'chat_setup.dart';
 import 'device_capabilities_sheet.dart';
+import 'download_manager_page.dart';
 import 'ds_bot_page.dart';
 import 'session_tabs_sheet.dart';
 
@@ -63,6 +64,16 @@ class ChatOverflowMenu extends StatelessWidget {
             await pickSessionModel(context, state, c);
           case 'bots':
             await showDsBotPage(context, colors: c, state: state);
+          case 'downloads':
+            // 大文件下载任务（2026-12-31 用户口径：入口放顶栏「更多」，不埋进设置）。
+            await Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => DownloadManagerPage(
+                  colors: c,
+                  gateway: state.gateway,
+                ),
+              ),
+            );
         }
       },
       itemBuilder: (context) => <PopupMenuEntry<String>>[
@@ -82,6 +93,11 @@ class ChatOverflowMenu extends StatelessWidget {
           ),
         if (state.deviceTools != null)
           _menuItem('phone', Icons.phone_iphone, L10n.tr('chatui.s95')),
+        _menuItem(
+          'downloads',
+          Icons.download_for_offline_outlined,
+          '下载管理',
+        ),
         if (state.sessionId != null && state.messages.isNotEmpty) ...[
           const PopupMenuDivider(),
           _menuItem('export', Icons.copy_all_outlined, L10n.tr('chatui.s96')),

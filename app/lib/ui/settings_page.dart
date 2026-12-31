@@ -39,7 +39,6 @@ import '../bridge/release_notes.dart';
 import '../bridge/workspace_manage.dart';
 import '../design/app_settings.dart';
 import '../design/tokens.dart';
-import 'download_manager_page.dart';
 import 'language_selector.dart';
 import 'legal_data_control.dart';
 import 'legal_docs.dart';
@@ -149,7 +148,7 @@ class _SettingsPageState extends State<SettingsPage> {
         title: L10n.tr('settings.s222'),
         summary: L10n.tr('settings.s223'),
         children: [
-          _GeneralSection(colors: c, gateway: widget.gateway),
+          _GeneralSection(colors: c),
           _SendSection(colors: c),
         ],
       ),

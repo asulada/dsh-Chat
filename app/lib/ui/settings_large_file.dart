@@ -4,30 +4,6 @@
 /// HTTP Range 分块落盘 + 断点续传通道；其它平台暂未接原生按路径打开，仍读字节。
 part of 'settings_page.dart';
 
-/// 「设置 → 通用」里的下载管理入口（2026-12-31）：跳到 `ui/download_manager_page.dart`。
-class _DownloadManagerRow extends StatelessWidget {
-  const _DownloadManagerRow({required this.colors, required this.gateway});
-
-  final DsColors colors;
-  final GatewayClient? gateway;
-
-  @override
-  Widget build(BuildContext context) {
-    return _ActionRow(
-      colors: colors,
-      icon: Icons.download_for_offline_outlined,
-      title: '下载管理',
-      subtitle: '查看下载中、已暂停、已中断和已完成的大文件，可继续、打开或删除',
-      onTap: () => Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) =>
-              DownloadManagerPage(colors: colors, gateway: gateway),
-        ),
-      ),
-    );
-  }
-}
-
 class _LargeFileThresholdRow extends StatelessWidget {
   const _LargeFileThresholdRow({required this.colors});
 
