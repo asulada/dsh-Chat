@@ -37,6 +37,10 @@ class _RangeServer {
   /// 强制回 404。
   bool notFound = false;
 
+  /// >0 时按块 flush 慢慢发（配 [chunkDelayMs]），让取消/暂停能落在传输中途。
+  int chunkSize = 0;
+  int chunkDelayMs = 0;
+
   /// 每次请求带的 Range 头（null = 没带）。
   final List<String?> ranges = [];
   int hits = 0;
@@ -124,6 +128,25 @@ class _RangeServer {
       if (cut > 0) socket.add(slice.sublist(0, cut));
       await socket.flush();
       socket.destroy();
+      return;
+    }
+    if (chunkSize > 0) {
+      // 慢速发送：客户端中途取消时对端写已关的连接会抛，吞掉即可（测试只关心客户端）。
+      try {
+        for (var i = 0; i < slice.length; i += chunkSize) {
+          final end = i + chunkSize > slice.length
+              ? slice.length
+              : i + chunkSize;
+          resp.add(slice.sublist(i, end));
+          await resp.flush();
+          if (chunkDelayMs > 0) {
+            await Future<void>.delayed(Duration(milliseconds: chunkDelayMs));
+          }
+        }
+        await resp.close();
+      } on Object catch (_) {
+        // 对端（客户端）已断开。
+      }
       return;
     }
     resp.add(slice);
@@ -291,7 +314,11 @@ void main() {
 
   test('cancel()：抛 LargeFileDownloadCancelled，已落盘的 .part 保留', () async {
     final data = _payload(2 * 1024 * 1024);
-    final srv = _RangeServer(data);
+    // 慢速分块发：保证取消落在传输中途，而不是整份已在缓冲区里一把收完
+    // （2027-01-01 CI 偶发：整份一次到达，onProgress 在流结束后才触发取消）。
+    final srv = _RangeServer(data)
+      ..chunkSize = 32 * 1024
+      ..chunkDelayMs = 10;
     final url = await srv.start();
     try {
       late LargeFileDownload task;

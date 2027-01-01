@@ -90,15 +90,19 @@ class _Server {
       socket.destroy();
       return;
     }
-    for (var i = 0; i < slice.length; i += chunkSize) {
-      final end = i + chunkSize > slice.length ? slice.length : i + chunkSize;
-      resp.add(slice.sublist(i, end));
-      await resp.flush();
-      if (chunkDelayMs > 0) {
-        await Future<void>.delayed(Duration(milliseconds: chunkDelayMs));
+    try {
+      for (var i = 0; i < slice.length; i += chunkSize) {
+        final end = i + chunkSize > slice.length ? slice.length : i + chunkSize;
+        resp.add(slice.sublist(i, end));
+        await resp.flush();
+        if (chunkDelayMs > 0) {
+          await Future<void>.delayed(Duration(milliseconds: chunkDelayMs));
+        }
       }
+      await resp.close();
+    } on Object catch (_) {
+      // 客户端中途暂停/断开后写已关的连接会抛：测试只关心客户端侧状态。
     }
-    await resp.close();
   }
 }
 

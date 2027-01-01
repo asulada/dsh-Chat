@@ -272,6 +272,9 @@ class LargeFileDownload {
           streamError = error;
         }
         onProgress?.call(got, total);
+        // 取消可能正好落在最后一次进度回调里（整份刚到齐的那一下）：
+        // 当场认取消，不把 .part 改名成整包、也不回报成功（2027-01-01 CI 偶发）。
+        if (_cancelled) throw const LargeFileDownloadCancelled();
         if (streamError != null) {
           // 流在中途断了（对端断开/超时）：已落盘的字节就是断点。
           // 本轮有进展 → 立刻带 Range 接着要（一次 run 内自动续传）；
@@ -293,6 +296,7 @@ class LargeFileDownload {
         break;
       }
 
+      if (_cancelled) throw const LargeFileDownloadCancelled();
       final len = await part.length();
       if (total != null && len != total) {
         throw LargeFileDownloadInterrupted(len, total, 'size mismatch');
